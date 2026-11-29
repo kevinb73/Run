@@ -101,7 +101,7 @@ export const findSession = (id) => allSessions().find((s) => s.id === id);
 /** Remplace les dates ISO d'un texte par « sam. 31 oct. ». */
 export const frDates = (txt) => String(txt).replace(/\d{4}-\d{2}-\d{2}/g, (d) => dateShort(d));
 
-export const sportIcon = (k) => ICONS[k === 'referee' ? 'referee' : 'futsal'];
+export const sportIcon = (k) => ICONS[k] ?? ICONS.futsal;
 export const isRunType = (s) => s.type !== 'sport' && s.type !== 'strength';
 export const iconOf = (s) => (s.type === 'sport' ? sportIcon(s.sport) : ICONS[s.type]) ?? '•';
 

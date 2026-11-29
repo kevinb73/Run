@@ -15,6 +15,7 @@ export const ICONS = {
   strength: svg('<path d="M6 7v10M18 7v10M3 10v4M21 10v4M6 12h12"/>'),
   futsal: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7l4 3-1.5 5h-5L8 10z"/>'),
   referee: svg('<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>'),
+  basket: svg('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3v18M5.6 5.6c3.5 3.5 3.5 9.3 0 12.8M18.4 5.6c-3.5 3.5-3.5 9.3 0 12.8"/>'),
   today: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
   plan: svg('<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/>'),
   progress: svg('<path d="M3 17l5-5 4 3 8-8"/><path d="M15 7h5v5"/>'),
