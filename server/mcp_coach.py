@@ -153,9 +153,22 @@ def tool_bilan_mensuel(st: dict, args: dict, today: str) -> dict:
 
 def tool_forme_et_charge(st: dict, args: dict, today: str, readiness: Callable[[str], dict] | None = None) -> dict:
     t = date.fromisoformat(today)
+    RPE = {"easy": 4, "ok": 6, "hard": 8}
     acts = list((st.get("acts") or {}).values())
+    log = st.get("log") or {}
+    # Sports notés à la main (séances du plan + sports libres arbitrage/futsal/basket) → pseudo-activités
+    # (méthode RPE de Foster, identique au client) pour que la charge colle à celle affichée dans l'app.
+    for s in _sessions(st):
+        e = log.get(s["id"]) or {}
+        if e.get("done") and (e.get("sportMin") or 0) > 0 and e.get("source") != "garmin":
+            acts.append({"date": s["date"], "durationSec": e["sportMin"] * 60, "rpe": RPE.get(e.get("feel"), 6)})
+    for x in (st.get("extraSports") or []):
+        if x.get("done") and (x.get("sportMin") or 0) > 0:
+            acts.append({"date": x["date"], "durationSec": x["sportMin"] * 60, "rpe": RPE.get(x.get("feel"), 6)})
 
     def load(a):
+        if a.get("rpe"):
+            return round((a.get("durationSec") or 0) / 60 * a["rpe"] * 0.45)
         if a.get("trainingLoad"):
             return a["trainingLoad"]
         return round((a.get("durationSec") or 0) / 60 * 0.8)

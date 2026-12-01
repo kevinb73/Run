@@ -14,6 +14,13 @@ export function manualActivities(plan, log) {
     .map(({ s, e }) => ({ id: `manual-${s.id}`, date: s.date, durationSec: e.sportMin * 60, rpe: FEEL_RPE[e.feel] ?? 6 }));
 }
 
+/** Sports libres ajoutés à la main (arbitrage/futsal/basket un jour donné) → pseudo-activités pour la charge. */
+export function extraSportActivities(extraSports = []) {
+  return extraSports
+    .filter((x) => x.done && x.sportMin > 0)
+    .map((x) => ({ id: `xsport-${x.date}-${x.kind}`, date: x.date, durationSec: x.sportMin * 60, rpe: FEEL_RPE[x.feel] ?? 6 }));
+}
+
 /** Charge d'une activité : celle calculée par Garmin, sinon TRIMP de Banister, sinon durée × intensité moyenne. */
 export function activityLoad(a, hr) {
   if (a.trainingLoad) return a.trainingLoad;

@@ -209,7 +209,7 @@ export const STEPS = [
       const min = minDays(d);
       return `<p class="lead">${isRestart(d) ? '3 séances par semaine suffisent en reprise : choisis au moins 3 jours, l\'app gardera les mieux espacés.' : `${min} à 6 jours. Le nombre de jours = le nombre de courses par semaine.`}</p>
       <div class="days">${DAYS_SHORT.map((n, i) => `
-        <label class="day ${busy.has(i) ? 'busy' : ''}"><input type="checkbox" name="day" value="${i}" ${d.days.includes(i) ? 'checked' : ''}><span>${n}${busy.has(i) ? `<i>${ICONS[d.otherSports.find((x) => x.day === i).kind === 'referee' ? 'referee' : 'futsal']}</i>` : ''}</span></label>`).join('')}</div>
+        <label class="day ${busy.has(i) ? 'busy' : ''}"><input type="checkbox" name="day" value="${i}" ${d.days.includes(i) ? 'checked' : ''}><span>${n}${busy.has(i) ? `<i>${ICONS[d.otherSports.find((x) => x.day === i).kind] ?? ICONS.futsal}</i>` : ''}</span></label>`).join('')}</div>
       ${busy.size ? '<p class="hint">Tu peux aussi cocher un jour de futsal/arbitrage : ce jour-là, tu feras <strong>soit la course, soit ton sport</strong>. Le plan n\'y mettra jamais de séance dure.</p>' : ''}
       ${isFitness(d) && !isRestart(d) && busy.size ? '<p class="hint">Avec ton autre sport, 2 courses par semaine suffisent pour progresser en endurance.</p>' : ''}`;
     },

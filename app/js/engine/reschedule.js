@@ -99,9 +99,10 @@ export function findSafeDay(plan, log, sessionId, fromDate) {
 }
 
 /** Séance clé (dure ou sortie longue) manquée ces 3 derniers jours, sans retour. */
-export function missedKeySession(plan, log, today) {
+export function missedKeySession(plan, log, today, extraSports = []) {
+  const covered = new Set((extraSports ?? []).filter(Boolean).map((x) => x.date));
   return plan.weeks.flatMap((w) => w.sessions)
-    .filter((s) => (HARD_TYPES.includes(s.type) || s.type === 'long') && !s.optional && !log[s.id]
+    .filter((s) => (HARD_TYPES.includes(s.type) || s.type === 'long') && !s.optional && !log[s.id] && !covered.has(s.date)
       && s.date < today && s.date >= addDays(today, -3))
     .sort((a, b) => b.date.localeCompare(a.date))[0] ?? null;
 }
