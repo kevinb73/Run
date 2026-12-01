@@ -3,9 +3,9 @@ import { canMoveToToday, unavailableOptions, moveSession, moveStrength, strength
 import { PAIN_ZONES, PAIN_LEVELS } from '../engine/pain.js';
 import { easyHrCeiling } from '../engine/coach.js';
 import { esc, pace, paceRange, duration, dateLong, dateShort, ZONES, stepDuration, KIND_LABEL, hm } from '../format.js';
-import { analysisCard, closeSheet, findSession, persist, showSheet, sportIcon, state, toast, today, view } from '../core.js';
+import { analysisCard, closeSheet, extraSportOn, findSession, persist, showSheet, sportIcon, state, toast, today, view } from '../core.js';
 import { readTimeFields, timeFields } from './profile.js';
-import { alreadyRan, doAdapt, moveToToday } from './today.js';
+import { alreadyRan, doAdapt, moveToToday, sportSheet } from './today.js';
 import { analyzePending, garminSessionCard, pushSession, repushIfNeeded } from '../sync.js';
 import { route } from '../app.js';
 
@@ -50,6 +50,9 @@ export function renderSession(id) {
     ${analysisCard(state.log[s.id]?.analysis)}
     ${state.log[s.id]?.done && !state.log[s.id]?.replacedBy ? `<a class="btn recap-btn" href="#/recap/${s.id}">Voir le récap de la séance</a>` : ''}
     ${s.optional ? '' : garminSessionCard(s)}
+    ${!['sport', 'strength', 'race', 'test'].includes(s.type) ? (extraSportOn(s.date)
+      ? `<section class="card note"><p>${sportIcon(extraSportOn(s.date).kind)} Cette séance est remplacée par <strong>${esc(SPORTS[extraSportOn(s.date).kind].label)}</strong> ce jour-là.</p><button class="btn ghost" id="replace-sport">Modifier / retirer</button></section>`
+      : '<button class="btn ghost" id="replace-sport">🏀 Je fais un autre sport à la place (arbitrage, futsal, basket)</button>') : ''}
     ${s.date <= t ? `<section class="card">
       <h2>Ton retour</h2>
       <form id="log-form">
@@ -81,6 +84,7 @@ export function renderSession(id) {
     else if (s.type === 'test') askTestResult(s);
     else { toast('Séance enregistrée 💪'); analyzePending(); history.back(); }
   });
+  view.querySelector('#replace-sport')?.addEventListener('click', () => sportSheet(s.date, { lockDate: true }));
   view.querySelector('[data-move]')?.addEventListener('click', () => moveToToday(id));
   view.querySelector('#unavail')?.addEventListener('click', () => unavailableSheet(s));
   view.querySelector('#postpone-strength')?.addEventListener('click', () => postponeStrengthSheet(s));

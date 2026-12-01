@@ -590,6 +590,22 @@ test('futsal noté sans montre : la durée et le ressenti comptent dans la charg
   assert.equal(manualActivities(plan, { [futsal.id]: { done: true, feel: 'hard', sportMin: 60, source: 'garmin' } }).length, 0);
 });
 
+test('sports libres (arbitrage/basket un jour donné) : durée × ressenti dans la charge, et seulement si faits', async () => {
+  const { extraSportActivities, activityLoad } = await import('../app/js/engine/load.js');
+  const xs = [
+    { date: '2026-12-05', kind: 'referee', sportMin: 90, feel: 'ok', done: true },
+    { date: '2026-12-06', kind: 'basket', done: false }, // prévu, pas encore fait → ignoré
+    { date: '2026-12-07', kind: 'futsal', sportMin: 0, feel: 'ok', done: true }, // sans durée → ignoré
+  ];
+  const acts = extraSportActivities(xs);
+  assert.equal(acts.length, 1, 'seul le sport fait avec une durée compte');
+  assert.equal(acts[0].date, '2026-12-05');
+  // Le type (basket/arbitrage) n'entre pas : charge = durée × RPE(ressenti) × 0,45
+  assert.equal(activityLoad(acts[0], null), Math.round(90 * 6 * 0.45));
+  assert.equal(extraSportActivities([]).length, 0);
+  assert.equal(extraSportActivities(undefined).length, 0);
+});
+
 test('renforcement : 2 séances/sem., après le 1er footing + un soir libre, jamais la veille d\'un sport', () => {
   const otherSports = [{ day: 2, kind: 'futsal' }, { day: 6, kind: 'futsal' }, { day: 5, kind: 'referee' }];
   const plan = generatePlan({ ...fit, fitnessGoal: 'regular', durationWeeks: 12, weeklyKm: 5, longestRunKm: 3, days: [0, 2, 6], longRunDay: 6, otherSports }, { today: TODAY });

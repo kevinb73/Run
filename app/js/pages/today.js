@@ -1,7 +1,7 @@
 import { PHASES, SPORTS } from '../engine/plan.js';
 import { adaptPlan, recentStats, currentWeek } from '../engine/adapt.js';
 import { canAddBonus, addBonus, suggestedBonusKm, canMoveToToday, moveSession, movableToToday, downgradeToEasy, findSafeDay, missedKeySession, makeUp, shortenEasy, HARD_TYPES } from '../engine/reschedule.js';
-import { loadStatus, manualActivities, LOAD_LABELS } from '../engine/load.js';
+import { loadStatus, manualActivities, extraSportActivities, LOAD_LABELS } from '../engine/load.js';
 import { readinessAdvice, readinessNeedsRefresh, formClass, LEVEL_FR, HRV_FR } from '../engine/readiness.js';
 import { api } from '../garmin.js';
 import { buildRecap } from '../engine/recap.js';
@@ -10,7 +10,7 @@ import { daysBetween, addDays } from '../engine/dates.js';
 import { esc, pace, duration, dateLong, dateShort } from '../format.js';
 import { route } from '../app.js';
 import { bindCareBlocks, painBlock, pauseBlock } from '../care.js';
-import { VERDICT, allSessions, closeSheet, findSession, frDates, garminOn, iconOf, isRunType, onPause, persist, sessionCard, showSheet, sportIcon, state, toast, today, view, weekOf } from '../core.js';
+import { VERDICT, allSessions, closeSheet, extraSportOn, findSession, frDates, garminOn, iconOf, isRunType, onPause, persist, sessionCard, showSheet, sportIcon, state, toast, today, view, weekOf } from '../core.js';
 import { newCycle } from './onboarding.js';
 import { celebrationCard, bindCelebration } from '../achievements.js';
 import { proposalsCard, bindProposals, fetchProposals } from '../proposals.js';
@@ -39,7 +39,17 @@ export function coachLine(s, e) {
 }
 
 /** Haut de l'écran quand rien n'est à faire aujourd'hui : séance faite (résumé) ou repos. */
+const SPORT_FEEL = { easy: 'Facile', ok: 'Correct', hard: 'Dur' };
+
 export function todayState(t) {
+  const xs = extraSportOn(t);
+  if (xs) {
+    return `<section class="today"><p class="eyebrow">Aujourd'hui · ${esc(dateShort(t))}</p>
+      <h1 class="mega">${sportIcon(xs.kind)} ${esc(SPORTS[xs.kind].label)}${xs.done ? ' ✓' : ''}</h1>
+      <p class="today-detail">${xs.done ? `${xs.sportMin} min${xs.feel ? ` · ${SPORT_FEEL[xs.feel]}` : ''} · compté dans ta charge` : 'Prévu aujourd\'hui — note la durée après ta séance'}</p>
+      <button class="btn ${xs.done ? 'ghost' : 'primary'}" data-sport-date="${t}">${xs.done ? 'Modifier' : 'Noter ma séance'}</button>
+    </section>`;
+  }
   const done = allSessions().filter((x) => x.date === t && isRunType(x) && state.log[x.id]?.done && !state.log[x.id]?.replacedBy);
   const sport = allSessions().find((x) => x.date === t && x.type === 'sport');
   const free = state.freeRuns.filter((r) => r.date === t);
@@ -102,15 +112,60 @@ export function todayHero(s, t, canMove, bonusOk) {
   </section>`;
 }
 
+/** Feuille « ajouter / modifier un sport libre » (arbitrage, futsal, basket) un jour donné. */
+export function sportSheet(defaultDate, { lockDate = false } = {}) {
+  const existing = extraSportOn(defaultDate);
+  const kinds = Object.entries(SPORTS);
+  const firstKind = kinds[0][0];
+  showSheet(`<h2>${existing ? 'Ton sport ce jour-là' : 'Un autre sport'}</h2>
+    <p class="muted">Arbitrage, futsal, basket… il remplace la séance prévue ce jour-là (ou s'ajoute un jour de repos) et compte dans ta charge.</p>
+    <form id="sport-form">
+      ${lockDate ? `<input type="hidden" name="date" value="${defaultDate}">`
+        : `<label class="field">Quel jour ?<input type="date" name="date" value="${defaultDate}" min="${today()}"></label>`}
+      <p class="field-label">Quel sport ?</p>
+      <div class="choices">${kinds.map(([k, sp]) => `<label class="choice small"><input type="radio" name="kind" value="${k}" ${(existing?.kind ?? firstKind) === k ? 'checked' : ''}><span>${sportIcon(k)} ${esc(sp.label)}</span></label>`).join('')}</div>
+      <label class="field">Durée totale (min)<small class="muted"> · laisse vide si c'est à venir</small><input type="number" inputmode="numeric" name="min" min="0" max="300" value="${existing?.sportMin ?? ''}" placeholder="ex. 90"></label>
+      <p class="field-label">Ressenti</p>
+      <div class="choices">${Object.entries(SPORT_FEEL).map(([v, l]) => `<label class="choice small"><input type="radio" name="feel" value="${v}" ${existing?.feel === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
+      <div class="actions">
+        ${existing ? '<button type="button" class="btn ghost" id="sport-remove">Retirer</button>' : '<button type="button" class="btn ghost" data-close>Annuler</button>'}
+        <button type="submit" class="btn primary">Enregistrer</button>
+      </div>
+    </form>`, (sheet) => {
+    sheet.querySelector('#sport-form').addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const f = ev.currentTarget;
+      const date = lockDate ? defaultDate : (f.date.value || defaultDate);
+      const kind = f.querySelector('[name=kind]:checked')?.value ?? firstKind;
+      const min = Math.min(300, Math.max(0, Math.round(Number(f.min.value) || 0)));
+      const feel = f.querySelector('[name=feel]:checked')?.value;
+      if (min > 0 && !feel) { toast('Indique ton ressenti (Facile / Correct / Dur).'); return; }
+      const rest = (state.extraSports ?? []).filter((x) => x.date !== date && x.date !== defaultDate);
+      state.extraSports = [...rest, { date, kind, sportMin: min || undefined, feel: feel || undefined, done: min > 0 }];
+      persist();
+      closeSheet();
+      toast(min > 0 ? 'Sport enregistré 💪' : 'Sport prévu : il remplace la séance de ce jour.');
+      route();
+    });
+    sheet.querySelector('#sport-remove')?.addEventListener('click', () => {
+      state.extraSports = (state.extraSports ?? []).filter((x) => x.date !== defaultDate);
+      persist();
+      closeSheet();
+      toast('Sport retiré.');
+      route();
+    });
+  });
+}
+
 export function renderToday() {
   const p = state.plan;
   const t = today();
   const daysLeft = daysBetween(t, p.profile.raceDate);
-  const upcoming = allSessions().filter((s) => s.date >= t && !s.optional && !state.log[s.id]?.done && !state.log[s.id]?.skipped);
+  const upcoming = allSessions().filter((s) => s.date >= t && !s.optional && !state.log[s.id]?.done && !state.log[s.id]?.skipped && !extraSportOn(s.date));
   const next = upcoming[0];
   const week = currentWeek(p, t);
   const makeup = missedKeySession(p, state.log, t);
-  const missed = allSessions().filter((s) => s.date < t && !s.optional && !state.log[s.id] && s.id !== makeup?.id).slice(-3);
+  const missed = allSessions().filter((s) => s.date < t && !s.optional && !state.log[s.id] && s.id !== makeup?.id && !extraSportOn(s.date)).slice(-3);
   const stats = recentStats(p, state.log, t);
 
   let weekBlock = '';
@@ -124,7 +179,7 @@ export function renderToday() {
       <div class="row between"><h2>Semaine ${week.index + 1}</h2><span class="phase phase-${week.phase}">${PHASES[week.phase].label}${week.recovery ? ' · allégée' : ''}</span></div>
       <div class="meter"><div style="width:${Math.min(100, (doneKm / week.volumeKm) * 100)}%"></div></div>
       <p class="muted">${doneKm.toFixed(1)} / ${week.volumeKm} km · ${done.length} / ${runs.length} courses${free.length ? ` · ${free.length} course(s) libre(s)` : ''}</p>
-      <div class="week-dots">${week.sessions.map((s) => `<a href="#/session/${s.id}" class="dot ${state.log[s.id]?.done ? 'done' : s.date < t ? 'missed' : ''} ${s.date === t ? 'today' : ''}" title="${esc(s.title)}">${iconOf(s)}</a>`).join('')}</div>
+      <div class="week-dots">${week.sessions.map((s) => `<a href="#/session/${s.id}" class="dot ${state.log[s.id]?.done || extraSportOn(s.date) ? 'done' : s.date < t ? 'missed' : ''} ${s.date === t ? 'today' : ''}" title="${esc(s.title)}">${extraSportOn(s.date) ? sportIcon(extraSportOn(s.date).kind) : iconOf(s)}</a>`).join('')}</div>
     </section>`;
   }
 
@@ -149,6 +204,7 @@ export function renderToday() {
     ${next ? (next.date === t ? todayHero(next, t, canMove, bonusOk) : todayState(t) + nextCard(next, t, canMove, bonusOk)) : finished}
     ${!ranToday && !painStop && !onPause(t) && movableToToday(p, state.log, t).length
       ? '<button class="btn ghost move-today" id="advance">Faire une autre séance aujourd\'hui</button>' : ''}
+    ${extraSportOn(t) ? '' : '<button class="btn ghost" id="add-sport">🏀 J\'ai fait / je fais un autre sport (arbitrage, futsal, basket)</button>'}
     ${proposalsCard(t)}
     ${celebrationCard(t)}
     ${sleepBlock(t)}
@@ -170,6 +226,8 @@ export function renderToday() {
   view.querySelector('[data-move]')?.addEventListener('click', (ev) => moveToToday(ev.currentTarget.dataset.move));
   view.querySelector('#add-bonus')?.addEventListener('click', addBonusToday);
   view.querySelector('#advance')?.addEventListener('click', advanceSheet);
+  view.querySelector('#add-sport')?.addEventListener('click', () => sportSheet(t));
+  view.querySelectorAll('[data-sport-date]').forEach((b) => b.addEventListener('click', () => sportSheet(b.dataset.sportDate, { lockDate: true })));
   view.querySelectorAll('[data-feel]').forEach((b) => b.addEventListener('click', () => {
     const [id, feel] = b.dataset.feel.split(':');
     state.log[id] = { ...state.log[id], feel };
@@ -204,7 +262,7 @@ export function coachBlock(t) {
   }).join('')}</section>`;
 }
 
-export const currentLoad = () => loadStatus([...Object.values(state.acts), ...manualActivities(state.plan, state.log)], today(), state.hr);
+export const currentLoad = () => loadStatus([...Object.values(state.acts), ...manualActivities(state.plan, state.log), ...extraSportActivities(state.extraSports)], today(), state.hr);
 
 export function loadBlock(t) {
   if (!garminOn() || !Object.keys(state.acts).length) return '';

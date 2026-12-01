@@ -11,7 +11,7 @@ export function setState(s) { state = s; }
 
 /** Champs ajoutés au fil des versions (Garmin) : valeurs par défaut. */
 export function normalize(st) {
-  return { garmin: null, pushed: {}, known: {}, freeRuns: [], acts: {}, coachNotes: [], lastSync: 0, ...st };
+  return { garmin: null, pushed: {}, known: {}, freeRuns: [], extraSports: [], acts: {}, coachNotes: [], lastSync: 0, ...st };
 }
 
 /** Nouveau plan : on garde la connexion Garmin, on retire de la montre les séances de l'ancien plan. */
@@ -97,6 +97,9 @@ export function toast(msg) {
 export const allSessions = () => state.plan.weeks.flatMap((w) => w.sessions);
 export const findSession = (id) => allSessions().find((s) => s.id === id);
 
+/** Sport libre (arbitrage/futsal/basket) posé un jour donné : remplace la séance prévue ce jour-là. */
+export const extraSportOn = (date) => (state.extraSports ?? []).find((x) => x.date === date) ?? null;
+
 
 /** Remplace les dates ISO d'un texte par « sam. 31 oct. ». */
 export const frDates = (txt) => String(txt).replace(/\d{4}-\d{2}-\d{2}/g, (d) => dateShort(d));
@@ -108,7 +111,9 @@ export const iconOf = (s) => (s.type === 'sport' ? sportIcon(s.sport) : ICONS[s.
 
 export function sessionCard(s, { big = false } = {}) {
   const entry = state.log[s.id];
-  const status = entry?.replacedBy ? `<span class="badge done">${sportIcon(entry.replacedBy)}</span>` : entry?.done ? '<span class="badge done">Fait</span>' : entry?.skipped ? `<span class="badge skip">${s.optional ? 'Pas fait' : 'Sautée'}</span>` : '';
+  const xs = extraSportOn(s.date);
+  const status = xs && !entry?.done ? `<span class="badge done" title="Remplacé par ${esc(SPORTS[xs.kind].label)}">${sportIcon(xs.kind)}</span>`
+    : entry?.replacedBy ? `<span class="badge done">${sportIcon(entry.replacedBy)}</span>` : entry?.done ? '<span class="badge done">Fait</span>' : entry?.skipped ? `<span class="badge skip">${s.optional ? 'Pas fait' : 'Sautée'}</span>` : '';
   return `<a class="card session-card type-${s.type} ${big ? 'big' : ''}" href="#/session/${s.id}">
     <span class="icon" aria-hidden="true">${iconOf(s)}</span>
     <span class="body">
