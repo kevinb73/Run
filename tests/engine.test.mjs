@@ -594,7 +594,7 @@ test('sports libres (arbitrage/basket un jour donné) : durée × ressenti dans 
   const { extraSportActivities, activityLoad } = await import('../app/js/engine/load.js');
   const xs = [
     { date: '2026-12-05', kind: 'referee', sportMin: 90, feel: 'ok', done: true },
-    { date: '2026-12-06', kind: 'basket', done: false }, // prévu, pas encore fait → ignoré
+    { date: '2026-12-06', kind: 'referee', done: false }, // prévu, pas encore fait → ignoré
     { date: '2026-12-07', kind: 'futsal', sportMin: 0, feel: 'ok', done: true }, // sans durée → ignoré
   ];
   const acts = extraSportActivities(xs);

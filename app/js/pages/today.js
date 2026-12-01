@@ -118,7 +118,7 @@ export function sportSheet(defaultDate, { lockDate = false } = {}) {
   const kinds = Object.entries(SPORTS);
   const firstKind = kinds[0][0];
   showSheet(`<h2>${existing ? 'Ton sport ce jour-là' : 'Un autre sport'}</h2>
-    <p class="muted">Arbitrage, futsal, basket… il remplace la séance prévue ce jour-là (ou s'ajoute un jour de repos) et compte dans ta charge.</p>
+    <p class="muted">Arbitrage basket, futsal… il remplace la séance prévue ce jour-là (ou s'ajoute un jour de repos) et compte dans ta charge.</p>
     <form id="sport-form">
       ${lockDate ? `<input type="hidden" name="date" value="${defaultDate}">`
         : `<label class="field">Quel jour ?<input type="date" name="date" value="${defaultDate}" min="${today()}"></label>`}
@@ -204,7 +204,7 @@ export function renderToday() {
     ${next ? (next.date === t ? todayHero(next, t, canMove, bonusOk) : todayState(t) + nextCard(next, t, canMove, bonusOk)) : finished}
     ${!ranToday && !painStop && !onPause(t) && movableToToday(p, state.log, t).length
       ? '<button class="btn ghost move-today" id="advance">Faire une autre séance aujourd\'hui</button>' : ''}
-    ${extraSportOn(t) ? '' : '<button class="btn ghost" id="add-sport">🏀 J\'ai fait / je fais un autre sport (arbitrage, futsal, basket)</button>'}
+    ${extraSportOn(t) ? '' : '<button class="btn ghost" id="add-sport">🏀 J\'ai fait / je fais un autre sport (arbitrage basket, futsal)</button>'}
     ${proposalsCard(t)}
     ${celebrationCard(t)}
     ${sleepBlock(t)}

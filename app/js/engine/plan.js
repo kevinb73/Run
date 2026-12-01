@@ -39,8 +39,7 @@ export const ENGINE_VERSION = 3;
 
 export const SPORTS = {
   futsal: { label: 'Futsal', icon: '⚽', description: 'Séance intense (sprints, changements de direction) : elle compte comme ta séance de fractionné de la semaine.' },
-  referee: { label: 'Arbitrage', icon: '🏁', description: 'Match arbitré : 8 à 12 km avec accélérations, une vraie charge d\'entraînement.' },
-  basket: { label: 'Arbitrage basket', icon: '🏀', description: 'Match de basket arbitré : charge comptée selon ta durée et ton ressenti (distinct de l\'arbitrage de foot).' },
+  referee: { label: 'Arbitrage basket', icon: '🏀', description: 'Arbitrage de basket (matchs arbitrés) : la charge est comptée selon ta durée et ton ressenti.' },
 };
 
 /** Activités hors course à pied (facultatives) pour une semaine. */
