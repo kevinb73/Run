@@ -107,6 +107,26 @@ export function missedKeySession(plan, log, today, extraSports = []) {
     .sort((a, b) => b.date.localeCompare(a.date))[0] ?? null;
 }
 
+/**
+ * Séances dures ou longues collées (la veille ou le lendemain) à un sport libre (arbitrage, futsal).
+ * Enchaîner les deux est trop exigeant : on propose d'alléger la course.
+ * @returns [{ session, relation: 'veille'|'lendemain', sportDate }]
+ */
+export function arbitrageAdjacent(plan, log, extraSports = [], today) {
+  const sportDates = new Set((extraSports ?? []).filter(Boolean).map((x) => x.date));
+  if (!sportDates.size) return [];
+  return plan.weeks.flatMap((w) => w.sessions)
+    .filter((s) => !s.optional && s.date >= today && (HARD_TYPES.includes(s.type) || s.type === 'long')
+      && !log[s.id]?.done && !log[s.id]?.skipped && !log[s.id]?.arbKept && !s.downgraded && !s.shortened
+      && !sportDates.has(s.date))
+    .map((s) => {
+      const rel = sportDates.has(addDays(s.date, -1)) ? 'lendemain' : sportDates.has(addDays(s.date, 1)) ? 'veille' : null;
+      return rel ? { session: s, relation: rel, sportDate: rel === 'lendemain' ? addDays(s.date, -1) : addDays(s.date, 1) } : null;
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.session.date.localeCompare(b.session.date));
+}
+
 /** Remplace le footing `target` par la séance `id` (le footing est abandonné). */
 export function makeUp(plan, log, id, targetId) {
   const target = plan.weeks.flatMap((w) => w.sessions).find((x) => x.id === targetId);

@@ -1,6 +1,6 @@
 import { PHASES, SPORTS } from '../engine/plan.js';
 import { adaptPlan, recentStats, currentWeek } from '../engine/adapt.js';
-import { canAddBonus, addBonus, suggestedBonusKm, canMoveToToday, moveSession, movableToToday, downgradeToEasy, findSafeDay, missedKeySession, makeUp, shortenEasy, HARD_TYPES } from '../engine/reschedule.js';
+import { canAddBonus, addBonus, suggestedBonusKm, canMoveToToday, moveSession, movableToToday, downgradeToEasy, findSafeDay, missedKeySession, makeUp, shortenEasy, arbitrageAdjacent, HARD_TYPES } from '../engine/reschedule.js';
 import { loadStatus, manualActivities, extraSportActivities, LOAD_LABELS } from '../engine/load.js';
 import { readinessAdvice, readinessNeedsRefresh, formClass, LEVEL_FR, HRV_FR } from '../engine/readiness.js';
 import { api } from '../garmin.js';
@@ -213,6 +213,7 @@ export function renderToday() {
     ${missed.length ? `<section class="card warn"><p><strong>${missed.length} séance(s) passée(s) sans retour.</strong> Indique si tu les as faites : c'est ce qui permet d'adapter le plan.</p>${missed.map((s) => sessionCard(s)).join('')}</section>` : ''}
     ${readinessBlock(t, next)}
     ${makeupBlock(t, makeup)}
+    ${arbitrageBlock(t)}
     ${feelPrompt(t)}
     ${coachBlock(t)}
     ${loadBlock(t)}
@@ -228,6 +229,20 @@ export function renderToday() {
   view.querySelector('#advance')?.addEventListener('click', advanceSheet);
   view.querySelector('#add-sport')?.addEventListener('click', () => sportSheet(t));
   view.querySelectorAll('[data-sport-date]').forEach((b) => b.addEventListener('click', () => sportSheet(b.dataset.sportDate, { lockDate: true })));
+  view.querySelector('[data-arb-ease]')?.addEventListener('click', (ev) => {
+    const id = ev.currentTarget.dataset.arbEase;
+    const s = findSession(id);
+    state.plan = s?.type === 'long' ? shortenEasy(state.plan, id) : downgradeToEasy(state.plan, id);
+    persist();
+    repushIfNeeded([id]);
+    toast('Séance allégée : tu abordes ton arbitrage plus frais.');
+    renderToday();
+  });
+  view.querySelector('[data-arb-keep]')?.addEventListener('click', (ev) => {
+    state.log[ev.currentTarget.dataset.arbKeep] = { ...state.log[ev.currentTarget.dataset.arbKeep], arbKept: true };
+    persist();
+    renderToday();
+  });
   view.querySelectorAll('[data-feel]').forEach((b) => b.addEventListener('click', () => {
     const [id, feel] = b.dataset.feel.split(':');
     state.log[id] = { ...state.log[id], feel };
@@ -328,6 +343,17 @@ export function readinessBlock(t, next) {
     : advice.action === 'shorten' ? `<div class="actions"><button class="btn ghost" id="rd-keep">Garder</button><button class="btn primary" id="rd-short">Raccourcir</button></div>` : '';
   return `<section class="card ${advice.action === 'swap' ? 'warn' : ''}"><h2>Forme du jour</h2>
     <p class="muted">${esc(bits.join(' · '))}</p><p>${esc(advice.text)}</p>${actions}</section>`;
+}
+
+/** Séance dure/longue collée à un arbitrage (veille ou lendemain) : proposer de l'alléger. */
+export function arbitrageBlock(t) {
+  const conflicts = arbitrageAdjacent(state.plan, state.log, state.extraSports, t);
+  if (!conflicts.length) return '';
+  const { session: s, relation, sportDate } = conflicts[0];
+  return `<section class="card warn"><h2>Arbitrage + séance rapprochés</h2>
+    <p>Tu as un <strong>arbitrage le ${esc(dateLong(sportDate))}</strong>, et « <strong>${esc(s.title)}</strong> » tombe ${relation === 'veille' ? '<strong>la veille</strong>' : '<strong>le lendemain</strong>'} (${esc(dateShort(s.date))}). Enchaîner une séance exigeante avec un arbitrage, c'est beaucoup pour le moment — je te propose de l'alléger en footing tranquille.</p>
+    <div class="actions"><button class="btn ghost" data-arb-keep="${s.id}">Garder</button><button class="btn primary" data-arb-ease="${s.id}">Alléger</button></div>
+  </section>`;
 }
 
 export function makeupBlock(t, m) {
