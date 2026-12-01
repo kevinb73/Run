@@ -50,7 +50,7 @@ export function renderSession(id) {
     ${analysisCard(state.log[s.id]?.analysis)}
     ${state.log[s.id]?.done && !state.log[s.id]?.replacedBy ? `<a class="btn recap-btn" href="#/recap/${s.id}">Voir le récap de la séance</a>` : ''}
     ${s.optional ? '' : garminSessionCard(s)}
-    ${!['sport', 'strength', 'race', 'test'].includes(s.type) ? (extraSportOn(s.date)
+    ${!['strength', 'race', 'test'].includes(s.type) ? (extraSportOn(s.date)
       ? `<section class="card note"><p>${sportIcon(extraSportOn(s.date).kind)} Cette séance est remplacée par <strong>${esc(SPORTS[extraSportOn(s.date).kind].label)}</strong> ce jour-là.</p><button class="btn ghost" id="replace-sport">Modifier / retirer</button></section>`
       : '<button class="btn ghost" id="replace-sport">🏀 Je fais un autre sport à la place (arbitrage basket, futsal)</button>') : ''}
     ${s.date <= t ? `<section class="card">
