@@ -52,7 +52,7 @@ export function renderSession(id) {
     ${s.optional ? '' : garminSessionCard(s)}
     ${!['sport', 'strength', 'race', 'test'].includes(s.type) ? (extraSportOn(s.date)
       ? `<section class="card note"><p>${sportIcon(extraSportOn(s.date).kind)} Cette séance est remplacée par <strong>${esc(SPORTS[extraSportOn(s.date).kind].label)}</strong> ce jour-là.</p><button class="btn ghost" id="replace-sport">Modifier / retirer</button></section>`
-      : '<button class="btn ghost" id="replace-sport">🏀 Je fais un autre sport à la place (arbitrage, futsal, basket)</button>') : ''}
+      : '<button class="btn ghost" id="replace-sport">🏀 Je fais un autre sport à la place (arbitrage basket, futsal)</button>') : ''}
     ${s.date <= t ? `<section class="card">
       <h2>Ton retour</h2>
       <form id="log-form">
@@ -61,7 +61,7 @@ export function renderSession(id) {
           <label class="choice small"><input type="radio" name="feel" value="ok" ${e.feel === 'ok' ? 'checked' : ''}><span>Correct</span></label>
           <label class="choice small"><input type="radio" name="feel" value="hard" ${e.feel === 'hard' ? 'checked' : ''}><span>Dur</span></label>
         </div>
-        ${sportKind ? `<label class="field">Durée ${sportKind === 'referee' ? 'de l\'arbitrage' : `du ${esc(SPORTS[sportKind].label.toLowerCase())}`} (min)<small class="muted"> · sans montre, compte dans ta charge</small><input type="number" inputmode="numeric" name="sportMin" min="0" max="300" value="${e.sportMin ?? ''}" placeholder="ex. 60"></label>` : ''}
+        ${sportKind ? `<label class="field">Durée ${sportKind === 'referee' ? 'de l\'arbitrage basket' : `du ${esc(SPORTS[sportKind].label.toLowerCase())}`} (min)<small class="muted"> · sans montre, compte dans ta charge</small><input type="number" inputmode="numeric" name="sportMin" min="0" max="300" value="${e.sportMin ?? ''}" placeholder="ex. 60"></label>` : ''}
         ${s.optional ? '' : `<label class="field">Distance réelle (km)<input type="number" inputmode="decimal" step="0.1" name="km" value="${e.actualKm ?? s.km}"></label>`}
         ${s.optional ? '' : painFields(e.pain)}
         <label class="field">Comment tu t'es senti ? <small class="muted">(optionnel · ton coach en tient compte)</small>

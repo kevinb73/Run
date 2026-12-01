@@ -594,7 +594,7 @@ test('sports libres (arbitrage/basket un jour donné) : durée × ressenti dans 
   const { extraSportActivities, activityLoad } = await import('../app/js/engine/load.js');
   const xs = [
     { date: '2026-12-05', kind: 'referee', sportMin: 90, feel: 'ok', done: true },
-    { date: '2026-12-06', kind: 'basket', done: false }, // prévu, pas encore fait → ignoré
+    { date: '2026-12-06', kind: 'referee', done: false }, // prévu, pas encore fait → ignoré
     { date: '2026-12-07', kind: 'futsal', sportMin: 0, feel: 'ok', done: true }, // sans durée → ignoré
   ];
   const acts = extraSportActivities(xs);
@@ -604,6 +604,17 @@ test('sports libres (arbitrage/basket un jour donné) : durée × ressenti dans 
   assert.equal(activityLoad(acts[0], null), Math.round(90 * 6 * 0.45));
   assert.equal(extraSportActivities([]).length, 0);
   assert.equal(extraSportActivities(undefined).length, 0);
+});
+
+test('arbitrage basket ne retire pas de séance de qualité ; le futsal, oui', async () => {
+  const { HARD_TYPES } = await import('../app/js/engine/reschedule.js');
+  const cfg = { ...base, raceDistance: 10000, level: 'intermediate', recent: null, raceDate: '2027-06-13', days: [0, 1, 2, 3, 4], longRunDay: 4, weeklyKm: 40, longestRunKm: 14 };
+  const hard = (p) => p.weeks.flatMap((w) => w.sessions).filter((s) => HARD_TYPES.includes(s.type) && s.type !== 'test').length;
+  // Même jour de sport (jour 6) dans les deux cas : la SEULE différence est l'intensité du sport,
+  // ce qui isole le retrait d'une séance dure (futsal) vs son maintien (arbitrage basket).
+  const withBasket = hard(generatePlan({ ...cfg, otherSports: [{ day: 6, kind: 'referee' }] }, { today: TODAY }));
+  const withFutsal = hard(generatePlan({ ...cfg, otherSports: [{ day: 6, kind: 'futsal' }] }, { today: TODAY }));
+  assert.ok(withFutsal < withBasket, `le futsal retire une séance dure que l'arbitrage basket conserve (futsal=${withFutsal}, basket=${withBasket})`);
 });
 
 test('renforcement : 2 séances/sem., après le 1er footing + un soir libre, jamais la veille d\'un sport', () => {

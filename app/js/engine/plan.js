@@ -38,9 +38,8 @@ export const PHASES = {
 export const ENGINE_VERSION = 3;
 
 export const SPORTS = {
-  futsal: { label: 'Futsal', icon: '⚽', description: 'Séance intense (sprints, changements de direction) : elle compte comme ta séance de fractionné de la semaine.' },
-  referee: { label: 'Arbitrage', icon: '🏁', description: 'Match arbitré : 8 à 12 km avec accélérations, une vraie charge d\'entraînement.' },
-  basket: { label: 'Basket', icon: '🏀', description: 'Arbitrage de basket : la charge est comptée selon ta durée et ton ressenti (pas selon l\'arbitrage de foot).' },
+  futsal: { label: 'Futsal', icon: '⚽', intense: true, description: 'Séance intense (sprints, changements de direction) : elle compte comme ta séance de fractionné de la semaine.' },
+  referee: { label: 'Arbitrage basket', icon: '🏀', description: 'Arbitrage de basket (matchs arbitrés) : la charge est comptée selon ta durée et ton ressenti.' },
 };
 
 /** Activités hors course à pied (facultatives) pour une semaine. */
@@ -182,6 +181,9 @@ export function generatePlan(profile, opts) {
   const nSessions = days.length;
   const sports = profile.otherSports ?? [];
   const sportDays = [...new Set(sports.map((x) => x.day))];
+  // Sports intenses (futsal) : ils remplacent une séance dure. L'arbitrage basket, plus modéré,
+  // compte dans la charge mais n'enlève pas de séance de qualité.
+  const intenseSportDays = [...new Set(sports.filter((x) => SPORTS[x.kind]?.intense).map((x) => x.day))];
   if (nSessions < (fitness ? 2 : 3)) throw new Error(`Il faut au moins ${fitness ? 2 : 3} jours de course par semaine.`);
   if (!days.includes(profile.longRunDay)) throw new Error('Le jour de sortie longue doit faire partie des jours choisis.');
 
@@ -313,8 +315,9 @@ export function generatePlan(profile, opts) {
       push(raceWd, fitness ? W.testRun(c, regular) : W.raceDay(c, race.label, goalText));
     } else {
       let qTypes = qualityPlan(phase, level, idxInPhase, nSessions, recovery, profile.raceDistance, regular);
-      // Le futsal/arbitrage apporte déjà de l'intensité : une séance dure de moins (aucune en mode « régulier »).
-      if (sportDays.length) qTypes = regular ? [] : qTypes.slice(0, Math.max(1, qTypes.length - 1));
+      // Un sport intense (futsal) apporte déjà de l'intensité : une séance dure de moins (aucune en mode « régulier »).
+      // L'arbitrage basket ne retire rien : il pèse dans la charge mais ne remplace pas une séance de qualité.
+      if (intenseSportDays.length) qTypes = regular ? [] : qTypes.slice(0, Math.max(1, qTypes.length - 1));
       // Petite base : la phase Fondation reste en endurance pure (les séances de qualité durent 45–55 min).
       if (lowBase && phase === 'base') qTypes = [];
       let slots = assignDays(days, profile.longRunDay, qTypes.length, sportDays);
