@@ -617,6 +617,22 @@ test('arbitrage basket ne retire pas de séance de qualité ; le futsal, oui', a
   assert.ok(withFutsal < withBasket, `le futsal retire une séance dure que l'arbitrage basket conserve (futsal=${withFutsal}, basket=${withBasket})`);
 });
 
+test('arbitrage collé à une séance dure : détecté pour allègement (veille / lendemain)', async () => {
+  const { arbitrageAdjacent, HARD_TYPES } = await import('../app/js/engine/reschedule.js');
+  const plan = generatePlan({ ...base, raceDistance: 10000, level: 'intermediate', recent: null, raceDate: '2027-06-13', days: [0, 1, 2, 3, 4], longRunDay: 4, weeklyKm: 40, longestRunKm: 14 }, { today: TODAY });
+  const hard = plan.weeks.flatMap((w) => w.sessions).find((s) => HARD_TYPES.includes(s.type) && s.date > TODAY);
+  assert.ok(hard, 'une séance dure à venir dans le plan');
+  // Arbitrage la veille de la séance dure → la séance est "le lendemain" de l'arbitrage
+  const veille = addDaysT(hard.date, -1);
+  const hit = arbitrageAdjacent(plan, {}, [{ date: veille, kind: 'referee', done: false }], TODAY).find((c) => c.session.id === hard.id);
+  assert.ok(hit, 'séance dure le lendemain de l\'arbitrage détectée');
+  assert.equal(hit.relation, 'lendemain');
+  // Arbitrage loin : rien
+  assert.equal(arbitrageAdjacent(plan, {}, [{ date: addDaysT(hard.date, -5), kind: 'referee', done: false }], TODAY).some((c) => c.session.id === hard.id), false);
+  // Séance marquée "garder" (arbKept) : plus proposée
+  assert.equal(arbitrageAdjacent(plan, { [hard.id]: { arbKept: true } }, [{ date: veille, kind: 'referee', done: false }], TODAY).some((c) => c.session.id === hard.id), false);
+});
+
 test('renforcement : 2 séances/sem., après le 1er footing + un soir libre, jamais la veille d\'un sport', () => {
   const otherSports = [{ day: 2, kind: 'futsal' }, { day: 6, kind: 'futsal' }, { day: 5, kind: 'referee' }];
   const plan = generatePlan({ ...fit, fitnessGoal: 'regular', durationWeeks: 12, weeklyKm: 5, longestRunKm: 3, days: [0, 2, 6], longRunDay: 6, otherSports }, { today: TODAY });
