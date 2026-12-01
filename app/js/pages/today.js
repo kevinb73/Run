@@ -164,7 +164,7 @@ export function renderToday() {
   const upcoming = allSessions().filter((s) => s.date >= t && !s.optional && !state.log[s.id]?.done && !state.log[s.id]?.skipped && !extraSportOn(s.date));
   const next = upcoming[0];
   const week = currentWeek(p, t);
-  const makeup = missedKeySession(p, state.log, t);
+  const makeup = missedKeySession(p, state.log, t, state.extraSports);
   const missed = allSessions().filter((s) => s.date < t && !s.optional && !state.log[s.id] && s.id !== makeup?.id && !extraSportOn(s.date)).slice(-3);
   const stats = recentStats(p, state.log, t);
 
