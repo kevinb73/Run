@@ -323,6 +323,27 @@ class ProposalTest(McpTest):
         self.assertEqual(st[-1]["status"], "applied")
         self.assertEqual(self.c.post("/proposals/inconnue", headers=self.h, json={"status": "refused"}).status_code, 404)
 
+    def test_convocation_write_only(self):
+        # L'app (avec la clé maître) récupère l'adresse écriture seule.
+        path = self.c.get("/convoc-url", headers=self.h).json()["path"]
+        token = path.rsplit("/", 1)[-1]
+        # Mauvais jeton → 404 (ni existence révélée)
+        self.assertEqual(self.c.post("/convocation/mauvais", json={"rencontre": "1", "date": "2027-01-10"}).status_code, 404)
+        # Dépôt valide → proposition d'arbitrage en attente
+        r = self.c.post(f"/convocation/{token}", json={"rencontre": "93000", "date": "2027-01-10", "time": "15:00", "venue": "La Ravoire", "competition": "U18F"})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["action"], "arbitrage")
+        arb = [p for p in self.c.get("/proposals?status=pending", headers=self.h).json()["proposals"] if p["action"] == "arbitrage"]
+        self.assertEqual(len(arb), 1)
+        # Modificative même N° rencontre → remplace (toujours 1 en attente, nouvelle heure)
+        self.c.post(f"/convocation/{token}", json={"rencontre": "93000", "date": "2027-01-10", "time": "17:00", "modificative": True})
+        arb = [p for p in self.c.get("/proposals?status=pending", headers=self.h).json()["proposals"] if p["action"] == "arbitrage"]
+        self.assertEqual((len(arb), arb[0]["time"], arb[0]["modificative"]), (1, "17:00", True))
+        # Le jeton écriture seule ne donne AUCUN accès en lecture
+        self.assertEqual(self.c.get("/proposals", headers={"X-Api-Key": token}).status_code, 401)
+        # Une date mal formée est refusée
+        self.assertEqual(self.c.post(f"/convocation/{token}", json={"rencontre": "5", "date": "10/01/2027"}).status_code, 422)
+
     def test_max_pending(self):
         plan = self.call("profil_et_plan", {})["structuredContent"]
         d = plan["prochaines_seances"][0]["date"]

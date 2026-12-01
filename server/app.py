@@ -450,6 +450,49 @@ def update_proposal(pid: str, body: ProposalUpdate) -> dict[str, Any]:
     raise HTTPException(status_code=404, detail="Proposition introuvable.")
 
 
+# ---------------------------------------------------------------- convocations d'arbitrage (porte écriture seule)
+
+class ConvocationIn(BaseModel):
+    rencontre: str = Field(max_length=40)
+    date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    time: str | None = Field(default=None, pattern=r"^\d{2}:\d{2}$")
+    venue: str | None = Field(default=None, max_length=200)
+    competition: str | None = Field(default=None, max_length=100)
+    modificative: bool = False
+
+
+def _check_convoc_token(token: str) -> None:
+    if not API_KEY or not hmac.compare_digest(token, mcp_coach.convoc_token(API_KEY)):
+        raise HTTPException(status_code=404, detail="Not Found")
+
+
+@app.get("/convoc-url", dependencies=[Depends(require_key)])
+def convoc_url() -> dict[str, Any]:
+    """Adresse « écriture seule » à donner à la tâche Gmail (affichée par l'app)."""
+    return {"path": f"/convocation/{mcp_coach.convoc_token(API_KEY)}"}
+
+
+@app.post("/convocation/{token}")
+def post_convocation(token: str, body: ConvocationIn) -> dict[str, Any]:
+    """Dépose une proposition d'arbitrage, validée ensuite par l'utilisateur dans l'app.
+    Jeton écriture seule : ne peut RIEN lire ni écraser, uniquement ajouter cette proposition."""
+    _check_convoc_token(token)
+    prop = {
+        "action": "arbitrage", "rencontre": body.rencontre, "date": body.date, "time": body.time,
+        "venue": body.venue, "competition": body.competition, "modificative": body.modificative,
+        "raison": ("Convocation modificative" if body.modificative else "Nouvelle convocation")
+                  + (f" · {body.competition}" if body.competition else ""),
+    }
+    with _lock:
+        items = _load_proposals()
+        # Un seul arbitrage en attente par N° rencontre : une modificative remplace la précédente.
+        items = [p for p in items if not (p.get("action") == "arbitrage" and p.get("rencontre") == body.rencontre and p.get("status") == "pending")]
+        item = {**prop, "id": f"p{int(time.time() * 1000)}", "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "status": "pending"}
+        items.append(item)
+        _save_proposals(items)
+    return item
+
+
 def _check_mcp_token(token: str) -> None:
     if not API_KEY or not hmac.compare_digest(token, mcp_coach.mcp_token(API_KEY)):
         raise HTTPException(status_code=404, detail="Not Found")

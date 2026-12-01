@@ -32,6 +32,13 @@ def mcp_token(api_key: str) -> str:
     return hmac.new(api_key.encode(), b"run-coach-mcp", hashlib.sha256).hexdigest()[:32]
 
 
+def convoc_token(api_key: str) -> str:
+    """Secret de la porte « écriture seule » pour déposer une convocation d'arbitrage.
+    Dérivé de la clé, mais DISTINCT du token MCP : il ne permet QUE de déposer une proposition
+    d'arbitrage (ni lecture des données, ni écrasement de l'état). À donner à la tâche Gmail."""
+    return hmac.new(api_key.encode(), b"run-coach-convoc", hashlib.sha256).hexdigest()[:32]
+
+
 # ---------------------------------------------------------------- lecture des données
 
 def _sessions(st: dict) -> list[dict]:
