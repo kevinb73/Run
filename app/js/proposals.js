@@ -88,7 +88,7 @@ export function proposalsCard(t = today()) {
   const list = (state.proposals ?? []);
   if (!list.length) return '';
   return list.map((p) => `<section class="card proposal" data-pid="${esc(p.id)}">
-    <p class="coach-head">ChatGPT propose</p>
+    <p class="coach-head">${p.action === 'arbitrage' ? '🏀 Convocation d\'arbitrage' : 'ChatGPT propose'}</p>
     <p>${describe(p)}</p>
     <p class="muted">${esc(p.raison ?? '')}</p>
     ${stillValid(p, t) ? `<div class="actions"><button class="btn ghost" data-refuse="${esc(p.id)}">Refuser</button><button class="btn primary" data-apply="${esc(p.id)}">Appliquer</button></div>`
