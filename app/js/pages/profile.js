@@ -86,6 +86,7 @@ export function renderProfile() {
     ${garminProfileCard()}
     ${state.garmin?.connected ? remindersCard() : ''}
     ${state.garmin?.connected ? chatgptCard() : ''}
+    ${state.garmin?.connected ? convocCard() : ''}
     <section class="card">
       <h2>Données</h2>
       <p class="muted">${state.garmin?.url ? 'Ton plan est sauvegardé automatiquement sur ton serveur (20 dernières versions). L\'export reste possible en complément.' : 'Tout est stocké sur ton téléphone. Exporte une sauvegarde de temps en temps.'}</p>
@@ -95,12 +96,13 @@ export function renderProfile() {
         <button class="btn" id="redo">Refaire le questionnaire</button>
       </div>
     </section>
-    <p class="muted center small">Run Coach · v0.70</p>`;
+    <p class="muted center small">Run Coach · v0.71</p>`;
 
   bindGarminProfile();
   view.querySelector('#pause-btn')?.addEventListener('click', pauseSheet);
   view.querySelector('#days-btn')?.addEventListener('click', daysSheet);
   bindChatgpt();
+  bindConvoc();
   bindReminders();
   view.querySelector('#g-restore')?.addEventListener('click', () => {
     if (confirm('Remplacer le plan de ce téléphone par la dernière sauvegarde du serveur ?')) restoreSheet();
@@ -162,6 +164,35 @@ function chatgptCard() {
     <p class="muted">ChatGPT peut lire ton plan, tes séances, ta charge et ta forme pour en discuter avec toi. Il ne lit qu'au moment où tu lui poses une question, et ne peut rien modifier.</p>
     <button class="btn" id="gpt-url">Afficher l'adresse du connecteur</button>
     <div id="gpt-out" hidden></div></section>`;
+}
+
+/** Import des convocations d'arbitrage : adresse « écriture seule » pour la tâche Gmail. */
+function convocCard() {
+  return `<section class="card" id="convoc-card"><h2>Import des convocations</h2>
+    <p class="muted">Une tâche automatique peut lire tes convocations d'arbitrage (Gmail) et les déposer ici en propositions à valider. Cette adresse est en <strong>écriture seule</strong> : elle ne peut que proposer un arbitrage, jamais lire tes données ni modifier ton plan.</p>
+    <button class="btn" id="convoc-url">Afficher l'adresse d'import</button>
+    <div id="convoc-out" hidden></div></section>`;
+}
+
+function bindConvoc() {
+  view.querySelector('#convoc-url')?.addEventListener('click', async (ev) => {
+    const out = view.querySelector('#convoc-out');
+    ev.currentTarget.disabled = true;
+    try {
+      const { path } = await api(state.garmin, 'GET', '/convoc-url');
+      const url = state.garmin.url.replace(/\/$/, '') + path;
+      out.innerHTML = `<p class="gpt-url"><code>${esc(url)}</code></p>
+        <button class="btn primary" id="convoc-copy">Copier l'adresse</button>
+        <p class="muted small">⚠️ À donner uniquement à la tâche d'import des convocations. Écriture seule, mais ne la partage pas publiquement.</p>`;
+      out.hidden = false;
+      out.querySelector('#convoc-copy').addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(url); toast('Adresse copiée.'); } catch { toast('Copie impossible : sélectionne l\'adresse à la main.'); }
+      });
+    } catch (ex) {
+      out.innerHTML = `<p class="error">${/404|introuvable|Not Found/i.test(ex.message) ? 'Ton serveur n\'est pas encore à jour (mise à jour automatique dans l\'heure qui suit la fusion). Réessaie un peu plus tard.' : esc(ex.message)}</p>`;
+      out.hidden = false;
+    }
+  });
 }
 
 function bindChatgpt() {

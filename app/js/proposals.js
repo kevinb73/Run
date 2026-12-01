@@ -31,12 +31,14 @@ export function describe(p) {
     case 'alleger': return `Alléger <strong>${title}</strong> du ${esc(dateLong(p.date))}`;
     case 'sauter': return `Sauter <strong>${title}</strong> du ${esc(dateLong(p.date))}`;
     case 'pause': return `Faire une <strong>pause de ${p.jours} jour${p.jours > 1 ? 's' : ''}</strong> (${esc((PAUSE_REASONS[p.motif] ?? 'autre').toLowerCase())})`;
+    case 'arbitrage': return `${p.modificative ? 'Mettre à jour l\'' : 'Ajouter un '}<strong>arbitrage</strong> le <strong>${esc(dateLong(p.date))}</strong>${p.time ? ` à ${esc(p.time)}` : ''}${p.venue ? ` — ${esc(p.venue)}` : ''}`;
     default: return esc(p.action);
   }
 }
 
 /** Vérifie qu'une proposition est encore applicable (la séance peut avoir été faite, déplacée…). */
 export function stillValid(p, t = today()) {
+  if (p.action === 'arbitrage') return p.date >= t; // un arbitrage à venir reste proposable
   if (p.action === 'pause') return !state.pause || t >= state.pause.until;
   const s = findSession(p.seance_id);
   if (!s || state.log[s.id]?.done || state.log[s.id]?.skipped || s.date < t) return false;
@@ -51,6 +53,12 @@ export function applyProposal(p, t = today()) {
     const r = pausePlan(state.plan, state.log, t, p.jours, p.motif);
     state.plan = r.plan; state.pause = r.pause;
     return 'Pause enregistrée, reprise en douceur prévue.';
+  }
+  if (p.action === 'arbitrage') {
+    // On remplace par N° rencontre (modificative) ou par date, puis on pose l'arbitrage (sport libre, à remplir le jour J).
+    const rest = (state.extraSports ?? []).filter((x) => x.rencontre !== p.rencontre && x.date !== p.date);
+    state.extraSports = [...rest, { date: p.date, kind: 'referee', rencontre: p.rencontre, venue: p.venue, time: p.time, done: false }];
+    return `Arbitrage ${p.modificative ? 'mis à jour' : 'ajouté'} le ${dateLong(p.date)}.`;
   }
   const s = findSession(p.seance_id);
   if (p.action === 'deplacer') {
@@ -96,7 +104,7 @@ export function bindProposals(root, rerender) {
       const msg = applyProposal(p);
       await decide(p, 'applied', msg);
       const changed = state.plan.weeks.flatMap((w) => w.sessions).filter((s) => !before.has(`${s.id}@${s.date}`)).map((s) => s.id);
-      if (p.action === 'pause' || p.action === 'sauter') refreshPushed(); else repushIfNeeded([p.seance_id, ...changed]);
+      if (['pause', 'sauter', 'arbitrage'].includes(p.action)) refreshPushed(); else repushIfNeeded([p.seance_id, ...changed]);
       showSheet(`<h2>Proposition appliquée</h2><p>${esc(msg)}</p><p class="muted">Ta montre est mise à jour.</p><button class="btn primary" data-close>OK</button>`);
     } catch (ex) {
       await decide(p, 'failed', ex.message);
