@@ -11,7 +11,10 @@ export function setState(s) { state = s; }
 
 /** Champs ajoutés au fil des versions (Garmin) : valeurs par défaut. */
 export function normalize(st) {
-  return { garmin: null, pushed: {}, known: {}, freeRuns: [], extraSports: [], muscu: { enabled: false, days: [] }, acts: {}, coachNotes: [], lastSync: 0, ...st };
+  const n = { garmin: null, pushed: {}, known: {}, freeRuns: [], extraSports: [], muscu: { enabled: false, days: [] }, acts: {}, coachNotes: [], lastSync: 0, ...st };
+  // La muscu est un objet imbriqué : on garantit `log` même pour un état enregistré avant son ajout.
+  n.muscu = { enabled: false, days: [], log: [], ...n.muscu };
+  return n;
 }
 
 /** Nouveau plan : on garde la connexion Garmin, on retire de la montre les séances de l'ancien plan. */

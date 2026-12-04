@@ -172,6 +172,9 @@ def tool_forme_et_charge(st: dict, args: dict, today: str, readiness: Callable[[
     for x in (st.get("extraSports") or []):
         if x.get("done") and (x.get("sportMin") or 0) > 0:
             acts.append({"date": x["date"], "durationSec": x["sportMin"] * 60, "rpe": RPE.get(x.get("feel"), 6)})
+    for x in ((st.get("muscu") or {}).get("log") or []):
+        if x.get("done") and (x.get("min") or 0) > 0:
+            acts.append({"date": x["date"], "durationSec": x["min"] * 60, "rpe": RPE.get(x.get("feel"), 6)})
 
     def load(a):
         if a.get("rpe"):

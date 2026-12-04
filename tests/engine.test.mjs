@@ -606,6 +606,22 @@ test('sports libres (arbitrage/basket un jour donné) : durée × ressenti dans 
   assert.equal(extraSportActivities(undefined).length, 0);
 });
 
+test('muscu notée (phase 2) : durée × ressenti dans la charge, et seulement si faite', async () => {
+  const { muscuActivities, activityLoad } = await import('../app/js/engine/load.js');
+  const muscu = { enabled: true, days: [1, 4], log: [
+    { date: '2026-12-08', min: 45, feel: 'hard', done: true },
+    { date: '2026-12-11', min: 50, feel: 'ok', done: false }, // prévue mais pas notée → ignorée
+    { date: '2026-12-15', min: 0, feel: 'ok', done: true }, // sans durée → ignorée
+  ] };
+  const acts = muscuActivities(muscu);
+  assert.equal(acts.length, 1, 'seule la muscu faite avec une durée compte');
+  assert.equal(acts[0].date, '2026-12-08');
+  // charge = durée × RPE(ressenti) × 0,45 (même méthode que les sports libres)
+  assert.equal(activityLoad(acts[0], null), Math.round(45 * 8 * 0.45));
+  assert.equal(muscuActivities({ enabled: true, days: [], log: [] }).length, 0);
+  assert.equal(muscuActivities(undefined).length, 0);
+});
+
 test('arbitrage basket ne retire pas de séance de qualité ; le futsal, oui', async () => {
   const { HARD_TYPES } = await import('../app/js/engine/reschedule.js');
   const cfg = { ...base, raceDistance: 10000, level: 'intermediate', recent: null, raceDate: '2027-06-13', days: [0, 1, 2, 3, 4], longRunDay: 4, weeklyKm: 40, longestRunKm: 14 };
