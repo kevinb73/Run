@@ -11,7 +11,7 @@ export function setState(s) { state = s; }
 
 /** Champs ajoutés au fil des versions (Garmin) : valeurs par défaut. */
 export function normalize(st) {
-  return { garmin: null, pushed: {}, known: {}, freeRuns: [], extraSports: [], acts: {}, coachNotes: [], lastSync: 0, ...st };
+  return { garmin: null, pushed: {}, known: {}, freeRuns: [], extraSports: [], muscu: { enabled: false, days: [] }, acts: {}, coachNotes: [], lastSync: 0, ...st };
 }
 
 /** Nouveau plan : on garde la connexion Garmin, on retire de la montre les séances de l'ancien plan. */
