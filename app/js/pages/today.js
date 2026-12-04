@@ -1,7 +1,7 @@
 import { PHASES, SPORTS } from '../engine/plan.js';
 import { adaptPlan, recentStats, currentWeek } from '../engine/adapt.js';
 import { canAddBonus, addBonus, suggestedBonusKm, canMoveToToday, moveSession, movableToToday, downgradeToEasy, findSafeDay, missedKeySession, makeUp, shortenEasy, arbitrageAdjacent, HARD_TYPES } from '../engine/reschedule.js';
-import { loadStatus, manualActivities, extraSportActivities, LOAD_LABELS } from '../engine/load.js';
+import { loadStatus, manualActivities, extraSportActivities, muscuActivities, LOAD_LABELS } from '../engine/load.js';
 import { readinessAdvice, readinessNeedsRefresh, formClass, LEVEL_FR, HRV_FR } from '../engine/readiness.js';
 import { api } from '../garmin.js';
 import { buildRecap } from '../engine/recap.js';
@@ -32,14 +32,57 @@ export function strengthToday(t) {
     <span><strong>Renforcement · ~${s.min} min</strong><small class="muted">${e?.done ? 'Fait ✓' : esc(s.description.split('. ').slice(0, 1).join(''))} · chevilles, genoux, hanches</small></span></a></section>`;
 }
 
-/** Rappel muscu (phase 2) les jours choisis : carte de référence vers le programme. */
+/** Muscu (phase 2) les jours choisis : rappel + saisie rapide pour qu'elle compte dans la charge. */
 export function muscuCard(t) {
   const m = state.muscu;
   if (!m?.enabled) return '';
   const wd = (new Date(t + 'T00:00:00Z').getUTCDay() + 6) % 7;
   if (!(m.days ?? []).includes(wd)) return '';
+  const e = (m.log ?? []).find((x) => x.date === t);
+  if (e?.done) {
+    return `<section class="card"><a class="next-link" href="#/muscu"><span class="icon">💪</span>
+      <span><strong>Muscu faite ✓</strong><small class="muted">${e.min} min · ${SPORT_FEEL[e.feel] ?? ''} · comptée dans ta charge</small></span></a>
+      <button class="btn ghost" data-muscu-date="${t}">Modifier</button></section>`;
+  }
   return `<section class="card"><a class="next-link" href="#/muscu"><span class="icon">💪</span>
-    <span><strong>Muscu — haut du corps</strong><small class="muted">Phase 2 · voir le programme</small></span></a></section>`;
+    <span><strong>Muscu — haut du corps</strong><small class="muted">Phase 2 · voir le programme</small></span></a>
+    <button class="btn primary" data-muscu-date="${t}">J'ai fait ma muscu</button></section>`;
+}
+
+/** Feuille « noter ma muscu » un jour donné : durée + ressenti, pour la charge (pas de suivi série par série). */
+export function muscuSheet(date) {
+  const existing = (state.muscu?.log ?? []).find((x) => x.date === date);
+  showSheet(`<h2>Ma séance de muscu</h2>
+    <p class="muted">Saisie rapide pour qu'elle compte dans ta charge, comme ton arbitrage. Pas besoin de détailler les séries.</p>
+    <form id="muscu-form">
+      <label class="field">Durée (min)<input type="number" inputmode="numeric" name="min" min="10" max="150" value="${existing?.min ?? 45}"></label>
+      <p class="field-label">Ressenti</p>
+      <div class="choices">${Object.entries(SPORT_FEEL).map(([v, l]) => `<label class="choice small"><input type="radio" name="feel" value="${v}" ${(existing?.feel ?? 'ok') === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
+      <div class="actions">
+        ${existing ? '<button type="button" class="btn ghost" id="muscu-remove">Retirer</button>' : '<button type="button" class="btn ghost" data-close>Annuler</button>'}
+        <button type="submit" class="btn primary">Enregistrer</button>
+      </div>
+    </form>`, (sheet) => {
+    sheet.querySelector('#muscu-form').addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const f = ev.currentTarget;
+      const min = Math.min(150, Math.max(10, Math.round(Number(f.min.value) || 45)));
+      const feel = f.querySelector('[name=feel]:checked')?.value ?? 'ok';
+      const log = (state.muscu.log ?? []).filter((x) => x.date !== date);
+      state.muscu = { ...state.muscu, log: [...log, { date, min, feel, done: true }] };
+      persist();
+      closeSheet();
+      toast('Muscu enregistrée 💪 — comptée dans ta charge.');
+      route();
+    });
+    sheet.querySelector('#muscu-remove')?.addEventListener('click', () => {
+      state.muscu = { ...state.muscu, log: (state.muscu.log ?? []).filter((x) => x.date !== date) };
+      persist();
+      closeSheet();
+      toast('Séance retirée.');
+      route();
+    });
+  });
 }
 
 /** Première phrase du mot du coach (récap) pour une séance faite. */
@@ -240,6 +283,7 @@ export function renderToday() {
   view.querySelector('#advance')?.addEventListener('click', advanceSheet);
   view.querySelector('#add-sport')?.addEventListener('click', () => sportSheet(t));
   view.querySelectorAll('[data-sport-date]').forEach((b) => b.addEventListener('click', () => sportSheet(b.dataset.sportDate, { lockDate: true })));
+  view.querySelectorAll('[data-muscu-date]').forEach((b) => b.addEventListener('click', () => muscuSheet(b.dataset.muscuDate)));
   view.querySelector('[data-arb-ease]')?.addEventListener('click', (ev) => {
     const id = ev.currentTarget.dataset.arbEase;
     const s = findSession(id);
@@ -288,7 +332,7 @@ export function coachBlock(t) {
   }).join('')}</section>`;
 }
 
-export const currentLoad = () => loadStatus([...Object.values(state.acts), ...manualActivities(state.plan, state.log), ...extraSportActivities(state.extraSports)], today(), state.hr);
+export const currentLoad = () => loadStatus([...Object.values(state.acts), ...manualActivities(state.plan, state.log), ...extraSportActivities(state.extraSports), ...muscuActivities(state.muscu)], today(), state.hr);
 
 export function loadBlock(t) {
   if (!garminOn() || !Object.keys(state.acts).length) return '';
@@ -297,7 +341,7 @@ export function loadBlock(t) {
   const warn = l.zone === 'high' || l.zone === 'elevated';
   const nextHard = allSessions().find((s) => HARD_TYPES.includes(s.type) && s.date >= t && s.date <= addDays(t, 3) && !state.log[s.id]);
   return `<section class="card ${l.zone === 'high' ? 'warn' : ''}"><div class="row between"><h2>Charge d'entraînement</h2>
-      <span class="muted small">course + futsal + arbitrage</span></div>
+      <span class="muted small">course, sports & muscu</span></div>
     ${l.ratio == null ? `<p class="muted">7 derniers jours : ${Math.round(l.acute)}. Le ratio semaine / mois sera fiable après 2 semaines de données.</p>`
       : `<div class="load-gauge"><div class="zone-ok"></div><span style="left:${pct}%"></span></div>
       <p>Ratio semaine / mois : <strong>${String(l.ratio).replace('.', ',')}</strong> · ${LOAD_LABELS[l.zone]}</p>

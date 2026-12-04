@@ -41,7 +41,7 @@ export function renderMuscu() {
       <ol class="steps">${s.exercises.map((e) => `<li class="step"><span class="what"><span><strong>${esc(e.name)}</strong> <span class="pace">${esc(e.sets)} · récup ${esc(e.rest)}</span></span><small>${esc(e.cue)}</small></span></li>`).join('')}</ol>
     </section>`).join('')}
     <section class="card"><h2>Programmer sur mon calendrier</h2>
-      <p class="muted">Facultatif : fais apparaître 2 rappels par semaine sur ta page d'accueil, les jours choisis. Ça reste <strong>indépendant de ton plan de course</strong>.</p>
+      <p class="muted">Facultatif : fais apparaître 2 rappels par semaine sur ta page d'accueil, les jours choisis. Les jours de muscu, tu pourras la noter en un geste (durée + ressenti) : elle <strong>comptera alors dans ta charge</strong>, comme ton arbitrage, pour que l'app t'alerte si tu en fais trop.</p>
       <label class="choice"><input type="checkbox" id="muscu-on" ${m.enabled ? 'checked' : ''}><span>Activer les rappels</span></label>
       <div id="muscu-days" ${m.enabled ? '' : 'hidden'}>
         <p class="field-label">Mes jours de muscu</p>

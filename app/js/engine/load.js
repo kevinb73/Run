@@ -21,6 +21,13 @@ export function extraSportActivities(extraSports = []) {
     .map((x) => ({ id: `xsport-${x.date}-${x.kind}`, date: x.date, durationSec: x.sportMin * 60, rpe: FEEL_RPE[x.feel] ?? 6 }));
 }
 
+/** Séances de muscu notées (phase 2) → pseudo-activités pour la charge (même méthode RPE que les sports). */
+export function muscuActivities(muscu) {
+  return (muscu?.log ?? [])
+    .filter((x) => x.done && x.min > 0)
+    .map((x) => ({ id: `muscu-${x.date}`, date: x.date, durationSec: x.min * 60, rpe: FEEL_RPE[x.feel] ?? 6 }));
+}
+
 /** Charge d'une activité : celle calculée par Garmin, sinon TRIMP de Banister, sinon durée × intensité moyenne. */
 export function activityLoad(a, hr) {
   if (a.trainingLoad) return a.trainingLoad;
