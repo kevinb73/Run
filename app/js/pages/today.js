@@ -32,6 +32,16 @@ export function strengthToday(t) {
     <span><strong>Renforcement · ~${s.min} min</strong><small class="muted">${e?.done ? 'Fait ✓' : esc(s.description.split('. ').slice(0, 1).join(''))} · chevilles, genoux, hanches</small></span></a></section>`;
 }
 
+/** Rappel muscu (phase 2) les jours choisis : carte de référence vers le programme. */
+export function muscuCard(t) {
+  const m = state.muscu;
+  if (!m?.enabled) return '';
+  const wd = (new Date(t + 'T00:00:00Z').getUTCDay() + 6) % 7;
+  if (!(m.days ?? []).includes(wd)) return '';
+  return `<section class="card"><a class="next-link" href="#/muscu"><span class="icon">💪</span>
+    <span><strong>Muscu — haut du corps</strong><small class="muted">Phase 2 · voir le programme</small></span></a></section>`;
+}
+
 /** Première phrase du mot du coach (récap) pour une séance faite. */
 export function coachLine(s, e) {
   if (!e?.analysis && !e?.feel) return null;
@@ -209,6 +219,7 @@ export function renderToday() {
     ${celebrationCard(t)}
     ${sleepBlock(t)}
     ${strengthToday(t)}
+    ${muscuCard(t)}
     <header class="cycle-strip">${hero}</header>
     ${missed.length ? `<section class="card warn"><p><strong>${missed.length} séance(s) passée(s) sans retour.</strong> Indique si tu les as faites : c'est ce qui permet d'adapter le plan.</p>${missed.map((s) => sessionCard(s)).join('')}</section>` : ''}
     ${readinessBlock(t, next)}

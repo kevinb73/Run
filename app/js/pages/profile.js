@@ -87,6 +87,8 @@ export function renderProfile() {
     ${state.garmin?.connected ? remindersCard() : ''}
     ${state.garmin?.connected ? chatgptCard() : ''}
     ${state.garmin?.connected ? convocCard() : ''}
+    <section class="card"><a class="next-link" href="#/muscu"><span class="icon">💪</span>
+      <span><strong>Muscu — haut du corps (phase 2)</strong><small class="muted">Programme esthétique, à lancer quand tu es prêt</small></span></a></section>
     <section class="card">
       <h2>Données</h2>
       <p class="muted">${state.garmin?.url ? 'Ton plan est sauvegardé automatiquement sur ton serveur (20 dernières versions). L\'export reste possible en complément.' : 'Tout est stocké sur ton téléphone. Exporte une sauvegarde de temps en temps.'}</p>
@@ -96,7 +98,7 @@ export function renderProfile() {
         <button class="btn" id="redo">Refaire le questionnaire</button>
       </div>
     </section>
-    <p class="muted center small">Run Coach · v0.72</p>`;
+    <p class="muted center small">Run Coach · v0.73</p>`;
 
   bindGarminProfile();
   view.querySelector('#pause-btn')?.addEventListener('click', pauseSheet);
