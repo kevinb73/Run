@@ -13,6 +13,7 @@ export const ICONS = {
   race: svg('<path d="M5 21V4h10l-1 4h5l-2 6H6"/>'),
   test: svg('<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M9 2h6"/>'),
   strength: svg('<path d="M6 7v10M18 7v10M3 10v4M21 10v4M6 12h12"/>'),
+  muscu: svg('<rect x="2" y="9.5" width="3" height="5" rx="1"/><rect x="19" y="9.5" width="3" height="5" rx="1"/><path d="M5 12h14M7 10v4M17 10v4"/>'),
   futsal: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7l4 3-1.5 5h-5L8 10z"/>'),
   referee: svg('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3v18M5.6 5.6c3.5 3.5 3.5 9.3 0 12.8M18.4 5.6c-3.5 3.5-3.5 9.3 0 12.8"/>'),
   today: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
