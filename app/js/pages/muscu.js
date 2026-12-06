@@ -2,13 +2,14 @@
 // Pédagogique : pour chaque exercice, la machine, le pas à pas, les erreurs, le tempo,
 // une illustration (SVG, hors-ligne) et un lien démo vidéo.
 import { esc } from '../format.js';
-import { DAY_SHORT, persist, state, toast, view } from '../core.js';
+import { DAY_SHORT, persist, state, today, toast, view } from '../core.js';
 import { route } from '../app.js';
 
 // Petite illustration au trait (hérite de la couleur du texte, marche hors-ligne).
 const FIG = (inner) => `<svg class="exo-fig" viewBox="0 0 48 48" width="100%" height="100%" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
-// Recherche vidéo YouTube (lien toujours valide, pas de vidéo morte).
-const demo = (q) => `https://www.youtube.com/results?search_query=${encodeURIComponent(q + ' technique exécution')}`;
+// Recherche vidéo via Google (robuste sur mobile : pas de détournement vers l'app YouTube
+// qui gère mal les liens de recherche ; les vidéos remontent en tête des résultats).
+const demo = (q) => `https://www.google.com/search?q=${encodeURIComponent(q + ' musculation technique exécution')}`;
 
 export const MUSCU_PROGRAM = {
   intro: 'Objectif : un physique sec et dessiné (pas de volume de bodybuilder). 2 séances/semaine, haut du corps, espacées de 48-72 h. Échauffe-toi 5-10 min (cardio léger + une série légère par exercice). Charge : les 2-3 dernières répétitions doivent être dures mais propres. Progresse en ajoutant une répétition, puis un peu de charge, quand une série devient facile.',
@@ -119,15 +120,123 @@ function exerciseCard(e) {
   </div>`;
 }
 
-export function renderMuscu() {
+// ---------- Mode guidé : « lancer la séance » (comme suivre une recette) ----------
+const FEELS = { easy: 'Facile', ok: 'Correct', hard: 'Dur' };
+const parseSets = (s) => { const m = /^(\d+)\s*×\s*(.+)$/.exec(s); return m ? { count: Number(m[1]), reps: m[2].trim() } : { count: 3, reps: s }; };
+const parseRest = (s) => { const m = /(\d+)/.exec(s); return m ? Number(m[1]) : 60; };
+
+let player = null; // { sIdx, steps:[...], i, phase:'work'|'rest'|'done', left, timer, startTs }
+
+function buildSteps(session) {
+  const steps = [];
+  session.exercises.forEach((ex) => {
+    const { count, reps } = parseSets(ex.sets);
+    for (let k = 1; k <= count; k++) steps.push({ ex, setNo: k, count, reps, rest: parseRest(ex.rest) });
+  });
+  return steps;
+}
+function clearTimer() { if (player?.timer) { clearInterval(player.timer); player.timer = null; } }
+
+function renderPlayer(sIdx) {
+  const session = MUSCU_PROGRAM.sessions[sIdx];
+  if (!session) { location.hash = '#/muscu'; return; }
+  if (!player || player.sIdx !== sIdx) player = { sIdx, steps: buildSteps(session), i: 0, phase: 'work', left: 0, timer: null, startTs: Date.now() };
+  drawPlayer();
+}
+
+function drawPlayer() {
+  clearTimer();
+  if (player.phase === 'done') return drawFinish();
+  const total = player.steps.length;
+  const step = player.steps[player.i];
+  const header = `<div class="row between"><a class="btn ghost small-btn" href="#/muscu">✕ Quitter</a><span class="muted small">Série ${player.i + 1} / ${total}</span></div>`;
+  if (player.phase === 'rest') {
+    const next = player.steps[player.i + 1];
+    view.innerHTML = `<h1>Repos</h1>${header}
+      <section class="card center">
+        <div class="rest-timer" id="rest-left">${step.rest}</div>
+        <p class="muted">${next ? `Ensuite : <strong>${esc(next.ex.name)}</strong> — série ${next.setNo} / ${next.count}` : 'Dernière série passée.'}</p>
+        <button class="btn primary big-cta" id="rest-skip">Passer le repos</button>
+      </section>`;
+    view.querySelector('#rest-skip').addEventListener('click', advance);
+    player.left = step.rest;
+    player.timer = setInterval(() => {
+      const el = view.querySelector('#rest-left');
+      if (!el) { clearInterval(player?.timer); return; } // on a quitté la vue
+      player.left -= 1;
+      el.textContent = Math.max(0, player.left);
+      if (player.left <= 0) { try { navigator.vibrate?.(300); } catch { /* pas de vibreur */ } advance(); }
+    }, 1000);
+    return;
+  }
+  const ex = step.ex;
+  const session = MUSCU_PROGRAM.sessions[player.sIdx];
+  view.innerHTML = `<h1>${esc(session.name.split(' — ')[0])}</h1>${header}
+    <section class="card">
+      <div class="exo-head"><div class="exo-illus">${ex.fig}</div>
+        <div class="exo-title"><strong>${esc(ex.name)}</strong>
+          <span class="pace">Série ${step.setNo} / ${step.count} · ${esc(step.reps)} répétitions</span>
+          <small class="muted">${esc(ex.muscle)}</small></div></div>
+      <p class="exo-equip"><span class="tag">🏋️ ${esc(ex.equip)}</span></p>
+      <p class="muted small">${esc(ex.alt)}</p>
+      <ol class="steps tight">${ex.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
+      <p class="muted small">⏱️ ${esc(ex.tempo)}</p>
+      <a class="btn ghost small-btn" href="${ex.demo}" target="_blank" rel="noopener">▶ Démo vidéo</a>
+    </section>
+    <button class="btn primary big-cta" id="set-done">✓ Série faite</button>`;
+  view.querySelector('#set-done').addEventListener('click', onSetDone);
+}
+
+function onSetDone() {
+  clearTimer();
+  if (player.i >= player.steps.length - 1) { player.phase = 'done'; drawPlayer(); return; }
+  player.phase = 'rest';
+  drawPlayer();
+}
+function advance() {
+  clearTimer();
+  player.i += 1;
+  player.phase = 'work';
+  drawPlayer();
+}
+
+function drawFinish() {
+  const mins = Math.max(1, Math.round((Date.now() - player.startTs) / 60000));
+  view.innerHTML = `<h1>Séance terminée 💪</h1>
+    <section class="card center">
+      <p><strong>${mins} min</strong> · ${player.steps.length} séries</p>
+      <p class="muted">Note ton ressenti : la séance comptera dans ta charge.</p>
+      <div class="choices center-choices">${Object.entries(FEELS).map(([v, l]) => `<label class="choice small"><input type="radio" name="feel" value="${v}" ${v === 'ok' ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
+      <label class="field">Durée (min)<input type="number" inputmode="numeric" id="fin-min" min="10" max="150" value="${mins}"></label>
+      <button class="btn primary big-cta" id="fin-save">Enregistrer</button>
+      <a class="btn ghost" href="#/muscu">Ne pas enregistrer</a>
+    </section>`;
+  view.querySelector('#fin-save').addEventListener('click', () => {
+    const feel = view.querySelector('[name=feel]:checked')?.value ?? 'ok';
+    const min = Math.min(150, Math.max(10, Math.round(Number(view.querySelector('#fin-min').value) || mins)));
+    const date = today();
+    const log = (state.muscu?.log ?? []).filter((x) => x.date !== date);
+    state.muscu = { ...state.muscu, log: [...log, { date, min, feel, done: true }] };
+    persist();
+    player = null;
+    toast('Muscu enregistrée 💪 — comptée dans ta charge.');
+    location.hash = '#/muscu';
+  });
+}
+
+export function renderMuscu(arg) {
+  clearTimer();
+  if (arg != null && arg !== '') return renderPlayer(Number(arg));
+  player = null;
   const m = state.muscu ?? { enabled: false, days: [], log: [] };
   view.innerHTML = `
     <h1>Muscu <span class="muted">· Phase 2</span></h1>
     <section class="card note"><p>${esc(MUSCU_PROGRAM.intro)}</p>
       <p class="muted small">⚠️ À <strong>lancer quand ta récupération est stable</strong> (sommeil, fatigue, poids en baisse). D'ici là, consulte le programme sans l'ajouter si la course te fatigue déjà.</p>
       <p class="muted small">💡 Chaque exercice indique <strong>sur quelle machine</strong> le faire, une alternative si elle est prise, le pas à pas, et un lien vidéo. Quand tu seras inscrit en salle, envoie-moi tes machines (ou des photos) : je verrouillerai le matériel exact de TA salle.</p></section>
-    ${MUSCU_PROGRAM.sessions.map((s) => `<section class="card">
+    ${MUSCU_PROGRAM.sessions.map((s, i) => `<section class="card">
       <h2>${esc(s.name)}</h2><p class="muted">${esc(s.focus)}</p>
+      <a class="btn primary big-cta" href="#/muscu/${i}">▶ Démarrer cette séance (guidé pas à pas)</a>
       ${s.exercises.map(exerciseCard).join('')}
     </section>`).join('')}
     <section class="card"><h2>Programmer sur mon calendrier</h2>

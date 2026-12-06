@@ -64,7 +64,7 @@ export function route() {
     case 'session': return renderSession(arg);
     case 'profile': return renderProfile();
     case 'progress': return renderProgress();
-    case 'muscu': return renderMuscu();
+    case 'muscu': return renderMuscu(arg);
     case 'recap': return renderRecap(arg);
     default: return renderToday();
   }

@@ -351,7 +351,7 @@ test('reporter un renforcement à un autre jour depuis sa page', async () => {
 test('toutes les pages s\'ouvrent sans erreur', async () => {
   const p = await newPage(env.browser);
   await seed(p);
-  for (const r of ['#/', '#/plan', '#/progress', '#/profile', '#/muscu']) {
+  for (const r of ['#/', '#/plan', '#/progress', '#/profile', '#/muscu', '#/muscu/0', '#/muscu/1']) {
     await p.evaluate((h) => { location.hash = h; }, r); await p.waitForTimeout(300);
   }
   const st = await stored(p);

@@ -256,6 +256,11 @@ textarea { min-height: 120px; resize: vertical; font-size: 1rem; line-height: 1.
 .steps.tight { list-style: decimal; padding-left: 20px; margin: 10px 0; }
 .steps.tight li { margin: 4px 0; }
 .exo-note { margin: 8px 0 2px; font-size: 0.9rem; }
+/* Mode guidé */
+.card.center { text-align: center; }
+.rest-timer { font-size: 4.5rem; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--accent); margin: 10px 0; line-height: 1; }
+.big-cta { width: 100%; min-height: 56px; font-size: 1.05rem; margin-top: 10px; }
+.center-choices { justify-content: center; }
 
 /* ----- Profil ----- */
 .paces { width: 100%; border-collapse: collapse; }
