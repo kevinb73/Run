@@ -7,8 +7,9 @@ import { route } from '../app.js';
 
 // Petite illustration au trait (hérite de la couleur du texte, marche hors-ligne).
 const FIG = (inner) => `<svg class="exo-fig" viewBox="0 0 48 48" width="100%" height="100%" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
-// Recherche vidéo YouTube (lien toujours valide, pas de vidéo morte).
-const demo = (q) => `https://www.youtube.com/results?search_query=${encodeURIComponent(q + ' technique exécution')}`;
+// Recherche vidéo via Google (robuste sur mobile : pas de détournement vers l'app YouTube
+// qui gère mal les liens de recherche ; les vidéos remontent en tête des résultats).
+const demo = (q) => `https://www.google.com/search?q=${encodeURIComponent(q + ' musculation technique exécution')}`;
 
 export const MUSCU_PROGRAM = {
   intro: 'Objectif : un physique sec et dessiné (pas de volume de bodybuilder). 2 séances/semaine, haut du corps, espacées de 48-72 h. Échauffe-toi 5-10 min (cardio léger + une série légère par exercice). Charge : les 2-3 dernières répétitions doivent être dures mais propres. Progresse en ajoutant une répétition, puis un peu de charge, quand une série devient facile.',
