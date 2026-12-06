@@ -359,3 +359,17 @@ test('toutes les pages s\'ouvrent sans erreur', async () => {
   assert.ok(APP);
   noErrors(p);
 });
+
+test('muscu : chaque lien démo est une vraie URL absolue (jamais « undefined »)', async () => {
+  const p = await newPage(env.browser);
+  await seed(p);
+  for (const r of ['#/muscu', '#/muscu/0', '#/muscu/1']) {
+    await p.evaluate((h) => { location.hash = h; }, r); await p.waitForTimeout(300);
+    const hrefs = await p.$$eval('a', (as) => as
+      .filter((a) => /démo/i.test(a.textContent))
+      .map((a) => a.getAttribute('href')));
+    assert.ok(hrefs.length > 0, `au moins un lien démo sur ${r}`);
+    for (const h of hrefs) assert.match(h, /^https:\/\//, `lien démo absolu sur ${r} (reçu : ${h})`);
+  }
+  noErrors(p);
+});
