@@ -226,12 +226,19 @@ export function renderToday() {
     const runs = week.sessions.filter((s) => !s.optional);
     const done = runs.filter((s) => state.log[s.id]?.done);
     const weekEnd = addDays(week.start, 7);
+    // Les sports libres (arbitrage, futsal) faits cette semaine comptent comme des séances à part entière.
+    const weekSports = (state.extraSports ?? []).filter((x) => x.date >= week.start && x.date < weekEnd && x.done);
+    const sportDone = (date) => weekSports.some((x) => x.date === date);
+    const runDates = new Set(runs.map((s) => s.date));
+    const bonusSports = weekSports.filter((x) => !runDates.has(x.date)); // sport un jour sans course prévue
+    // Une course « remplie » par un arbitrage/futsal ce jour-là compte comme faite (pas de pénalité).
+    const doneOrCovered = runs.filter((s) => state.log[s.id]?.done || sportDone(s.date));
     const free = state.freeRuns.filter((a) => a.date >= week.start && a.date < weekEnd);
     const doneKm = done.reduce((a, s) => a + (state.log[s.id].actualKm ?? s.km), 0) + free.reduce((a, r) => a + r.distanceKm, 0);
     weekBlock = `<section class="card">
       <div class="row between"><h2>Semaine ${week.index + 1}</h2><span class="phase phase-${week.phase}">${PHASES[week.phase].label}${week.recovery ? ' · allégée' : ''}</span></div>
       <div class="meter"><div style="width:${Math.min(100, (doneKm / week.volumeKm) * 100)}%"></div></div>
-      <p class="muted">${doneKm.toFixed(1)} / ${week.volumeKm} km · ${done.length} / ${runs.length} courses${free.length ? ` · ${free.length} course(s) libre(s)` : ''}</p>
+      <p class="muted">${doneKm.toFixed(1)} / ${week.volumeKm} km · ${doneOrCovered.length} / ${runs.length} séances${bonusSports.length ? ` · +${bonusSports.length} sport` : ''}${free.length ? ` · ${free.length} libre(s)` : ''}</p>
       <div class="week-dots">${week.sessions.map((s) => `<a href="#/session/${s.id}" class="dot ${state.log[s.id]?.done || extraSportOn(s.date) ? 'done' : s.date < t ? 'missed' : ''} ${s.date === t ? 'today' : ''}" title="${esc(s.title)}">${extraSportOn(s.date) ? sportIcon(extraSportOn(s.date).kind) : iconOf(s)}</a>`).join('')}</div>
     </section>`;
   }
