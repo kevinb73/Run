@@ -1,44 +1,134 @@
-// Section « Muscu » (phase 2) : programme haut du corps de référence, indépendant du plan de course.
-// Objectif esthétique (sec, dessiné, harmonieux). Pas de suivi à cocher : c'est une référence à suivre.
+// Section « Muscu » (phase 2) : programme haut du corps, esthétique (sec, dessiné, harmonieux).
+// Pédagogique : pour chaque exercice, la machine, le pas à pas, les erreurs, le tempo,
+// une illustration (SVG, hors-ligne) et un lien démo vidéo.
 import { esc } from '../format.js';
 import { DAY_SHORT, persist, state, toast, view } from '../core.js';
 import { route } from '../app.js';
 
+// Petite illustration au trait (hérite de la couleur du texte, marche hors-ligne).
+const FIG = (inner) => `<svg class="exo-fig" viewBox="0 0 48 48" width="100%" height="100%" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+// Recherche vidéo YouTube (lien toujours valide, pas de vidéo morte).
+const demo = (q) => `https://www.youtube.com/results?search_query=${encodeURIComponent(q + ' technique exécution')}`;
+
 export const MUSCU_PROGRAM = {
-  intro: 'Objectif : un physique sec et dessiné. 2 séances/semaine, haut du corps, espacées de 48-72 h. Échauffe-toi 5-10 min. Charge : les 2-3 dernières répétitions doivent être dures mais propres. Progresse en ajoutant une répétition ou un peu de charge quand une série devient facile. Priorité épaules + dos (la largeur, l\'effet « V »), puis les bras.',
+  intro: 'Objectif : un physique sec et dessiné (pas de volume de bodybuilder). 2 séances/semaine, haut du corps, espacées de 48-72 h. Échauffe-toi 5-10 min (cardio léger + une série légère par exercice). Charge : les 2-3 dernières répétitions doivent être dures mais propres. Progresse en ajoutant une répétition, puis un peu de charge, quand une série devient facile.',
   sessions: [
     {
       name: 'Séance A — Dos & biceps (tirer)',
       focus: 'Largeur et épaisseur du dos, biceps',
       exercises: [
-        { name: 'Tirage poulie haute (lat pulldown)', sets: '3 × 10-12', rest: '90 s', cue: 'Coudes vers le bas, serre les omoplates. C\'est lui qui donne le dos large (effet V).' },
-        { name: 'Rowing haltère ou machine', sets: '3 × 10-12', rest: '90 s', cue: 'Tire vers la hanche, dos droit. Travaille l\'épaisseur du dos.' },
-        { name: 'Oiseau / face pull (épaules arrière)', sets: '3 × 15', rest: '60 s', cue: 'Léger et propre. Épaules rondes + meilleure posture.' },
-        { name: 'Curl biceps haltères', sets: '3 × 10-12', rest: '60 s', cue: 'Contrôle la descente, ne balance pas avec le dos.' },
+        {
+          name: 'Tirage poulie haute', muscle: 'Grand dorsal (dos large, effet « V »)',
+          equip: 'Machine « lat pulldown » / poulie haute', alt: 'À défaut : tractions assistées, ou élastique accroché en hauteur',
+          sets: '3 × 10-12', rest: '90 s',
+          steps: ['Assieds-toi, cuisses bloquées sous les coussins, prise un peu plus large que les épaules.', 'Tire la barre vers le haut de la poitrine en serrant les omoplates, coudes vers le bas.', 'Retiens la remontée (ne laisse pas la barre te tirer vers le haut).'],
+          mistakes: 'Ne tire pas avec les bras ni en te penchant en arrière : c\'est le dos qui travaille.',
+          tempo: 'Tire en 1 s, remonte en 2-3 s. Expire en tirant.',
+          fig: FIG('<path d="M12 9h24"/><path d="M18 9v3M30 9v3"/><circle cx="24" cy="21" r="3.2"/><path d="M24 24v9"/><path d="M24 25l-7-12M24 25l7-12"/><path d="M24 40v5M21 42l3 3 3-3"/>'),
+        },
+        {
+          name: 'Rowing (tirage horizontal)', muscle: 'Épaisseur du dos, milieu du dos',
+          equip: 'Machine rowing assis, ou poulie basse', alt: 'À défaut : rowing haltère un bras appuyé sur un banc',
+          sets: '3 × 10-12', rest: '90 s',
+          steps: ['Dos droit, poitrine sortie, bras tendus devant.', 'Tire les poignées vers le bas des côtes / le nombril, coudes près du corps.', 'Serre les omoplates en fin de mouvement, puis reviens contrôlé.'],
+          mistakes: 'Ne t\'avachis pas et n\'utilise pas l\'élan du dos : le buste reste fixe.',
+          tempo: 'Tire en 1 s, reviens en 2-3 s. Expire en tirant.',
+          fig: FIG('<circle cx="14" cy="16" r="3.2"/><path d="M14 19v8l-2 7"/><path d="M14 22l9 2"/><path d="M23 24l6-2"/><path d="M34 20l-5 2 3 4" /><path d="M23 24h-9"/>'),
+        },
+        {
+          name: 'Oiseau / face pull', muscle: 'Épaules arrière (posture, épaules rondes)',
+          equip: 'Poulie à hauteur de visage (corde), ou machine « reverse pec-deck »', alt: 'À défaut : oiseau avec haltères légers, buste penché',
+          sets: '3 × 15', rest: '60 s',
+          steps: ['Saisis la corde/poignées bras tendus devant, à hauteur des yeux.', 'Tire vers le visage en écartant les mains, coudes hauts.', 'Reviens lentement, bras tendus.'],
+          mistakes: 'Va léger et propre : c\'est un exercice de santé d\'épaule, pas de force.',
+          tempo: 'Tire en 1 s, reviens en 2-3 s.',
+          fig: FIG('<circle cx="24" cy="12" r="3.2"/><path d="M24 15v12"/><path d="M24 18l-8-3M24 18l8-3"/><path d="M16 15l-4 4M32 15l4 4"/><path d="M24 27l-4 8M24 27l4 8"/>'),
+        },
+        {
+          name: 'Curl biceps', muscle: 'Biceps',
+          equip: 'Haltères, ou barre EZ, ou poulie basse', alt: 'À défaut : élastique sous les pieds',
+          sets: '3 × 10-12', rest: '60 s',
+          steps: ['Debout, coudes collés au corps, bras tendus, paumes vers l\'avant.', 'Monte les charges en pliant les coudes, sans bouger les épaules.', 'Redescends lentement jusqu\'à bras tendus.'],
+          mistakes: 'Ne balance pas avec le dos et ne monte pas les coudes : seuls les avant-bras bougent.',
+          tempo: 'Monte en 1 s, descends en 2-3 s. La descente fait grossir le bras.',
+          fig: FIG('<circle cx="24" cy="11" r="3.2"/><path d="M24 14v13"/><path d="M24 17l-7 6 2 4M24 17l7 6-2 4"/><path d="M24 27l-4 8M24 27l4 8"/>'),
+        },
       ],
     },
     {
       name: 'Séance B — Épaules, poitrine & triceps (pousser)',
       focus: 'Largeur d\'épaules, poitrine, triceps',
       exercises: [
-        { name: 'Développé épaules haltères ou machine', sets: '3 × 10-12', rest: '90 s', cue: 'Le plus important pour des épaules larges.' },
-        { name: 'Développé couché haltères ou machine', sets: '3 × 10-12', rest: '90 s', cue: 'Descente contrôlée, amplitude complète.' },
-        { name: 'Élévations latérales', sets: '3 × 15', rest: '60 s', cue: 'LA clé de la largeur d\'épaules. Va léger et propre, pas de triche.' },
-        { name: 'Extensions triceps à la poulie', sets: '3 × 12-15', rest: '60 s', cue: 'Le triceps = 2/3 du volume du bras.' },
+        {
+          name: 'Développé épaules', muscle: 'Épaules (le plus important pour la largeur)',
+          equip: 'Machine « shoulder press », ou haltères assis dossier droit', alt: 'À défaut : développé haltères debout',
+          sets: '3 × 10-12', rest: '90 s',
+          steps: ['Assis, dos calé, charges au niveau des épaules, coudes vers l\'avant-bas.', 'Pousse vers le haut sans verrouiller brutalement les coudes.', 'Redescends contrôlé jusqu\'aux épaules.'],
+          mistakes: 'Ne cambre pas le bas du dos : gaine les abdos, buste stable.',
+          tempo: 'Pousse en 1 s, descends en 2-3 s. Expire en poussant.',
+          fig: FIG('<circle cx="24" cy="21" r="3.2"/><path d="M24 24v10"/><path d="M24 25l-6 2M24 25l6 2"/><path d="M18 27l-2-7M30 27l2-7"/><path d="M16 11h4M28 11h4"/><path d="M24 34l-4 6M24 34l4 6"/>'),
+        },
+        {
+          name: 'Développé couché', muscle: 'Poitrine, épaules avant, triceps',
+          equip: 'Machine « chest press », ou haltères/barre sur banc plat', alt: 'À défaut : pompes (lesté si trop facile)',
+          sets: '3 × 10-12', rest: '90 s',
+          steps: ['Allongé (ou machine), poignées au niveau de la poitrine.', 'Pousse vers l\'avant/haut, amplitude complète.', 'Reviens lentement, sans relâcher d\'un coup.'],
+          mistakes: 'Garde les omoplates serrées et les poignets dans l\'axe des avant-bras.',
+          tempo: 'Pousse en 1 s, reviens en 2-3 s. Expire en poussant.',
+          fig: FIG('<path d="M8 32h28"/><circle cx="13" cy="28" r="3"/><path d="M16 29h13"/><path d="M29 29l5-6M29 29l5 1"/><path d="M34 20v12M30 22l4-2 4 2"/>'),
+        },
+        {
+          name: 'Élévations latérales', muscle: 'Épaules sur les côtés (LA clé de la largeur)',
+          equip: 'Haltères légers, ou poulie basse un bras', alt: 'À défaut : élastique sous les pieds',
+          sets: '3 × 15', rest: '60 s',
+          steps: ['Debout, bras le long du corps, légère flexion des coudes.', 'Monte les bras sur les côtés jusqu\'à l\'horizontale (hauteur épaules).', 'Redescends lentement, sans relâcher.'],
+          mistakes: 'Va léger et propre, pas de triche : ne monte pas plus haut que les épaules, pas d\'élan.',
+          tempo: 'Monte en 1-2 s, descends en 2-3 s.',
+          fig: FIG('<circle cx="24" cy="12" r="3.2"/><path d="M24 15v14"/><path d="M24 18l-10 1M24 18l10 1"/><path d="M14 19l-1 5M34 19l1 5"/><path d="M24 29l-4 8M24 29l4 8"/><path d="M11 24l3-3 3 3M31 24l3-3 3 3"/>'),
+        },
+        {
+          name: 'Extensions triceps à la poulie', muscle: 'Triceps (2/3 du volume du bras)',
+          equip: 'Poulie haute (corde ou barre)', alt: 'À défaut : extensions haltère au-dessus de la tête, ou dips entre deux bancs',
+          sets: '3 × 12-15', rest: '60 s',
+          steps: ['Face à la poulie haute, coudes collés au corps, avant-bras vers le haut.', 'Tends les bras vers le bas sans décoller les coudes.', 'Remonte lentement, coudes toujours fixes.'],
+          mistakes: 'Seuls les avant-bras bougent : les coudes restent collés et immobiles.',
+          tempo: 'Tends en 1 s, remonte en 2-3 s. Expire en tendant.',
+          fig: FIG('<path d="M24 6h4"/><path d="M26 6v8"/><circle cx="20" cy="14" r="3.2"/><path d="M20 17v12"/><path d="M20 19l5 -4"/><path d="M25 15l1 10M26 25l-4 4" /><path d="M20 29l-3 8" /><path d="M31 23v4M29 25l2 2 2-2"/>'),
+        },
       ],
     },
   ],
 };
 
+function exerciseCard(e) {
+  return `<div class="exo">
+    <div class="exo-head">
+      <div class="exo-illus">${e.fig}</div>
+      <div class="exo-title">
+        <strong>${esc(e.name)}</strong>
+        <span class="pace">${esc(e.sets)} · récup ${esc(e.rest)}</span>
+        <small class="muted">${esc(e.muscle)}</small>
+      </div>
+    </div>
+    <p class="exo-equip"><span class="tag">🏋️ ${esc(e.equip)}</span></p>
+    <p class="muted small">${esc(e.alt)}</p>
+    <ol class="steps tight">${e.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
+    <p class="exo-note">⚠️ ${esc(e.mistakes)}</p>
+    <p class="muted small">⏱️ ${esc(e.tempo)}</p>
+    <a class="btn ghost small-btn" href="${e.demo}" target="_blank" rel="noopener">▶ Voir la démo vidéo</a>
+  </div>`;
+}
+
 export function renderMuscu() {
-  const m = state.muscu ?? { enabled: false, days: [] };
+  const m = state.muscu ?? { enabled: false, days: [], log: [] };
   view.innerHTML = `
     <h1>Muscu <span class="muted">· Phase 2</span></h1>
     <section class="card note"><p>${esc(MUSCU_PROGRAM.intro)}</p>
-      <p class="muted small">⚠️ À <strong>lancer quand ta récupération est stable</strong> (sommeil, fatigue, poids en baisse). D'ici là, c'est une référence : consulte-la, mais ne l'ajoute pas si la course te fatigue déjà.</p></section>
+      <p class="muted small">⚠️ À <strong>lancer quand ta récupération est stable</strong> (sommeil, fatigue, poids en baisse). D'ici là, consulte le programme sans l'ajouter si la course te fatigue déjà.</p>
+      <p class="muted small">💡 Chaque exercice indique <strong>sur quelle machine</strong> le faire, une alternative si elle est prise, le pas à pas, et un lien vidéo. Quand tu seras inscrit en salle, envoie-moi tes machines (ou des photos) : je verrouillerai le matériel exact de TA salle.</p></section>
     ${MUSCU_PROGRAM.sessions.map((s) => `<section class="card">
       <h2>${esc(s.name)}</h2><p class="muted">${esc(s.focus)}</p>
-      <ol class="steps">${s.exercises.map((e) => `<li class="step"><span class="what"><span><strong>${esc(e.name)}</strong> <span class="pace">${esc(e.sets)} · récup ${esc(e.rest)}</span></span><small>${esc(e.cue)}</small></span></li>`).join('')}</ol>
+      ${s.exercises.map(exerciseCard).join('')}
     </section>`).join('')}
     <section class="card"><h2>Programmer sur mon calendrier</h2>
       <p class="muted">Facultatif : fais apparaître 2 rappels par semaine sur ta page d'accueil, les jours choisis. Les jours de muscu, tu pourras la noter en un geste (durée + ressenti) : elle <strong>comptera alors dans ta charge</strong>, comme ton arbitrage, pour que l'app t'alerte si tu en fais trop.</p>
@@ -53,7 +143,7 @@ export function renderMuscu() {
   view.querySelector('#muscu-save').addEventListener('click', () => {
     const enabled = view.querySelector('#muscu-on').checked;
     const days = [...view.querySelectorAll('[name=mday]:checked')].map((c) => Number(c.value));
-    state.muscu = { enabled, days };
+    state.muscu = { ...state.muscu, enabled, days };
     persist();
     toast(enabled ? (days.length ? 'Muscu programmée 💪' : 'Active, mais choisis tes jours.') : 'Rappels muscu désactivés.');
     route();
