@@ -98,6 +98,48 @@ export const MUSCU_PROGRAM = {
         },
       ],
     },
+    {
+      name: 'Séance C — Jambes (presse, ischios, mollets)',
+      focus: 'Force des jambes : explosivité (accélération, appuis, contre-attaques), stabilité et prévention des blessures. Espace-la de 48-72 h des autres séances.',
+      exercises: [
+        {
+          name: 'Presse à cuisses', muscle: 'Quadriceps et fessiers (base de la poussée)',
+          equip: 'Machine « presse à cuisses » (leg press)', alt: 'À défaut : squat au poids du corps sur une chaise (assis-debout contrôlé)',
+          sets: '3 × 10-12', rest: '120 s',
+          steps: ['Cale bien le dos et les fesses contre le dossier, pieds largeur d\'épaules au milieu du plateau.', 'Descends en pliant les genoux jusqu\'à ~90°, genoux dans l\'axe des pieds (sans décoller les fesses).', 'Pousse avec les talons sans verrouiller brutalement les genoux en fin de mouvement.'],
+          mistakes: 'Ne décolle pas les fesses du siège et ne claque pas les genoux en extension : tu es lourd, protège les articulations.',
+          tempo: 'Pousse en 1 s, descends en 2-3 s. Expire en poussant.',
+          fig: FIG('<path d="M9 10v24"/><circle cx="14" cy="15" r="3"/><path d="M11 24h5"/><path d="M16 24l7 -3 6 5"/><path d="M31 18v12"/><path d="M33 21h4M33 29h4"/>'),
+        },
+        {
+          name: 'Leg curl (ischio-jambiers)', muscle: 'Arrière des cuisses (sprint, freinage, anti-claquage)',
+          equip: 'Machine « leg curl » (assis ou allongé)', alt: 'À défaut : pont fessier sur une jambe, ou glissement des talons au sol',
+          sets: '3 × 10-12', rest: '90 s',
+          steps: ['Règle la machine : l\'axe aligné avec tes genoux, le rouleau juste au-dessus des talons.', 'Ramène les talons vers les fesses en contractant l\'arrière des cuisses.', 'Retiens le retour sur 2-3 s, ne laisse pas la charge redescendre seule.'],
+          mistakes: 'Ne décolle pas le bassin et ne prends pas d\'élan : c\'est l\'arrière de la cuisse qui travaille, pas le dos.',
+          tempo: 'Fléchis en 1 s, reviens en 2-3 s.',
+          fig: FIG('<circle cx="12" cy="15" r="3"/><path d="M12 18v6"/><path d="M12 24h13"/><path d="M25 24v7"/><path d="M25 31l6 3"/><path d="M29 36h4"/>'),
+        },
+        {
+          name: 'Fentes', muscle: 'Quadriceps, fessiers et équilibre (appuis, changements de direction)',
+          equip: 'Au poids du corps, puis avec 2 haltères le long du corps', alt: 'À défaut : presse à cuisses une jambe, ou montées sur un step',
+          sets: '3 × 10 par jambe', rest: '90 s',
+          steps: ['Fais un grand pas en avant et descends le genou arrière vers le sol, buste droit.', 'Le genou avant reste au-dessus de la cheville (ne dépasse pas trop les orteils).', 'Pousse sur le talon avant pour revenir, puis change de jambe. Commence au poids du corps.'],
+          mistakes: 'Ne laisse pas le genou avant partir vers l\'intérieur. Au début, tiens-toi à un appui pour l\'équilibre.',
+          tempo: 'Descends en 2 s, remonte en 1 s. Contrôle, ne te laisse pas tomber.',
+          fig: FIG('<circle cx="22" cy="10" r="3"/><path d="M22 13v10"/><path d="M22 23l-8 12"/><path d="M14 35h5"/><path d="M22 23l8 9"/><path d="M30 32v5"/><path d="M22 16l-6 3M22 16l6 3"/>'),
+        },
+        {
+          name: 'Mollets debout', muscle: 'Mollets (poussée, détente, solidité de la cheville)',
+          equip: 'Machine « mollets debout », ou à la presse (pointes de pieds sur le plateau)', alt: 'À défaut : montées sur la pointe des pieds sur une marche, une main en appui',
+          sets: '3 × 15', rest: '60 s',
+          steps: ['Pointes de pieds sur le bord d\'une marche ou du plateau, talons dans le vide.', 'Monte le plus haut possible sur la pointe des pieds, marque 1 s en haut.', 'Descends lentement jusqu\'à sentir l\'étirement du mollet.'],
+          mistakes: 'Ne fais pas de petits rebonds rapides : amplitude complète et temps d\'arrêt en haut.',
+          tempo: 'Monte en 1 s, pause 1 s en haut, descends en 2 s.',
+          fig: FIG('<circle cx="24" cy="10" r="3"/><path d="M24 13v13"/><path d="M24 26l-5 10"/><path d="M24 26l5 10"/><path d="M15 36h6M27 36h6"/><path d="M24 16l-6 2M24 16l6 2"/>'),
+        },
+      ],
+    },
   ],
 };
 
@@ -124,6 +166,15 @@ function exerciseCard(e) {
 const FEELS = { easy: 'Facile', ok: 'Correct', hard: 'Dur' };
 const parseSets = (s) => { const m = /^(\d+)\s*×\s*(.+)$/.exec(s); return m ? { count: Number(m[1]), reps: m[2].trim() } : { count: 3, reps: s }; };
 const parseRest = (s) => { const m = /(\d+)/.exec(s); return m ? Number(m[1]) : 60; };
+
+// Durée estimée d'une séance (min) : échauffement + Σ séries × (travail + repos), arrondie à 5 min.
+const WARMUP_SEC = 8 * 60;
+const WORK_PER_SET_SEC = 45;
+function sessionMinutes(session) {
+  let sec = WARMUP_SEC;
+  session.exercises.forEach((ex) => { sec += parseSets(ex.sets).count * (WORK_PER_SET_SEC + parseRest(ex.rest)); });
+  return Math.round(sec / 60 / 5) * 5;
+}
 
 let player = null; // { sIdx, steps:[...], i, phase:'work'|'rest'|'done', left, timer, startTs }
 
@@ -236,6 +287,7 @@ export function renderMuscu(arg) {
       <p class="muted small">💡 Chaque exercice indique <strong>sur quelle machine</strong> le faire, une alternative si elle est prise, le pas à pas, et un lien vidéo. Quand tu seras inscrit en salle, envoie-moi tes machines (ou des photos) : je verrouillerai le matériel exact de TA salle.</p></section>
     ${MUSCU_PROGRAM.sessions.map((s, i) => `<section class="card">
       <h2>${esc(s.name)}</h2><p class="muted">${esc(s.focus)}</p>
+      <p class="muted small">⏱️ ≈ ${sessionMinutes(s)} min (échauffement compris) · ${s.exercises.length} exercices</p>
       <a class="btn primary big-cta" href="#/muscu/${i}">▶ Démarrer cette séance (guidé pas à pas)</a>
       ${s.exercises.map(exerciseCard).join('')}
     </section>`).join('')}

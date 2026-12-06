@@ -351,7 +351,7 @@ test('reporter un renforcement à un autre jour depuis sa page', async () => {
 test('toutes les pages s\'ouvrent sans erreur', async () => {
   const p = await newPage(env.browser);
   await seed(p);
-  for (const r of ['#/', '#/plan', '#/progress', '#/profile', '#/muscu', '#/muscu/0', '#/muscu/1']) {
+  for (const r of ['#/', '#/plan', '#/progress', '#/profile', '#/muscu', '#/muscu/0', '#/muscu/1', '#/muscu/2']) {
     await p.evaluate((h) => { location.hash = h; }, r); await p.waitForTimeout(300);
   }
   const st = await stored(p);
@@ -363,7 +363,7 @@ test('toutes les pages s\'ouvrent sans erreur', async () => {
 test('muscu : chaque lien démo est une vraie URL absolue (jamais « undefined »)', async () => {
   const p = await newPage(env.browser);
   await seed(p);
-  for (const r of ['#/muscu', '#/muscu/0', '#/muscu/1']) {
+  for (const r of ['#/muscu', '#/muscu/0', '#/muscu/1', '#/muscu/2']) {
     await p.evaluate((h) => { location.hash = h; }, r); await p.waitForTimeout(300);
     const hrefs = await p.$$eval('a', (as) => as
       .filter((a) => /démo/i.test(a.textContent))
