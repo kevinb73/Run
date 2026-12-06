@@ -78,6 +78,19 @@ document.addEventListener('change', (ev) => {
   ev.target.closest('form, .sheet')?.querySelectorAll('.pain-zone').forEach((el) => { el.hidden = ev.target.value === '0'; });
 });
 
+// Liens externes (démos vidéo) : sur une PWA iOS « standalone », <a target="_blank">
+// s'ouvre mal (fenêtre vide / « page introuvable ») au lieu de basculer vers Safari.
+// On force l'ouverture via window.open, fiable, avec repli sur une navigation directe.
+document.addEventListener('click', (ev) => {
+  const a = ev.target.closest('a[target="_blank"]');
+  if (!a) return;
+  const href = a.getAttribute('href');
+  if (!href || href.startsWith('#')) return;
+  ev.preventDefault();
+  const w = window.open(href, '_blank', 'noopener');
+  if (!w) window.location.href = href;
+});
+
 window.addEventListener('hashchange', route);
 route();
 
