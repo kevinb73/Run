@@ -116,7 +116,7 @@ function exerciseCard(e) {
     <ol class="steps tight">${e.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
     <p class="exo-note">⚠️ ${esc(e.mistakes)}</p>
     <p class="muted small">⏱️ ${esc(e.tempo)}</p>
-    <a class="btn ghost small-btn" href="${e.demo}" target="_blank" rel="noopener">▶ Voir la démo vidéo</a>
+    <a class="btn ghost small-btn" href="${demo(e.name)}" target="_blank" rel="noopener">▶ Voir la démo vidéo</a>
   </div>`;
 }
 
@@ -181,7 +181,7 @@ function drawPlayer() {
       <p class="muted small">${esc(ex.alt)}</p>
       <ol class="steps tight">${ex.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
       <p class="muted small">⏱️ ${esc(ex.tempo)}</p>
-      <a class="btn ghost small-btn" href="${ex.demo}" target="_blank" rel="noopener">▶ Démo vidéo</a>
+      <a class="btn ghost small-btn" href="${demo(ex.name)}" target="_blank" rel="noopener">▶ Démo vidéo</a>
     </section>
     <button class="btn primary big-cta" id="set-done">✓ Série faite</button>`;
   view.querySelector('#set-done').addEventListener('click', onSetDone);
