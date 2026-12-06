@@ -210,6 +210,20 @@ export function sportSheet(defaultDate, { lockDate = false } = {}) {
   });
 }
 
+/** Entrée unique « noter une activité » : sport libre (arbitrage/futsal) ou muscu, au même endroit. */
+export function logActivitySheet(date) {
+  showSheet(`<h2>Noter une activité</h2>
+    <p class="muted">Elle compte dans ta charge, au même titre que tes séances de course.</p>
+    <div class="choices">
+      <button class="btn adv-opt" data-log="sport"><span class="icon">${sportIcon('referee')}</span><span><strong>Arbitrage / Futsal</strong><small class="muted">une séance de sport</small></span></button>
+      <button class="btn adv-opt" data-log="muscu"><span class="icon">${sportIcon('muscu')}</span><span><strong>Muscu</strong><small class="muted">haut du corps · phase 2</small></span></button>
+    </div>
+    <button class="btn ghost" data-close>Annuler</button>`, (sheet) => {
+    sheet.querySelector('[data-log="sport"]').addEventListener('click', () => { closeSheet(); sportSheet(date); });
+    sheet.querySelector('[data-log="muscu"]').addEventListener('click', () => { closeSheet(); muscuSheet(date); });
+  });
+}
+
 export function renderToday() {
   const p = state.plan;
   const t = today();
@@ -264,7 +278,7 @@ export function renderToday() {
     ${next ? (next.date === t ? todayHero(next, t, canMove, bonusOk) : todayState(t) + nextCard(next, t, canMove, bonusOk)) : finished}
     ${!ranToday && !painStop && !onPause(t) && movableToToday(p, state.log, t).length
       ? '<button class="btn ghost move-today" id="advance">Faire une autre séance aujourd\'hui</button>' : ''}
-    ${extraSportOn(t) ? '' : '<button class="btn ghost" id="add-sport">🏀 J\'ai fait / je fais un autre sport (arbitrage basket, futsal)</button>'}
+    <button class="btn ghost" id="log-activity">➕ Noter une activité (arbitrage, futsal, muscu)</button>
     ${proposalsCard(t)}
     ${celebrationCard(t)}
     ${sleepBlock(t)}
@@ -288,7 +302,7 @@ export function renderToday() {
   view.querySelector('[data-move]')?.addEventListener('click', (ev) => moveToToday(ev.currentTarget.dataset.move));
   view.querySelector('#add-bonus')?.addEventListener('click', addBonusToday);
   view.querySelector('#advance')?.addEventListener('click', advanceSheet);
-  view.querySelector('#add-sport')?.addEventListener('click', () => sportSheet(t));
+  view.querySelector('#log-activity')?.addEventListener('click', () => logActivitySheet(t));
   view.querySelectorAll('[data-sport-date]').forEach((b) => b.addEventListener('click', () => sportSheet(b.dataset.sportDate, { lockDate: true })));
   view.querySelectorAll('[data-muscu-date]').forEach((b) => b.addEventListener('click', () => muscuSheet(b.dataset.muscuDate)));
   view.querySelector('[data-arb-ease]')?.addEventListener('click', (ev) => {

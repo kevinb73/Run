@@ -242,6 +242,21 @@ textarea { min-height: 120px; resize: vertical; font-size: 1rem; line-height: 1.
 .repeat .times { font-weight: 800; font-size: 1.1rem; color: var(--accent); }
 .repeat .steps { margin: 4px 0 0; }
 
+/* ----- Muscu : cartes d'exercice pédagogiques ----- */
+.exo { border-top: 1px solid var(--border); padding: 16px 0; }
+.exo:first-of-type { border-top: none; padding-top: 4px; }
+.exo-head { display: flex; gap: 12px; align-items: center; }
+.exo-illus { flex: none; width: 56px; height: 56px; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); border-radius: 12px; padding: 7px; box-sizing: border-box; }
+.exo-fig { display: block; }
+.exo-title { display: flex; flex-direction: column; gap: 2px; }
+.exo-title strong { font-size: 1.05rem; }
+.exo-title .pace { color: var(--muted); font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+.exo-equip { margin: 10px 0 2px; }
+.tag { display: inline-block; background: var(--surface); border: 1px solid var(--border); border-radius: 999px; padding: 3px 10px; font-size: 0.85rem; font-weight: 600; }
+.steps.tight { list-style: decimal; padding-left: 20px; margin: 10px 0; }
+.steps.tight li { margin: 4px 0; }
+.exo-note { margin: 8px 0 2px; font-size: 0.9rem; }
+
 /* ----- Profil ----- */
 .paces { width: 100%; border-collapse: collapse; }
 .paces td { padding: 8px 0; border-bottom: 1px solid var(--border); }
