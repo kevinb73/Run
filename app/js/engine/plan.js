@@ -40,6 +40,7 @@ export const ENGINE_VERSION = 3;
 export const SPORTS = {
   futsal: { label: 'Futsal', icon: '⚽', intense: true, description: 'Séance intense (sprints, changements de direction) : elle compte comme ta séance de fractionné de la semaine.' },
   referee: { label: 'Arbitrage basket', icon: '🏀', description: 'Arbitrage de basket (matchs arbitrés) : la charge est comptée selon ta durée et ton ressenti.' },
+  hiit: { label: 'HIIT', icon: '🔥', intense: true, description: 'Séance HIIT (haute intensité) : elle compte dans ta charge et pèse comme une séance intense.' },
 };
 
 /** Activités hors course à pied (facultatives) pour une semaine. */
