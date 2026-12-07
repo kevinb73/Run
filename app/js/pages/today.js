@@ -166,10 +166,10 @@ export function todayHero(s, t, canMove, bonusOk) {
 }
 
 /** Feuille « ajouter / modifier un sport libre » (arbitrage, futsal, basket) un jour donné. */
-export function sportSheet(defaultDate, { lockDate = false } = {}) {
+export function sportSheet(defaultDate, { lockDate = false, presetKind } = {}) {
   const existing = extraSportOn(defaultDate);
   const kinds = Object.entries(SPORTS);
-  const firstKind = kinds[0][0];
+  const firstKind = existing?.kind ?? presetKind ?? kinds[0][0];
   showSheet(`<h2>${existing ? 'Ton sport ce jour-là' : 'Un autre sport'}</h2>
     <p class="muted">Arbitrage basket, futsal… il remplace la séance prévue ce jour-là (ou s'ajoute un jour de repos) et compte dans ta charge.</p>
     <form id="sport-form">
@@ -217,10 +217,12 @@ export function logActivitySheet(date) {
     <div class="choices">
       <button class="btn adv-opt" data-log="sport"><span class="icon">${sportIcon('referee')}</span><span><strong>Arbitrage / Futsal</strong><small class="muted">une séance de sport</small></span></button>
       <button class="btn adv-opt" data-log="muscu"><span class="icon">${sportIcon('muscu')}</span><span><strong>Muscu</strong><small class="muted">haut du corps · phase 2</small></span></button>
+      <button class="btn adv-opt" data-log="hiit"><span class="icon">${sportIcon('hiit')}</span><span><strong>HIIT</strong><small class="muted">séance haute intensité</small></span></button>
     </div>
     <button class="btn ghost" data-close>Annuler</button>`, (sheet) => {
     sheet.querySelector('[data-log="sport"]').addEventListener('click', () => { closeSheet(); sportSheet(date); });
     sheet.querySelector('[data-log="muscu"]').addEventListener('click', () => { closeSheet(); muscuSheet(date); });
+    sheet.querySelector('[data-log="hiit"]').addEventListener('click', () => { closeSheet(); sportSheet(date, { presetKind: 'hiit' }); });
   });
 }
 
@@ -278,7 +280,7 @@ export function renderToday() {
     ${next ? (next.date === t ? todayHero(next, t, canMove, bonusOk) : todayState(t) + nextCard(next, t, canMove, bonusOk)) : finished}
     ${!ranToday && !painStop && !onPause(t) && movableToToday(p, state.log, t).length
       ? '<button class="btn ghost move-today" id="advance">Faire une autre séance aujourd\'hui</button>' : ''}
-    <button class="btn ghost" id="log-activity">➕ Noter une activité (arbitrage, futsal, muscu)</button>
+    <button class="btn ghost" id="log-activity">➕ Noter une activité (arbitrage, futsal, muscu, HIIT)</button>
     ${proposalsCard(t)}
     ${celebrationCard(t)}
     ${sleepBlock(t)}
