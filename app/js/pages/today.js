@@ -1,7 +1,7 @@
 import { PHASES, SPORTS } from '../engine/plan.js';
 import { adaptPlan, recentStats, currentWeek } from '../engine/adapt.js';
 import { canAddBonus, addBonus, suggestedBonusKm, canMoveToToday, moveSession, movableToToday, downgradeToEasy, findSafeDay, missedKeySession, makeUp, shortenEasy, arbitrageAdjacent, HARD_TYPES } from '../engine/reschedule.js';
-import { loadStatus, manualActivities, extraSportActivities, muscuActivities, LOAD_LABELS } from '../engine/load.js';
+import { loadStatus, manualActivities, extraSportActivities, muscuActivities, watchSports, LOAD_LABELS } from '../engine/load.js';
 import { readinessAdvice, readinessNeedsRefresh, formClass, LEVEL_FR, HRV_FR } from '../engine/readiness.js';
 import { api } from '../garmin.js';
 import { buildRecap } from '../engine/recap.js';
@@ -256,6 +256,7 @@ export function renderToday() {
       <div class="meter"><div style="width:${Math.min(100, (doneKm / week.volumeKm) * 100)}%"></div></div>
       <p class="muted">${doneKm.toFixed(1)} / ${week.volumeKm} km · ${doneOrCovered.length} / ${runs.length} séances${bonusSports.length ? ` · +${bonusSports.length} sport` : ''}${free.length ? ` · ${free.length} libre(s)` : ''}</p>
       <div class="week-dots">${week.sessions.map((s) => `<a href="#/session/${s.id}" class="dot ${state.log[s.id]?.done || extraSportOn(s.date) ? 'done' : s.date < t ? 'missed' : ''} ${s.date === t ? 'today' : ''}" title="${esc(s.title)}">${extraSportOn(s.date) ? sportIcon(extraSportOn(s.date).kind) : iconOf(s)}</a>`).join('')}</div>
+      <a class="btn ghost" href="#/semaine">📅 Voir ma semaine complète (course, muscu, sports)</a>
     </section>`;
   }
 
@@ -355,7 +356,17 @@ export function coachBlock(t) {
   }).join('')}</section>`;
 }
 
-export const currentLoad = () => loadStatus([...Object.values(state.acts), ...manualActivities(state.plan, state.log), ...extraSportActivities(state.extraSports), ...muscuActivities(state.muscu)], today(), state.hr);
+export const currentLoad = () => {
+  const acts = Object.values(state.acts);
+  // Un sport déjà enregistré par la montre ce jour-là : on ignore la saisie manuelle du même jour (pas de double comptage).
+  const watchDates = new Set(watchSports(acts).map((w) => w.date));
+  return loadStatus([
+    ...acts,
+    ...manualActivities(state.plan, state.log),
+    ...extraSportActivities(state.extraSports).filter((a) => !watchDates.has(a.date)),
+    ...muscuActivities(state.muscu),
+  ], today(), state.hr);
+};
 
 export function loadBlock(t) {
   if (!garminOn() || !Object.keys(state.acts).length) return '';

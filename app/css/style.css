@@ -590,3 +590,21 @@ h1 { font-weight: 800; } .mega { font-weight: 850; letter-spacing: -0.035em; }
 .session-card .icon { background: var(--surface-2) !important; }
 
 @media (prefers-reduced-motion: reduce) { body::before { animation: none; } }
+
+/* Vue semaine unifiée */
+.wk { padding: 0; overflow: hidden; }
+.wk-day { display: flex; gap: 12px; padding: 12px 14px; border-top: 1px solid var(--border); }
+.wk-day:first-child { border-top: 0; }
+.wk-day.today { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.wk-date { flex: 0 0 68px; }
+.wk-date small { display: block; }
+.wk-items { flex: 1; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.wk-item { display: flex; align-items: center; gap: 8px; }
+.wk-item .icon { flex: 0 0 auto; opacity: .85; }
+.wk-lbl { display: flex; flex-direction: column; min-width: 0; }
+.wk-lbl small { line-height: 1.15; }
+.wk-item.st-missed .wk-lbl > span { color: var(--danger); }
+.wk-item.st-todo { opacity: .72; }
+.wk-item.st-skip { opacity: .5; }
+.wk-item.st-skip .wk-lbl > span { text-decoration: line-through; }
+.wk-rest { font-style: italic; opacity: .7; }

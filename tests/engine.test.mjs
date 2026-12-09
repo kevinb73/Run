@@ -622,6 +622,25 @@ test('muscu notée (phase 2) : durée × ressenti dans la charge, et seulement s
   assert.equal(muscuActivities(undefined).length, 0);
 });
 
+test('activités montre : classées en sports (arbitrage/futsal/HIIT), courses et muscu exclues', async () => {
+  const { watchSportKind, watchSports } = await import('../app/js/engine/load.js');
+  assert.equal(watchSportKind('basketball'), 'referee');
+  assert.equal(watchSportKind('indoor_soccer'), 'futsal');
+  assert.equal(watchSportKind('hiit'), 'hiit');
+  assert.equal(watchSportKind('cardio_training'), 'hiit');
+  assert.equal(watchSportKind('running'), null, 'la course est gérée à part');
+  assert.equal(watchSportKind('strength_training'), null, 'la muscu est gérée à part');
+  assert.equal(watchSportKind('cycling'), null, 'non reconnu → ignoré');
+  const acts = {
+    a1: { id: 'a1', date: '2026-12-09', type: 'basketball', durationSec: 7200 },
+    a2: { id: 'a2', date: '2026-12-10', type: 'running', durationSec: 2400 },
+    a3: { id: 'a3', date: '2026-12-11', type: 'hiit', durationSec: 1500 },
+  };
+  const ws = watchSports(acts);
+  assert.equal(ws.length, 2, 'seules les 2 activités sport sont retenues');
+  assert.deepEqual(ws.map((w) => w.kind).sort(), ['hiit', 'referee']);
+});
+
 test('arbitrage basket ne retire pas de séance de qualité ; le futsal, oui', async () => {
   const { HARD_TYPES } = await import('../app/js/engine/reschedule.js');
   const cfg = { ...base, raceDistance: 10000, level: 'intermediate', recent: null, raceDate: '2027-06-13', days: [0, 1, 2, 3, 4], longRunDay: 4, weeklyKm: 40, longestRunKm: 14 };

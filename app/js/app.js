@@ -10,6 +10,7 @@ import { renderRecap } from './pages/recap.js';
 import { renderSession } from './pages/session.js';
 import { renderToday } from './pages/today.js';
 import { renderMuscu } from './pages/muscu.js';
+import { renderSemaine } from './pages/semaine.js';
 import { pushWeek, refreshPushed } from './sync.js';
 
 /** Nouvelle version du moteur : la suite du plan est recalculée automatiquement, l'historique reste intact. */
@@ -65,6 +66,7 @@ export function route() {
     case 'profile': return renderProfile();
     case 'progress': return renderProgress();
     case 'muscu': return renderMuscu(arg);
+    case 'semaine': return renderSemaine();
     case 'recap': return renderRecap(arg);
     default: return renderToday();
   }
