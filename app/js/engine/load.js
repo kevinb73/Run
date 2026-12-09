@@ -28,6 +28,26 @@ export function muscuActivities(muscu) {
     .map((x) => ({ id: `muscu-${x.date}`, date: x.date, durationSec: x.min * 60, rpe: FEEL_RPE[x.feel] ?? 6 }));
 }
 
+/** Classe une activité Garmin (hors course/muscu) en genre de sport de l'app, ou null si non reconnu. */
+export function watchSportKind(type) {
+  const s = String(type || '').toLowerCase();
+  if (/run|cours|jog|trail|tread/.test(s)) return null; // course : gérée par applyActivities
+  if (/strength|muscu|weight|renfo/.test(s)) return null; // muscu : gérée à part
+  if (/basket/.test(s)) return 'referee';
+  if (/futsal|indoor.?soccer|soccer|foot/.test(s)) return 'futsal';
+  if (/hiit|interval|cardio|bootcamp|crossfit|metcon/.test(s)) return 'hiit';
+  return null;
+}
+
+/** Activités Garmin reconnues comme sports (arbitrage/futsal/HIIT) → pour l'affichage de la semaine. */
+export function watchSports(acts = []) {
+  const list = Array.isArray(acts) ? acts : Object.values(acts);
+  return list
+    .map((a) => ({ a, kind: watchSportKind(a.type) }))
+    .filter(({ kind }) => kind)
+    .map(({ a, kind }) => ({ date: a.date, kind, durationSec: a.durationSec, trainingLoad: a.trainingLoad, avgHr: a.avgHr, name: a.name, source: 'garmin' }));
+}
+
 /** Charge d'une activité : celle calculée par Garmin, sinon TRIMP de Banister, sinon durée × intensité moyenne. */
 export function activityLoad(a, hr) {
   if (a.trainingLoad) return a.trainingLoad;

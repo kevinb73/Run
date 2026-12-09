@@ -1,0 +1,80 @@
+// Vue semaine unifiée : course + muscu + sports (notés ou importés de la montre), sur un seul écran,
+// avec un repère de charge en haut pour éviter d'en empiler trop.
+import { PHASES, SPORTS } from '../engine/plan.js';
+import { currentWeek } from '../engine/adapt.js';
+import { esc, dateShort } from '../format.js';
+import { addDays, mondayOf, weekday } from '../engine/dates.js';
+import { watchSports, LOAD_LABELS } from '../engine/load.js';
+import { allSessions, DAY_LONG, extraSportOn, iconOf, sportIcon, state, today, view, weekOf } from '../core.js';
+import { currentLoad } from './today.js';
+
+const ZONE = {
+  low: { cls: '', txt: 'Charge en baisse — tu peux pousser un peu si la forme suit.' },
+  optimal: { cls: '', txt: 'Charge en zone optimale — tu es au bon endroit. 👍' },
+  elevated: { cls: 'warn', txt: 'Charge élevée — surveille ta récup, évite d\'enchaîner les séances dures.' },
+  high: { cls: 'warn', txt: 'Charge trop élevée ⚠️ — allège cette semaine (enlève une séance, pas la plus dure).' },
+};
+
+function loadBanner() {
+  const l = currentLoad();
+  if (!l.enoughData) {
+    return `<section class="card"><p class="muted">Charge des 7 derniers jours : ${Math.round(l.acute)}. Le ratio sera fiable après ~2 semaines de données.</p></section>`;
+  }
+  const z = ZONE[l.zone] ?? ZONE.optimal;
+  return `<section class="card ${z.cls}"><div class="row between"><h2>Charge ${LOAD_LABELS[l.zone]}</h2><span class="muted">ratio ${l.ratio}</span></div>
+    <p class="muted">${z.txt}</p></section>`;
+}
+
+function dayItems(d, t) {
+  const items = [];
+  // Séances du plan (course, renfo) ce jour.
+  for (const s of allSessions().filter((x) => x.date === d)) {
+    const e = state.log[s.id];
+    const status = e?.done ? 'done' : e?.skipped ? 'skip' : d < t ? 'missed' : 'todo';
+    const meta = s.type === 'strength' ? `~${s.min} min` : s.optional ? 'facultatif' : `${s.km} km`;
+    items.push({ icon: iconOf(s), label: s.title, meta, status });
+  }
+  // Sports enregistrés par la montre (arbitrage/futsal/HIIT).
+  const ws = watchSports(state.acts).filter((x) => x.date === d);
+  for (const w of ws) {
+    items.push({ icon: sportIcon(w.kind), label: SPORTS[w.kind]?.label ?? 'Sport', meta: `${Math.round((w.durationSec ?? 0) / 60)} min · montre ✓`, status: 'done' });
+  }
+  // Sport noté à la main (sauf si la montre l'a déjà capté ce jour-là).
+  const xs = extraSportOn(d);
+  if (xs && !ws.length) {
+    items.push({ icon: sportIcon(xs.kind), label: SPORTS[xs.kind]?.label ?? 'Sport', meta: xs.done ? `${xs.sportMin ?? '?'} min · noté` : 'prévu', status: xs.done ? 'done' : 'todo' });
+  }
+  // Muscu : faite (notée) ou prévue (jour choisi).
+  const m = state.muscu;
+  const mLog = (m?.log ?? []).find((x) => x.date === d && x.done);
+  if (mLog) items.push({ icon: sportIcon('muscu'), label: 'Muscu', meta: `${mLog.min} min · noté`, status: 'done' });
+  else if (m?.enabled && (m.days ?? []).includes(weekday(d))) items.push({ icon: sportIcon('muscu'), label: 'Muscu', meta: 'prévue', status: 'todo' });
+  return items;
+}
+
+export function renderSemaine() {
+  const t = today();
+  const wkToday = weekOf(t);
+  const week = wkToday ?? currentWeek(state.plan, t) ?? state.plan.weeks[0];
+  // La semaine du plan contient aujourd'hui par construction ; sinon on retombe sur la semaine calendaire
+  // pour que la ligne « aujourd'hui » soit toujours présente.
+  const start = wkToday ? week.start : mondayOf(t);
+  const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
+  const rows = days.map((d) => {
+    const items = dayItems(d, t);
+    const body = items.length
+      ? items.map((it) => `<div class="wk-item st-${it.status}"><span class="icon">${it.icon}</span><span class="wk-lbl"><span>${esc(it.label)}</span><small class="muted">${esc(it.meta)}</small></span></div>`).join('')
+      : '<div class="wk-rest muted">repos</div>';
+    return `<div class="wk-day ${d === t ? 'today' : ''}">
+      <div class="wk-date"><strong>${DAY_LONG[weekday(d)]}</strong><small class="muted">${esc(dateShort(d))}</small></div>
+      <div class="wk-items">${body}</div>
+    </div>`;
+  }).join('');
+  const done = days.reduce((n, d) => n + dayItems(d, t).filter((it) => it.status === 'done').length, 0);
+  view.innerHTML = `<h1>Ma semaine</h1>
+    <p class="muted">Semaine ${week.index + 1} · ${PHASES[week.phase].label}${week.recovery ? ' · allégée' : ''}</p>
+    ${loadBanner()}
+    <section class="card wk">${rows}</section>
+    <p class="muted center">${done} séance(s) faite(s) cette semaine · course, muscu et sports réunis.</p>
+    <a class="btn ghost" href="#/">← Retour à l'accueil</a>`;
+}

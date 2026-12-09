@@ -351,7 +351,7 @@ test('reporter un renforcement à un autre jour depuis sa page', async () => {
 test('toutes les pages s\'ouvrent sans erreur', async () => {
   const p = await newPage(env.browser);
   await seed(p);
-  for (const r of ['#/', '#/plan', '#/progress', '#/profile', '#/muscu', '#/muscu/0', '#/muscu/1', '#/muscu/2']) {
+  for (const r of ['#/', '#/plan', '#/progress', '#/profile', '#/muscu', '#/muscu/0', '#/muscu/1', '#/muscu/2', '#/semaine']) {
     await p.evaluate((h) => { location.hash = h; }, r); await p.waitForTimeout(300);
   }
   const st = await stored(p);
@@ -371,5 +371,18 @@ test('muscu : chaque lien démo est une vraie URL absolue (jamais « undefined �
     assert.ok(hrefs.length > 0, `au moins un lien démo sur ${r}`);
     for (const h of hrefs) assert.match(h, /^https:\/\//, `lien démo absolu sur ${r} (reçu : ${h})`);
   }
+  noErrors(p);
+});
+
+test('vue semaine : course, muscu et sport réunis sur un écran', async () => {
+  const p = await newPage(env.browser);
+  await seed(p, { mutate: `
+    st.extraSports = [{ date: '2026-11-14', kind: 'referee', sportMin: 120, feel: 'hard', done: true }];
+    st.muscu = { enabled: true, days: [0, 3], log: [{ date: '2026-11-14', min: 40, feel: 'ok', done: true }] };
+  `, route: '#/semaine' });
+  await p.waitForTimeout(300);
+  assert.ok(await p.locator('text=Ma semaine').count(), 'titre de la vue semaine');
+  assert.ok(await p.locator('text=Arbitrage').count(), 'arbitrage affiché dans la semaine');
+  assert.ok(await p.locator('.wk-item').count() >= 2, 'plusieurs activités réunies');
   noErrors(p);
 });
