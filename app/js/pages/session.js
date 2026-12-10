@@ -45,6 +45,7 @@ export function renderSession(id) {
     ${['easy', 'long'].includes(s.type) && easyHrCeiling(state.hr) ? `<p class="muted small hr-cue">💓 Zone facile : garde ton cœur <strong>sous ~${easyHrCeiling(state.hr).bpm} bpm</strong>. C'est en restant vraiment facile que tu construis l'endurance — quitte à marcher quelques secondes si ça monte.</p>` : ''}
     ${canMoveToToday(s, state.log, t) && !alreadyRan(t) ? `<button class="btn move-today" data-move="${s.id}">↻ Faire cette séance aujourd'hui</button>` : ''}
     ${!s.optional && s.date >= t && !state.log[s.id] && s.type !== 'race' ? '<button class="btn ghost move-today" id="unavail">Pas dispo ce jour-là</button>' : ''}
+    ${state.log[s.id]?.skipped ? `<section class="card note"><p>Cette séance est marquée <strong>sautée</strong>.</p><button class="btn primary" id="unskip">↩︎ La remettre dans mon planning</button></section>` : ''}
     ${s.type === 'strength' && !state.log[s.id]?.done && !state.log[s.id]?.skipped && s.date >= t ? '<button class="btn ghost" id="postpone-strength">Reporter à un autre jour</button>' : ''}
     ${s.movedFrom && s.movedFrom !== s.date ? `<p class="muted small">Déplacée (prévue initialement le ${esc(dateShort(s.movedFrom))}).</p>` : ''}
     ${s.downgraded ? '<p class="muted small">Transformée en footing (récupération ou charge trop élevée).</p>' : ''}
@@ -90,6 +91,7 @@ export function renderSession(id) {
   view.querySelector('#replace-sport')?.addEventListener('click', () => sportSheet(s.date, { lockDate: true }));
   view.querySelector('[data-move]')?.addEventListener('click', () => moveToToday(id));
   view.querySelector('#unavail')?.addEventListener('click', () => unavailableSheet(s));
+  view.querySelector('#unskip')?.addEventListener('click', () => { delete state.log[id]; persist(); toast('Séance remise dans ton planning.'); renderSession(id); });
   view.querySelector('#postpone-strength')?.addEventListener('click', () => postponeStrengthSheet(s));
   view.querySelector('#push-one')?.addEventListener('click', async (ev) => {
     ev.currentTarget.disabled = true;
