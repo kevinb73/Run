@@ -1,5 +1,5 @@
 import { SPORTS } from '../engine/plan.js';
-import { canMoveToToday, unavailableOptions, moveSession, moveStrength, strengthMoveOptions } from '../engine/reschedule.js';
+import { canMoveToToday, unavailableOptions, moveSession, moveStrength, strengthMoveOptions, HARD_TYPES } from '../engine/reschedule.js';
 import { PAIN_ZONES, PAIN_LEVELS } from '../engine/pain.js';
 import { easyHrCeiling } from '../engine/coach.js';
 import { esc, pace, paceRange, duration, dateLong, dateShort, ZONES, stepDuration, KIND_LABEL, hm } from '../format.js';
@@ -8,6 +8,9 @@ import { readTimeFields, timeFields } from './profile.js';
 import { alreadyRan, doAdapt, moveToToday, sportSheet } from './today.js';
 import { analyzePending, garminSessionCard, pushSession, repushIfNeeded } from '../sync.js';
 import { route } from '../app.js';
+
+/** Séance « clé » : sortie longue ou séance dure. En sauter une coûte cher, on prévient avant. */
+const isKeySession = (s) => s.type === 'long' || HARD_TYPES.includes(s.type);
 
 export function stepsHTML(steps) {
   return `<ol class="steps">${steps.map((st) => {
@@ -103,9 +106,30 @@ export function renderSession(id) {
     history.back();
   });
   view.querySelector('#skip')?.addEventListener('click', () => {
-    if (e.skipped) delete state.log[id]; else state.log[id] = { skipped: true, at: t };
+    if (e.skipped) { delete state.log[id]; persist(); renderSession(id); return; }
+    // Sauter une séance clé (longue / dure) est rarement ce qu'on veut : on propose d'abord de la déplacer.
+    if (isKeySession(s) && !s.optional) { confirmSkipKey(s); return; }
+    state.log[id] = { skipped: true, at: t };
     persist();
     renderSession(id);
+  });
+}
+
+/** Garde-fou avant de sauter une séance clé : la nommer, et proposer de la déplacer plutôt que de la perdre. */
+function confirmSkipKey(s) {
+  const kind = s.type === 'long' ? 'sortie longue' : 'séance clé';
+  showSheet(`<h2>Sauter « ${esc(s.title)} » ?</h2>
+    <p class="muted">C'est ta ${kind} de la semaine. Si tu ne peux pas ce jour-là, mieux vaut la <strong>déplacer</strong> : tu la gardes dans ta semaine au lieu de la perdre.</p>
+    <button class="btn primary" id="sk-move">La déplacer à un autre jour</button>
+    <button class="btn" id="sk-skip">Non, je la saute cette semaine</button>
+    <button class="btn ghost" data-close>Annuler</button>`, (sheet) => {
+    sheet.querySelector('#sk-move').addEventListener('click', () => { closeSheet(); unavailableSheet(s); });
+    sheet.querySelector('#sk-skip').addEventListener('click', () => {
+      state.log[s.id] = { skipped: true, at: today() };
+      persist();
+      closeSheet();
+      renderSession(s.id);
+    });
   });
 }
 
@@ -169,17 +193,21 @@ export function readPain(form) {
 function unavailableSheet(s) {
   const opts = unavailableOptions(state.plan, state.log, s.id, today());
   showSheet(`<h2>Pas dispo le ${esc(dateLong(s.date))}</h2>
-    <p class="muted">${opts.length ? 'Meilleurs jours pour la caser cette semaine :' : 'Aucun jour sûr cette semaine pour cette séance.'}</p>
+    <p class="muted">Séance : <strong>${esc(s.title)}</strong>. ${opts.length ? 'Meilleurs jours pour la caser cette semaine :' : 'Aucun jour sûr cette semaine pour cette séance.'}</p>
     ${opts.map((o) => `<button class="btn ${o === opts[0] ? 'primary' : ''} unav-opt" data-date="${o.date}">${esc(o.label[0].toUpperCase() + o.label.slice(1))} ${esc(dateShort(o.date).replace(/^\S+ /, ''))}${o.note ? `<small class="muted">${esc(o.note)}</small>` : ''}</button>`).join('')}
-    <button class="btn ghost" id="unav-skip">${opts.length ? 'Non, je la saute cette semaine' : 'La sauter cette semaine'}</button>
+    <button class="btn ghost" id="unav-skip">${opts.length ? `Non, je saute « ${esc(s.title)} » cette semaine` : `Sauter « ${esc(s.title)} » cette semaine`}</button>
     <button class="btn" data-close>Annuler</button>`, (sheet) => {
     sheet.querySelectorAll('.unav-opt').forEach((b) => b.addEventListener('click', () => {
-      const { plan } = moveSession(state.plan, s.id, b.dataset.date, state.log);
+      const fromDate = s.date;
+      const { plan, swappedWith } = moveSession(state.plan, s.id, b.dataset.date, state.log);
       state.plan = plan;
       persist();
-      repushIfNeeded([s.id]);
+      repushIfNeeded([s.id, swappedWith].filter(Boolean));
       closeSheet();
-      toast(`Séance déplacée au ${dateLong(b.dataset.date)}.`);
+      const swapped = swappedWith ? findSession(swappedWith) : null;
+      toast(swapped
+        ? `${s.title} déplacée au ${dateLong(b.dataset.date)} · ${swapped.title} prend sa place le ${dateLong(fromDate)}.`
+        : `Séance déplacée au ${dateLong(b.dataset.date)}.`);
       route();
     }));
     sheet.querySelector('#unav-skip').addEventListener('click', () => {
