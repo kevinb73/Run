@@ -170,6 +170,27 @@ test('pas dispo : la séance passe au jour proposé (sans toucher aux autres), o
   noErrors(p);
 });
 
+test('séance clé : « pas faite » en un clic ne la perd pas (confirmation, propose de déplacer)', async () => {
+  // Régression : après avoir amené sa sortie longue à aujourd'hui, un clic « pas faite »
+  // destiné à l'ancienne séance sautait en fait la longue, qui disparaissait du planning.
+  const p = await newPage(env.browser);
+  await seed(p, { mutate: 'st.plan.weeks.flatMap((w) => w.sessions).find((s) => s.type === \'long\').date = \'2026-11-14\';' });
+  const id = (await stored(p)).plan.weeks.flatMap((w) => w.sessions).find((s) => s.type === 'long').id;
+  await p.evaluate((i) => { location.hash = `#/session/${i}`; }, id); await p.waitForTimeout(300);
+  await p.click('#skip'); await p.waitForTimeout(250);
+  assert.match(await p.locator('.sheet').innerText(), /Sauter|déplacer/i, 'une confirmation s\'affiche avant de sauter une séance clé');
+  assert.ok(!(await stored(p)).log[id]?.skipped, 'la longue n\'est pas sautée en un seul clic');
+  await p.click('#sk-move'); await p.waitForTimeout(250);
+  assert.match(await p.locator('.sheet').innerText(), /Pas dispo/i, 'propose plutôt de la déplacer (jours de remplacement)');
+  assert.ok(!(await stored(p)).log[id]?.skipped, 'toujours pas sautée après avoir choisi de déplacer');
+  await p.click('.sheet [data-close]'); await p.waitForTimeout(150);
+  // En revanche, confirmer explicitement « je la saute » fonctionne toujours.
+  await p.click('#skip'); await p.waitForTimeout(250);
+  await p.click('#sk-skip'); await p.waitForTimeout(250);
+  assert.ok((await stored(p)).log[id]?.skipped, 'on peut quand même la sauter en confirmant');
+  noErrors(p);
+});
+
 test('bilan mensuel : carte dans Progrès, fenêtre le 1er du mois suivant (une seule fois)', async () => {
   const p = await newPage(env.browser);
   await seed(p, {
