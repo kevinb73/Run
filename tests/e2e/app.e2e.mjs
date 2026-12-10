@@ -191,6 +191,21 @@ test('séance clé : « pas faite » en un clic ne la perd pas (confirmation, pr
   noErrors(p);
 });
 
+test('séance sautée dans le futur : bouton pour la remettre dans le planning', async () => {
+  const p = await newPage(env.browser);
+  const idRef = { v: null };
+  await seed(p, { mutate: `
+    const long = st.plan.weeks.flatMap((w) => w.sessions).find((s) => s.type === 'long' && s.date > '2026-11-14');
+    st.log[long.id] = { skipped: true, at: '2026-11-14' };` });
+  const id = (await stored(p)).plan.weeks.flatMap((w) => w.sessions).find((s) => s.type === 'long' && s.date > '2026-11-14').id;
+  await p.evaluate((i) => { location.hash = `#/session/${i}`; }, id); await p.waitForTimeout(300);
+  assert.ok(await p.locator('#unskip').count(), 'bouton « remettre dans mon planning » présent sur une séance future sautée');
+  await p.click('#unskip'); await p.waitForTimeout(250);
+  assert.ok(!(await stored(p)).log[id]?.skipped, 'la séance n\'est plus sautée');
+  assert.equal(await p.locator('#unskip').count(), 0, 'le bouton disparaît une fois remise');
+  noErrors(p);
+});
+
 test('bilan mensuel : carte dans Progrès, fenêtre le 1er du mois suivant (une seule fois)', async () => {
   const p = await newPage(env.browser);
   await seed(p, {
