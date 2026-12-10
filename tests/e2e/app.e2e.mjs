@@ -149,6 +149,34 @@ test('Garmin : course importée, séance avancée retirée de la montre à sa da
   noErrors(p);
 });
 
+test('import mal rattaché : « pas faite » sur le footing ré-importe la course sur la sortie longue', async () => {
+  // Régression du gros bug vécu : la longue courue avait coché le footing court du même jour.
+  await setActivities([{ activityId: 88, activityName: 'Sortie longue', startTimeLocal: '2026-11-14 10:00:00', distance: 10800, duration: 3600, movingDuration: 3600, averageHR: 150, activityType: { typeKey: 'running' } }]);
+  const p = await newPage(env.browser, '2026-11-14T18:00:00');
+  await seed(p, {
+    now: '2026-11-14T18:00:00', extra: { garmin: GARMIN_CFG },
+    mutate: `
+      const ss = st.plan.weeks.flatMap((w) => w.sessions);
+      const foot = ss.find((s) => s.type === 'easy'); foot.date = '2026-11-14'; foot.km = 2.5;
+      const long = ss.find((s) => s.type === 'long'); long.date = '2026-11-14';
+      st.plan.weeks.forEach((w) => w.sessions.sort((a, b) => a.date.localeCompare(b.date)));
+      // État « buggé » : la course est faussement collée au footing court.
+      st.log[foot.id] = { done: true, source: 'garmin', garminId: 88, actualKm: 10.8, feel: 'ok', at: '2026-11-14' };
+      st.known = { 88: foot.id };
+      st.__foot = foot.id; st.__long = long.id;`,
+  });
+  await p.waitForTimeout(800);
+  const { __foot, __long } = await stored(p);
+  await p.evaluate((i) => { location.hash = `#/session/${i}`; }, __foot); await p.waitForTimeout(400);
+  await p.click('#skip'); await p.waitForTimeout(2500); // décoche + ré-synchronise
+  const st = await stored(p);
+  assert.ok(!st.log[__foot]?.done, 'le footing court n\'est plus marqué fait');
+  assert.ok(st.log[__long]?.done && st.log[__long]?.source === 'garmin', 'la course est ré-importée sur la sortie longue');
+  assert.ok((st.log[__long].actualKm ?? 0) > 9, 'avec la vraie distance (~10,8 km)');
+  await setActivities([]);
+  noErrors(p);
+});
+
 test('pas dispo : la séance passe au jour proposé (sans toucher aux autres), ou est sautée', async () => {
   const p = await newPage(env.browser);
   await seed(p);

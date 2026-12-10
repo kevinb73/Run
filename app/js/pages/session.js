@@ -6,7 +6,7 @@ import { esc, pace, paceRange, duration, dateLong, dateShort, ZONES, stepDuratio
 import { analysisCard, closeSheet, extraSportOn, findSession, persist, showSheet, sportIcon, state, toast, today, view } from '../core.js';
 import { readTimeFields, timeFields } from './profile.js';
 import { alreadyRan, doAdapt, moveToToday, sportSheet } from './today.js';
-import { analyzePending, garminSessionCard, pushSession, repushIfNeeded } from '../sync.js';
+import { analyzePending, garminSessionCard, pushSession, repushIfNeeded, syncActivities } from '../sync.js';
 import { route } from '../app.js';
 
 /** Séance « clé » : sortie longue ou séance dure. En sauter une coûte cher, on prévient avant. */
@@ -111,10 +111,25 @@ export function renderSession(id) {
     if (e.skipped) { delete state.log[id]; persist(); renderSession(id); return; }
     // Sauter une séance clé (longue / dure) est rarement ce qu'on veut : on propose d'abord de la déplacer.
     if (isKeySession(s) && !s.optional) { confirmSkipKey(s); return; }
-    state.log[id] = { skipped: true, at: t };
-    persist();
-    renderSession(id);
+    markSkipped(s, e);
   });
+}
+
+/**
+ * Marque une séance sautée. Si elle portait une course importée de la montre (rattachement erroné),
+ * on « oublie » cette activité et on relance une synchro : elle se recolle alors à la bonne séance,
+ * avec toutes ses données — pas de ressaisie manuelle.
+ */
+async function markSkipped(s, prev) {
+  state.log[s.id] = { skipped: true, at: today() };
+  const gid = prev?.source === 'garmin' ? prev.garminId : null;
+  if (gid != null) {
+    delete state.known[gid];
+    state.freeRuns = (state.freeRuns ?? []).filter((r) => r.id !== gid);
+  }
+  persist();
+  renderSession(s.id);
+  if (gid != null) { await syncActivities(true); renderSession(s.id); }
 }
 
 /** Garde-fou avant de sauter une séance clé : la nommer, et proposer de la déplacer plutôt que de la perdre. */
@@ -127,10 +142,8 @@ function confirmSkipKey(s) {
     <button class="btn ghost" data-close>Annuler</button>`, (sheet) => {
     sheet.querySelector('#sk-move').addEventListener('click', () => { closeSheet(); unavailableSheet(s); });
     sheet.querySelector('#sk-skip').addEventListener('click', () => {
-      state.log[s.id] = { skipped: true, at: today() };
-      persist();
       closeSheet();
-      renderSession(s.id);
+      markSkipped(s, state.log[s.id]);
     });
   });
 }
