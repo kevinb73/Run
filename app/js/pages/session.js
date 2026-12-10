@@ -2,8 +2,10 @@ import { SPORTS } from '../engine/plan.js';
 import { canMoveToToday, unavailableOptions, moveSession, moveStrength, strengthMoveOptions, HARD_TYPES } from '../engine/reschedule.js';
 import { PAIN_ZONES, PAIN_LEVELS } from '../engine/pain.js';
 import { easyHrCeiling } from '../engine/coach.js';
+import { isRunningActivity, entryFrom } from '../engine/garminsync.js';
+import { addDays } from '../engine/dates.js';
 import { esc, pace, paceRange, duration, dateLong, dateShort, ZONES, stepDuration, KIND_LABEL, hm } from '../format.js';
-import { analysisCard, closeSheet, extraSportOn, findSession, persist, showSheet, sportIcon, state, toast, today, view } from '../core.js';
+import { analysisCard, closeSheet, extraSportOn, findSession, garminOn, persist, showSheet, sportIcon, state, toast, today, view } from '../core.js';
 import { readTimeFields, timeFields } from './profile.js';
 import { alreadyRan, doAdapt, moveToToday, sportSheet } from './today.js';
 import { analyzePending, garminSessionCard, pushSession, repushIfNeeded, syncActivities } from '../sync.js';
@@ -54,6 +56,7 @@ export function renderSession(id) {
     ${analysisCard(state.log[s.id]?.analysis)}
     ${state.log[s.id]?.done && !state.log[s.id]?.replacedBy ? `<a class="btn recap-btn" href="#/recap/${s.id}">Voir le récap de la séance</a>` : ''}
     ${s.optional ? '' : garminSessionCard(s)}
+    ${garminOn() && !s.optional && !['sport', 'strength', 'race'].includes(s.type) ? `<button class="btn ghost" id="attach-garmin">📥 ${state.log[s.id]?.source === 'garmin' ? 'Changer l\'activité de ma montre' : 'Récupérer cette séance depuis ma montre'}</button>` : ''}
     ${!['strength', 'race', 'test'].includes(s.type) ? (extraSportOn(s.date)
       ? `<section class="card note"><p>${sportIcon(extraSportOn(s.date).kind)} Cette séance est remplacée par <strong>${esc(SPORTS[extraSportOn(s.date).kind].label)}</strong> ce jour-là.</p><button class="btn ghost" id="replace-sport">Modifier / retirer</button></section>`
       : '<button class="btn ghost" id="replace-sport">🏀 Je fais un autre sport à la place (arbitrage basket, futsal)</button>') : ''}
@@ -92,6 +95,7 @@ export function renderSession(id) {
   view.querySelector('[data-move]')?.addEventListener('click', () => moveToToday(id));
   view.querySelector('#unavail')?.addEventListener('click', () => unavailableSheet(s));
   view.querySelector('#unskip')?.addEventListener('click', () => { delete state.log[id]; persist(); toast('Séance remise dans ton planning.'); renderSession(id); });
+  view.querySelector('#attach-garmin')?.addEventListener('click', () => attachActivitySheet(s));
   view.querySelector('#postpone-strength')?.addEventListener('click', () => postponeStrengthSheet(s));
   view.querySelector('#push-one')?.addEventListener('click', async (ev) => {
     ev.currentTarget.disabled = true;
@@ -130,6 +134,37 @@ async function markSkipped(s, prev) {
   persist();
   renderSession(s.id);
   if (gid != null) { await syncActivities(true); renderSession(s.id); }
+}
+
+/** Liste les courses récentes de la montre pour en attacher une manuellement à cette séance. */
+function attachActivitySheet(s) {
+  const acts = Object.values(state.acts ?? {})
+    .filter((a) => a?.id != null && isRunningActivity(a) && a.date >= addDays(today(), -21))
+    .sort((x, y) => String(y.date).localeCompare(String(x.date)));
+  if (!acts.length) { toast('Aucune course récente trouvée. Synchronise ta montre d\'abord (onglet Profil).'); return; }
+  showSheet(`<h2>Récupérer depuis ma montre</h2>
+    <p class="muted">Choisis la course qui correspond à « ${esc(s.title)} ». Ses données (distance, allure, FC…) seront rattachées à cette séance.</p>
+    ${acts.map((a) => `<button class="btn act-pick" data-id="${esc(String(a.id))}">${esc(dateShort(a.date))} · ${a.distanceKm != null ? a.distanceKm.toFixed(1) : '?'} km${a.durationSec ? ` · ${duration(a.durationSec)}` : ''}${a.avgHr ? ` · ${a.avgHr} bpm` : ''}</button>`).join('')}
+    <button class="btn ghost" data-close>Annuler</button>`, (sheet) => {
+    sheet.querySelectorAll('.act-pick').forEach((b) => b.addEventListener('click', () => {
+      const a = acts.find((x) => String(x.id) === b.dataset.id);
+      closeSheet();
+      if (a) attachActivity(s, a);
+    }));
+  });
+}
+
+/** Attache une activité de la montre à la séance `s`, en la détachant d'où elle était (mauvais rattachement / course libre). */
+function attachActivity(s, a) {
+  for (const [sid, e] of Object.entries(state.log)) {
+    if (e?.source === 'garmin' && String(e.garminId) === String(a.id) && sid !== s.id) delete state.log[sid];
+  }
+  state.freeRuns = (state.freeRuns ?? []).filter((r) => String(r.id) !== String(a.id));
+  state.log[s.id] = entryFrom(a, state.log[s.id]);
+  state.known = { ...state.known, [a.id]: s.id };
+  persist();
+  toast(`« ${s.title} » récupérée depuis ta montre ✓`);
+  renderSession(s.id);
 }
 
 /** Garde-fou avant de sauter une séance clé : la nommer, et proposer de la déplacer plutôt que de la perdre. */

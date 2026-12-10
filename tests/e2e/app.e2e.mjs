@@ -234,6 +234,33 @@ test('séance sautée dans le futur : bouton pour la remettre dans le planning',
   noErrors(p);
 });
 
+test('récupérer depuis la montre : attacher une activité à une séance, détachée d\'où elle était', async () => {
+  await setActivities([]);
+  const p = await newPage(env.browser, '2026-11-14T18:00:00');
+  await seed(p, {
+    now: '2026-11-14T18:00:00', extra: { garmin: GARMIN_CFG },
+    mutate: `
+      const ss = st.plan.weeks.flatMap((w) => w.sessions);
+      const foot = ss.find((s) => s.type === 'easy'); foot.date = '2026-11-14'; foot.km = 2.5;
+      const long = ss.find((s) => s.type === 'long'); long.date = '2026-11-14';
+      st.plan.weeks.forEach((w) => w.sessions.sort((a, b) => a.date.localeCompare(b.date)));
+      st.acts = { 88: { id: 88, date: '2026-11-14', type: 'running', name: 'Longue', distanceKm: 10.8, durationSec: 3600, avgHr: 150, paceSecPerKm: 333 } };
+      st.log[foot.id] = { done: true, source: 'garmin', garminId: 88, actualKm: 10.8, feel: 'ok', at: '2026-11-14' };
+      st.known = { 88: foot.id };
+      st.__foot = foot.id; st.__long = long.id;`,
+  });
+  await p.waitForTimeout(600);
+  const { __foot, __long } = await stored(p);
+  await p.evaluate((i) => { location.hash = `#/session/${i}`; }, __long); await p.waitForTimeout(400);
+  await p.click('#attach-garmin'); await p.waitForTimeout(300);
+  await p.click('.act-pick'); await p.waitForTimeout(400);
+  const st = await stored(p);
+  assert.ok(st.log[__long]?.done && st.log[__long]?.source === 'garmin' && st.log[__long].actualKm > 9, 'activité rattachée à la longue');
+  assert.ok(!st.log[__foot], 'détachée du footing court');
+  assert.equal(String(st.known[88]), String(__long), 'known pointe vers la longue');
+  noErrors(p);
+});
+
 test('bilan mensuel : carte dans Progrès, fenêtre le 1er du mois suivant (une seule fois)', async () => {
   const p = await newPage(env.browser);
   await seed(p, {
