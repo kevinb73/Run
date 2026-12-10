@@ -56,6 +56,13 @@ function entryFrom(a, previous) {
   };
 }
 
+/** Parmi plusieurs séances candidates d'un même jour, celle dont la distance prévue est la plus proche de la course. */
+function closestByKm(sessions, a) {
+  if (!sessions.length) return null;
+  const km = a.distanceKm ?? 0;
+  return [...sessions].sort((x, y) => Math.abs((x.km ?? 0) - km) - Math.abs((y.km ?? 0) - km))[0];
+}
+
 /**
  * @param plan      plan courant
  * @param log       journal des séances { [sessionId]: entry }
@@ -125,9 +132,11 @@ export function applyActivities(plan, log, activities, known) {
       continue;
     }
 
-    // 1. Séance du jour
-    const same = all().find((s) => s.date === a.date && pending(s) && !newLog[s.id]?.done)
-      ?? all().find((s) => s.date === a.date && pending(s));
+    // 1. Séance du jour — jamais une séance sautée ; s'il y en a plusieurs, la plus proche en distance
+    // (une sortie longue ne doit pas atterrir sur le footing court prévu le même jour, ou l'inverse).
+    const sameDay = all().filter((s) => s.date === a.date && pending(s) && !newLog[s.id]?.skipped);
+    const open = sameDay.filter((s) => !newLog[s.id]?.done);
+    const same = closestByKm(open.length ? open : sameDay, a);
     if (same) {
       newLog[same.id] = entryFrom(a, newLog[same.id]);
       newKnown[a.id] = same.id;

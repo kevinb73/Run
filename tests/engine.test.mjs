@@ -189,6 +189,32 @@ test('Garmin : course du jour, faite en avance, course libre intense', async () 
   assert.equal(r.plan.weeks.flatMap((w) => w.sessions).find((s) => s.id === hard.id).type, 'easy');
 });
 
+test('Garmin : deux séances le même jour → l\'activité va sur la plus proche en distance, jamais une sautée', async () => {
+  const { applyActivities } = await import('../app/js/engine/garminsync.js');
+  // Cas réel : footing court + sortie longue le même jour (longue amenée à la place du footing).
+  const plan = {
+    createdAt: '2026-11-01', profile: {},
+    weeks: [{ index: 0, start: '2026-11-09', sessions: [
+      { id: 'foot', date: '2026-11-12', type: 'easy', optional: false, km: 2.5, title: 'Footing 2,5 km' },
+      { id: 'long', date: '2026-11-12', type: 'long', optional: false, km: 11, title: 'Sortie longue' },
+    ] }],
+  };
+  const act = (id, km) => ({ id, date: '2026-11-12', start: '2026-11-12 10:00:00', distanceKm: km, durationSec: km * 360, paceSecPerKm: 360 });
+
+  // Une longue de 10,8 km → cochée sur « long », pas sur le footing.
+  let r = applyActivities(plan, {}, [act(1, 10.8)], {});
+  assert.equal(r.known[1], 'long', 'activité rattachée à la sortie longue');
+  assert.ok(r.log.long?.done && !r.log.foot?.done, 'le footing court n\'est pas coché à la place');
+
+  // Le footing sauté ne doit jamais absorber l'activité → elle va sur la longue.
+  r = applyActivities(plan, { foot: { skipped: true, at: '2026-11-12' } }, [act(2, 10.8)], {});
+  assert.equal(r.known[2], 'long', 'séance sautée ignorée');
+
+  // À l'inverse, une vraie petite course (2,6 km) va bien sur le footing.
+  r = applyActivities(plan, {}, [act(3, 2.6)], {});
+  assert.equal(r.known[3], 'foot', 'petite course → footing');
+});
+
 test('Garmin : futsal et arbitrage détectés automatiquement', async () => {
   const { applyActivities } = await import('../app/js/engine/garminsync.js');
   const otherSports = [{ day: 2, kind: 'futsal' }, { day: 5, kind: 'referee' }, { day: 6, kind: 'futsal' }];
