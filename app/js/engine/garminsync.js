@@ -35,7 +35,7 @@ function protectTomorrow(p, log, a, notices, label) {
   return downgradeToEasy(p, tomorrow.id);
 }
 
-function entryFrom(a, previous) {
+export function entryFrom(a, previous) {
   return {
     ...(previous ?? {}),
     done: true,
