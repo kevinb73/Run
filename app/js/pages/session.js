@@ -14,6 +14,19 @@ import { route } from '../app.js';
 /** Séance « clé » : sortie longue ou séance dure. En sauter une coûte cher, on prévient avant. */
 const isKeySession = (s) => s.type === 'long' || HARD_TYPES.includes(s.type);
 
+/** Encart « un sport remplace cette séance ce jour-là ». Pour un arbitrage convoqué : détails + retrait direct (match annulé). */
+function sportReplacementBlock(xs) {
+  const convoc = xs.kind === 'referee' && (xs.rencontre || xs.venue || xs.time);
+  const bits = [xs.time ? `à ${esc(xs.time)}` : null, xs.venue ? `— ${esc(xs.venue)}` : null].filter(Boolean).join(' ');
+  return `<section class="card note">
+    <p>${sportIcon(xs.kind)} ${convoc ? '<strong>Arbitrage confirmé</strong>' : `Cette séance est remplacée par <strong>${esc(SPORTS[xs.kind].label)}</strong>`} ce jour-là${bits ? ` ${bits}` : ''}.</p>
+    <div class="actions">
+      <button class="btn ghost" id="replace-sport">Modifier</button>
+      <button class="btn ghost" id="cancel-arb">${convoc ? '❌ Match annulé — retirer' : 'Retirer'}</button>
+    </div>
+  </section>`;
+}
+
 export function stepsHTML(steps) {
   return `<ol class="steps">${steps.map((st) => {
     if (st.kind === 'repeat') return `<li class="repeat"><span class="times">${st.times} ×</span>${stepsHTML(st.steps)}</li>`;
@@ -58,7 +71,7 @@ export function renderSession(id) {
     ${s.optional ? '' : garminSessionCard(s)}
     ${garminOn() && !s.optional && !['sport', 'strength', 'race'].includes(s.type) ? `<button class="btn ghost" id="attach-garmin">📥 ${state.log[s.id]?.source === 'garmin' ? 'Changer l\'activité de ma montre' : 'Récupérer cette séance depuis ma montre'}</button>` : ''}
     ${!['strength', 'race', 'test'].includes(s.type) ? (extraSportOn(s.date)
-      ? `<section class="card note"><p>${sportIcon(extraSportOn(s.date).kind)} Cette séance est remplacée par <strong>${esc(SPORTS[extraSportOn(s.date).kind].label)}</strong> ce jour-là.</p><button class="btn ghost" id="replace-sport">Modifier / retirer</button></section>`
+      ? sportReplacementBlock(extraSportOn(s.date))
       : '<button class="btn ghost" id="replace-sport">🏀 Je fais un autre sport à la place (arbitrage basket, futsal)</button>') : ''}
     ${s.date <= t ? `<section class="card">
       <h2>Ton retour</h2>
@@ -92,6 +105,12 @@ export function renderSession(id) {
     else { toast('Séance enregistrée 💪'); analyzePending(); history.back(); }
   });
   view.querySelector('#replace-sport')?.addEventListener('click', () => sportSheet(s.date, { lockDate: true }));
+  view.querySelector('#cancel-arb')?.addEventListener('click', () => {
+    state.extraSports = (state.extraSports ?? []).filter((x) => x.date !== s.date);
+    persist();
+    toast('Arbitrage retiré : la séance de ce jour reprend sa place.');
+    renderSession(id);
+  });
   view.querySelector('[data-move]')?.addEventListener('click', () => moveToToday(id));
   view.querySelector('#unavail')?.addEventListener('click', () => unavailableSheet(s));
   view.querySelector('#unskip')?.addEventListener('click', () => { delete state.log[id]; persist(); toast('Séance remise dans ton planning.'); renderSession(id); });
