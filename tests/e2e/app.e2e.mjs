@@ -261,6 +261,25 @@ test('récupérer depuis la montre : attacher une activité à une séance, dét
   noErrors(p);
 });
 
+test('arbitrage confirmé : détails + retrait direct « match annulé » sur la fiche du jour', async () => {
+  const p = await newPage(env.browser);
+  await seed(p, { mutate: `
+    const run = st.plan.weeks.flatMap((w) => w.sessions).find((s) => !s.optional && s.type !== 'strength' && s.date >= '2026-11-14');
+    st.extraSports = [{ date: run.date, kind: 'referee', rencontre: '128', venue: 'La Ravoire', time: '15:00', done: false }];
+    st.__run = run.id; st.__date = run.date;` });
+  const id = (await stored(p)).__run;
+  await p.evaluate((i) => { location.hash = `#/session/${i}`; }, id); await p.waitForTimeout(400);
+  const txt = await p.locator('#view').innerText();
+  assert.match(txt, /Arbitrage confirmé/i, 'l\'arbitrage convoqué est marqué confirmé');
+  assert.match(txt, /La Ravoire/, 'la salle est affichée');
+  assert.match(txt, /15:00/, 'l\'heure est affichée');
+  assert.ok(await p.locator('#cancel-arb').count(), 'bouton de retrait direct présent');
+  await p.click('#cancel-arb'); await p.waitForTimeout(300);
+  assert.equal((await stored(p)).extraSports.length, 0, 'l\'arbitrage est retiré');
+  assert.equal(await p.locator('#cancel-arb').count(), 0, 'le bouton disparaît, la séance reprend sa place');
+  noErrors(p);
+});
+
 test('bilan mensuel : carte dans Progrès, fenêtre le 1er du mois suivant (une seule fois)', async () => {
   const p = await newPage(env.browser);
   await seed(p, {
