@@ -299,6 +299,9 @@ export function renderToday() {
   const ranToday = alreadyRan(t);
   const canMove = next && !ranToday && canMoveToToday(next, state.log, t) && !painStop;
   const bonusOk = next && !ranToday && next.date !== t && !painStop && !onPause(t) && canAddBonus(p, state.log, t);
+  // L'accueil répond d'abord à « qu'est-ce que je fais aujourd'hui ? » : la séance et les alertes à action
+  // restent en haut ; le suivi (sommeil, charge, semaine, Garmin, coach) se replie sous « Détails & suivi ».
+  const moreOpen = (() => { try { return localStorage.getItem('rc:more') === '1'; } catch { return false; } })();
   view.innerHTML = `
     ${pauseBlock(t)}
     ${painBlock(t)}
@@ -306,24 +309,32 @@ export function renderToday() {
     ${!ranToday && !painStop && !onPause(t) && movableToToday(p, state.log, t).length
       ? '<button class="btn ghost move-today" id="advance">Faire une autre séance aujourd\'hui</button>' : ''}
     <button class="btn ghost" id="log-activity">➕ Noter une activité (arbitrage, futsal, muscu, HIIT)</button>
+    ${makeupBlock(t, makeup)}
+    ${arbitrageBlock(t)}
+    ${readinessBlock(t, next)}
     ${proposalsCard(t)}
+    ${missed.length ? `<section class="card warn"><p><strong>${missed.length} séance(s) passée(s) sans retour.</strong> Indique si tu les as faites : c'est ce qui permet d'adapter le plan.</p>${missed.map((s) => sessionCard(s)).join('')}</section>` : ''}
+    ${feelPrompt(t)}
     ${celebrationCard(t)}
-    ${sleepBlock(t)}
     ${strengthToday(t)}
     ${muscuCard(t)}
     <header class="cycle-strip">${hero}</header>
-    ${missed.length ? `<section class="card warn"><p><strong>${missed.length} séance(s) passée(s) sans retour.</strong> Indique si tu les as faites : c'est ce qui permet d'adapter le plan.</p>${missed.map((s) => sessionCard(s)).join('')}</section>` : ''}
-    ${readinessBlock(t, next)}
-    ${makeupBlock(t, makeup)}
-    ${arbitrageBlock(t)}
-    ${feelPrompt(t)}
-    ${coachBlock(t)}
-    ${loadBlock(t)}
-    ${garminTodayBlock(t)}
-    ${weekBlock}
-    ${stats.done >= 3 && p.profile.fitnessGoal !== 'restart' ? `<section class="card"><h2>Coach</h2><p class="muted">Sur 14 jours : ${Math.round((stats.completion ?? 0) * 100)} % des séances faites, ${Math.round(stats.hardShare * 100)} % ressenties dures.</p>
-      <button class="btn" id="adapt">Réajuster le plan</button></section>` : ''}
+    <details class="more" id="more"${moreOpen ? ' open' : ''}>
+      <summary><span>Détails &amp; suivi</span><span class="muted small">sommeil · charge · semaine · Garmin</span></summary>
+      <div class="more-body">
+        ${sleepBlock(t)}
+        ${weekBlock}
+        ${loadBlock(t)}
+        ${coachBlock(t)}
+        ${garminTodayBlock(t)}
+        ${stats.done >= 3 && p.profile.fitnessGoal !== 'restart' ? `<section class="card"><h2>Coach</h2><p class="muted">Sur 14 jours : ${Math.round((stats.completion ?? 0) * 100)} % des séances faites, ${Math.round(stats.hardShare * 100)} % ressenties dures.</p>
+          <button class="btn" id="adapt">Réajuster le plan</button></section>` : ''}
+      </div>
+    </details>
     ${p.warnings.map((w) => `<section class="card note"><p>${esc(w)}</p></section>`).join('')}`;
+  view.querySelector('#more')?.addEventListener('toggle', (ev) => {
+    try { localStorage.setItem('rc:more', ev.currentTarget.open ? '1' : '0'); } catch { /* mode privé : non bloquant */ }
+  });
   view.querySelector('#adapt')?.addEventListener('click', () => doAdapt());
   view.querySelector('#new-cycle')?.addEventListener('click', newCycle);
   view.querySelector('[data-move]')?.addEventListener('click', (ev) => moveToToday(ev.currentTarget.dataset.move));

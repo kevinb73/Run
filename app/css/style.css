@@ -226,6 +226,16 @@ textarea { min-height: 120px; resize: vertical; font-size: 1rem; line-height: 1.
 .week-sessions { padding: 0 10px 8px; }
 .week-sessions .session-card { box-shadow: none; background: var(--bg); }
 
+/* Volet « Détails & suivi » de l'accueil : regroupe le suivi non-quotidien, fermé par défaut. */
+.more { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); margin: 12px 0; }
+.more > summary { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 14px 16px; cursor: pointer; list-style: none; font-weight: 600; }
+.more > summary::-webkit-details-marker { display: none; }
+.more > summary::after { content: '⌄'; color: var(--muted); transition: transform 0.2s; }
+.more[open] > summary::after { transform: rotate(180deg); }
+.more-body { padding: 0 10px 10px; }
+.more-body > .card { box-shadow: none; }
+.more-body > .card:first-child { margin-top: 0; }
+
 /* ----- Détail séance ----- */
 .back { display: inline-block; color: var(--accent); text-decoration: none; font-weight: 600; padding: 6px 0; }
 .big-meta { font-size: 1.2rem; font-weight: 600; }
@@ -237,6 +247,9 @@ textarea { min-height: 120px; resize: vertical; font-size: 1rem; line-height: 1.
 .step .dur { font-weight: 700; min-width: 72px; font-variant-numeric: tabular-nums; }
 .step .what { display: flex; flex-direction: column; }
 .step small { color: var(--muted); }
+.edit-card h2 { margin: 0 0 6px; font-size: 1rem; }
+.edit-card .btn { display: block; width: 100%; margin-top: 8px; }
+.edit-card .btn:first-of-type { margin-top: 0; }
 .step .pace { white-space: nowrap; font-variant-numeric: tabular-nums; margin-left: 4px; }
 .repeat { border: 1.5px dashed var(--border); border-radius: 14px; padding: 8px 10px; margin: 8px 0; }
 .repeat .times { font-weight: 800; font-size: 1.1rem; color: var(--accent); }
