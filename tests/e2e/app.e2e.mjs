@@ -234,6 +234,44 @@ test('séance sautée dans le futur : bouton pour la remettre dans le planning',
   noErrors(p);
 });
 
+test('reprogrammer une séance passée : replacée à un jour à venir, ancien créneau libéré', async () => {
+  const p = await newPage(env.browser);
+  await seed(p, { mutate: `
+    const e = st.plan.weeks.flatMap((w) => w.sessions).find((s) => s.type === 'easy');
+    e.date = '2026-11-12';` });
+  const id = (await stored(p)).plan.weeks.flatMap((w) => w.sessions).find((s) => s.date === '2026-11-12' && s.type === 'easy').id;
+  await p.evaluate((i) => { location.hash = `#/session/${i}`; }, id); await p.waitForTimeout(300);
+  assert.ok(await p.locator('#reprogram').count(), 'bouton « reprogrammer » présent sur une séance passée non faite');
+  await p.click('#reprogram'); await p.waitForTimeout(200);
+  const date = await p.locator('.rp-opt').first().getAttribute('data-date');
+  await p.locator('.rp-opt').first().click(); await p.waitForTimeout(300);
+  const st = await stored(p);
+  const moved = st.plan.weeks.flatMap((w) => w.sessions).find((x) => x.id === id);
+  assert.equal(moved.date, date, 'déplacée au jour choisi');
+  assert.ok(moved.date >= '2026-11-14', 'jamais laissée dans le passé');
+  assert.equal(moved.movedFrom, '2026-11-12', 'origine mémorisée');
+  assert.ok(!st.plan.weeks.flatMap((w) => w.sessions).some((x) => x.date === '2026-11-12' && x.id !== id && !x.optional && x.type !== 'strength'),
+    'ancien créneau passé libéré (aucune séance renvoyée dans le passé)');
+  noErrors(p);
+});
+
+test('noter une activité : un seul écran, l\'arbitrage compte dans la charge', async () => {
+  const p = await newPage(env.browser);
+  await seed(p);
+  await p.click('#log-activity'); await p.waitForTimeout(200);
+  assert.ok(await p.locator('#act-form').count(), 'formulaire direct, sans étape intermédiaire');
+  // Arbitrage et « Correct » sont cochés par défaut : on renseigne juste la durée.
+  assert.ok(await p.locator('.sheet input[name=kind][value=referee]').isChecked(), 'arbitrage proposé par défaut');
+  await p.fill('.sheet input[name=min]', '75');
+  await p.click('.sheet button[type=submit]'); await p.waitForTimeout(300);
+  const st = await stored(p);
+  const xs = (st.extraSports ?? []).find((x) => x.kind === 'referee');
+  assert.ok(xs, 'arbitrage enregistré dans extraSports');
+  assert.equal(xs.sportMin, 75);
+  assert.equal(xs.done, true);
+  noErrors(p);
+});
+
 test('récupérer depuis la montre : attacher une activité à une séance, détachée d\'où elle était', async () => {
   await setActivities([]);
   const p = await newPage(env.browser, '2026-11-14T18:00:00');

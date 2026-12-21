@@ -229,6 +229,52 @@ export function unavailableOptions(plan, log, id, today) {
 }
 
 /**
+ * Jours où reprogrammer une séance DÉJÀ PASSÉE et non faite : d'aujourd'hui à +10 jours,
+ * uniquement les jours sans course non faite, avec la même prudence que `unavailableOptions`
+ * (pas de séance dure collée à un sport ou à une autre séance exigeante). L'option « aujourd'hui »
+ * n'apparaît que si aujourd'hui est libre.
+ */
+export function missedRescheduleOptions(plan, log, id, today) {
+  const all = plan.weeks.flatMap((w) => w.sessions);
+  const s = all.find((x) => x.id === id);
+  if (!s) return [];
+  const sportDays = sportDaysOf(plan);
+  const heavy = (x) => HARD_TYPES.includes(x.type) || x.type === 'long';
+  const runOn = (d) => all.find((x) => x.date === d && x.id !== id && !x.optional && x.type !== 'strength' && !log[x.id]?.skipped);
+  const out = [];
+  for (let k = 0; k <= 10; k++) {
+    const d = addDays(today, k);
+    if (runOn(d)) continue; // jour déjà occupé par une course : on ne double pas
+    const wd = weekday(d);
+    const sportDay = sportDays.includes(wd), afterSport = sportDays.includes((wd + 6) % 7);
+    const nextHeavy = [runOn(addDays(d, 1)), runOn(addDays(d, -1))].some((x) => x && heavy(x));
+    if (heavy(s) && (sportDay || afterSport || nextHeavy)) continue;
+    let score = 0, note = '';
+    if (sportDay) { score += 3; note = 'jour de sport possible : footing seulement si tu n\'y vas pas'; }
+    else if (afterSport) { score += 1; note = 'lendemain de sport : reste très facile'; }
+    if (nextHeavy) { score += 2; note ||= 'à côté d\'une séance exigeante : reste très facile'; }
+    score += k * 0.1; // à prudence égale, on préfère au plus tôt
+    out.push({ date: d, label: k === 0 ? 'aujourd\'hui' : DAY_NAMES[wd], note, score });
+  }
+  return out.sort((a, b) => a.score - b.score).slice(0, 4).map(({ score, ...o }) => o);
+}
+
+/**
+ * Reprogramme une séance manquée au jour `toDate`, SANS échange : son ancien créneau (passé)
+ * redevient un jour de repos. On n'échange pas (contrairement à `moveSession`), car renvoyer une
+ * séance future dans le passé n'aurait aucun sens.
+ */
+export function rescheduleMissed(plan, id, toDate) {
+  const copy = structuredClone(plan);
+  const found = locate(copy, id);
+  if (!found) throw new Error('Séance introuvable.');
+  found.session.movedFrom ??= found.session.date;
+  found.session.date = toDate;
+  copy.weeks.forEach((w) => w.sessions.sort((a, b) => a.date.localeCompare(b.date)));
+  return copy;
+}
+
+/**
  * Séances que l'on peut avancer à aujourd'hui : courses à venir (≤ 8 j, non faites) et renforcements.
  * Sert au sélecteur « faire une autre séance aujourd'hui » (l'utilisateur se sent en forme, ou fatigué et veut une séance plus douce).
  */
