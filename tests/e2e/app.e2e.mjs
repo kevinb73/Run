@@ -272,6 +272,25 @@ test('noter une activité : un seul écran, l\'arbitrage compte dans la charge',
   noErrors(p);
 });
 
+test('feuille d\'activité partagée : « un autre sport à la place » utilise le même formulaire et remplace la séance', async () => {
+  const p = await newPage(env.browser);
+  await seed(p);
+  const s = (await stored(p)).plan.weeks.flatMap((w) => w.sessions).find((x) => x.type === 'easy' && x.date > '2026-11-14');
+  await p.evaluate((id) => { location.hash = `#/session/${id}`; }, s.id); await p.waitForTimeout(300);
+  await p.click('#replace-sport'); await p.waitForTimeout(200);
+  assert.ok(await p.locator('#act-form').count(), 'même formulaire partagé (#act-form)');
+  assert.equal(await p.locator('.sheet input[name=kind][value=muscu]').count(), 0, 'pas de muscu pour un remplacement de séance');
+  await p.fill('.sheet input[name=min]', '80');
+  await p.click('.sheet label.choice:has-text("Correct")');
+  await p.click('.sheet button[type=submit]'); await p.waitForTimeout(300);
+  const st = await stored(p);
+  const xs = (st.extraSports ?? []).find((x) => x.date === s.date);
+  assert.ok(xs, 'sport enregistré sur le jour de la séance');
+  assert.equal(xs.sportMin, 80);
+  assert.equal(xs.done, true);
+  noErrors(p);
+});
+
 test('récupérer depuis la montre : attacher une activité à une séance, détachée d\'où elle était', async () => {
   await setActivities([]);
   const p = await newPage(env.browser, '2026-11-14T18:00:00');

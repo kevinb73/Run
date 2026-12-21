@@ -93,6 +93,7 @@ export function coachLine(s, e) {
 
 /** Haut de l'écran quand rien n'est à faire aujourd'hui : séance faite (résumé) ou repos. */
 const SPORT_FEEL = { easy: 'Facile', ok: 'Correct', hard: 'Dur' };
+const ACT_KINDS = [['referee', 'Arbitrage'], ['futsal', 'Futsal'], ['hiit', 'HIIT'], ['muscu', 'Muscu']];
 
 export function todayState(t) {
   const xs = extraSportOn(t);
@@ -165,43 +166,54 @@ export function todayHero(s, t, canMove, bonusOk) {
   </section>`;
 }
 
-/** Feuille « ajouter / modifier un sport libre » (arbitrage, futsal, basket) un jour donné. */
-export function sportSheet(defaultDate, { lockDate = false, presetKind } = {}) {
-  const existing = extraSportOn(defaultDate);
-  const kinds = Object.entries(SPORTS);
-  const firstKind = existing?.kind ?? presetKind ?? kinds[0][0];
-  showSheet(`<h2>${existing ? 'Ton sport ce jour-là' : 'Un autre sport'}</h2>
-    <p class="muted">Arbitrage basket, futsal… il remplace la séance prévue ce jour-là (ou s'ajoute un jour de repos) et compte dans ta charge.</p>
-    <form id="sport-form">
-      ${lockDate ? `<input type="hidden" name="date" value="${defaultDate}">`
-        : `<label class="field">Quel jour ?<input type="date" name="date" value="${defaultDate}" min="${today()}"></label>`}
-      <p class="field-label">Quel sport ?</p>
-      <div class="choices">${kinds.map(([k, sp]) => `<label class="choice small"><input type="radio" name="kind" value="${k}" ${(existing?.kind ?? firstKind) === k ? 'checked' : ''}><span>${sportIcon(k)} ${esc(sp.label)}</span></label>`).join('')}</div>
-      <label class="field">Durée totale (min)<small class="muted"> · laisse vide si c'est à venir</small><input type="number" inputmode="numeric" name="min" min="0" max="300" value="${existing?.sportMin ?? ''}" placeholder="ex. 90"></label>
+/**
+ * Feuille de saisie d'activité (sport libre + muscu), partagée par les deux entrées :
+ * « Noter une activité » (accueil, jour choisi, muscu incluse) et « Je fais un autre sport à la place »
+ * (jour verrouillé, remplace la séance prévue, peut être simplement « à venir »).
+ */
+function activitySheet({ date, lockDate = false, allowMuscu = false, allowPlanned = false, title, intro }) {
+  const existing = extraSportOn(date);
+  const kinds = allowMuscu ? ACT_KINDS : ACT_KINDS.filter(([k]) => k !== 'muscu');
+  const curKind = existing?.kind ?? kinds[0][0];
+  const defaultFeel = existing?.feel ?? (allowPlanned ? '' : 'ok');
+  showSheet(`<h2>${esc(title)}</h2>
+    <p class="muted">${esc(intro)}</p>
+    <form id="act-form">
+      ${lockDate ? `<input type="hidden" name="date" value="${date}">`
+        : `<label class="field">Quel jour ?<input type="date" name="date" value="${date}" max="${today()}"></label>`}
+      <p class="field-label">Quelle activité ?</p>
+      <div class="choices">${kinds.map(([k, l]) => `<label class="choice small"><input type="radio" name="kind" value="${k}" ${curKind === k ? 'checked' : ''}><span>${sportIcon(k)} ${esc(l)}</span></label>`).join('')}</div>
+      <label class="field">Durée (min)${allowPlanned ? '<small class="muted"> · laisse vide si c\'est à venir</small>' : ''}<input type="number" inputmode="numeric" name="min" min="0" max="300" value="${existing?.sportMin ?? ''}" placeholder="ex. 60"></label>
       <p class="field-label">Ressenti</p>
-      <div class="choices">${Object.entries(SPORT_FEEL).map(([v, l]) => `<label class="choice small"><input type="radio" name="feel" value="${v}" ${existing?.feel === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
+      <div class="choices">${Object.entries(SPORT_FEEL).map(([v, l]) => `<label class="choice small"><input type="radio" name="feel" value="${v}" ${defaultFeel === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
       <div class="actions">
-        ${existing ? '<button type="button" class="btn ghost" id="sport-remove">Retirer</button>' : '<button type="button" class="btn ghost" data-close>Annuler</button>'}
+        ${existing ? '<button type="button" class="btn ghost" id="act-remove">Retirer</button>' : '<button type="button" class="btn ghost" data-close>Annuler</button>'}
         <button type="submit" class="btn primary">Enregistrer</button>
       </div>
     </form>`, (sheet) => {
-    sheet.querySelector('#sport-form').addEventListener('submit', (ev) => {
+    sheet.querySelector('#act-form').addEventListener('submit', (ev) => {
       ev.preventDefault();
       const f = ev.currentTarget;
-      const date = lockDate ? defaultDate : (f.date.value || defaultDate);
-      const kind = f.querySelector('[name=kind]:checked')?.value ?? firstKind;
+      const d = lockDate ? date : (f.date.value || date);
+      const kind = f.querySelector('[name=kind]:checked')?.value ?? curKind;
       const min = Math.min(300, Math.max(0, Math.round(Number(f.min.value) || 0)));
       const feel = f.querySelector('[name=feel]:checked')?.value;
+      if (!allowPlanned && min < 10) { toast('Indique la durée (au moins 10 min).'); return; }
       if (min > 0 && !feel) { toast('Indique ton ressenti (Facile / Correct / Dur).'); return; }
-      const rest = (state.extraSports ?? []).filter((x) => x.date !== date && x.date !== defaultDate);
-      state.extraSports = [...rest, { date, kind, sportMin: min || undefined, feel: feel || undefined, done: min > 0 }];
+      if (kind === 'muscu') {
+        const log = (state.muscu?.log ?? []).filter((x) => x.date !== d);
+        state.muscu = { ...state.muscu, log: [...log, { date: d, min: min || 45, feel: feel || 'ok', done: true }] };
+      } else {
+        const rest = (state.extraSports ?? []).filter((x) => x.date !== d && x.date !== date);
+        state.extraSports = [...rest, { date: d, kind, sportMin: min || undefined, feel: feel || undefined, done: min > 0 }];
+      }
       persist();
       closeSheet();
-      toast(min > 0 ? 'Sport enregistré 💪' : 'Sport prévu : il remplace la séance de ce jour.');
+      toast(min > 0 ? 'Activité enregistrée 💪 — comptée dans ta charge.' : 'Sport prévu : il remplace la séance de ce jour.');
       route();
     });
-    sheet.querySelector('#sport-remove')?.addEventListener('click', () => {
-      state.extraSports = (state.extraSports ?? []).filter((x) => x.date !== defaultDate);
+    sheet.querySelector('#act-remove')?.addEventListener('click', () => {
+      state.extraSports = (state.extraSports ?? []).filter((x) => x.date !== date);
       persist();
       closeSheet();
       toast('Sport retiré.');
@@ -210,43 +222,21 @@ export function sportSheet(defaultDate, { lockDate = false, presetKind } = {}) {
   });
 }
 
-/** Entrée unique « noter une activité » : arbitrage, futsal, HIIT ou muscu, en un seul écran. */
-const ACT_KINDS = [['referee', 'Arbitrage'], ['futsal', 'Futsal'], ['hiit', 'HIIT'], ['muscu', 'Muscu']];
+/** « Je fais un autre sport à la place » un jour donné : remplace la séance prévue (peut être « à venir »). */
+export function sportSheet(defaultDate, { lockDate = false } = {}) {
+  activitySheet({
+    date: defaultDate, lockDate, allowMuscu: false, allowPlanned: true,
+    title: extraSportOn(defaultDate) ? 'Ton sport ce jour-là' : 'Un autre sport',
+    intro: 'Arbitrage basket, futsal… il remplace la séance prévue ce jour-là (ou s\'ajoute un jour de repos) et compte dans ta charge.',
+  });
+}
+
+/** Entrée unique « noter une activité » (accueil) : arbitrage, futsal, HIIT ou muscu, en un seul écran. */
 export function logActivitySheet(date) {
-  showSheet(`<h2>Noter une activité</h2>
-    <p class="muted">Arbitrage, futsal, HIIT ou muscu : ça compte dans ta charge, au même titre que tes courses.</p>
-    <form id="act-form">
-      <label class="field">Quel jour ?<input type="date" name="date" value="${date}" max="${today()}"></label>
-      <p class="field-label">Quelle activité ?</p>
-      <div class="choices">${ACT_KINDS.map(([k, l], i) => `<label class="choice small"><input type="radio" name="kind" value="${k}" ${i === 0 ? 'checked' : ''}><span>${sportIcon(k)} ${esc(l)}</span></label>`).join('')}</div>
-      <label class="field">Durée (min)<input type="number" inputmode="numeric" name="min" min="10" max="300" placeholder="ex. 60"></label>
-      <p class="field-label">Ressenti</p>
-      <div class="choices">${Object.entries(SPORT_FEEL).map(([v, l]) => `<label class="choice small"><input type="radio" name="feel" value="${v}" ${v === 'ok' ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
-      <div class="actions">
-        <button type="button" class="btn ghost" data-close>Annuler</button>
-        <button type="submit" class="btn primary">Enregistrer</button>
-      </div>
-    </form>`, (sheet) => {
-    sheet.querySelector('#act-form').addEventListener('submit', (ev) => {
-      ev.preventDefault();
-      const f = ev.currentTarget;
-      const d = f.date.value || date;
-      const kind = f.querySelector('[name=kind]:checked')?.value ?? 'referee';
-      const min = Math.min(300, Math.max(0, Math.round(Number(f.min.value) || 0)));
-      const feel = f.querySelector('[name=feel]:checked')?.value ?? 'ok';
-      if (min < 10) { toast('Indique la durée (au moins 10 min).'); return; }
-      if (kind === 'muscu') {
-        const log = (state.muscu?.log ?? []).filter((x) => x.date !== d);
-        state.muscu = { ...state.muscu, log: [...log, { date: d, min, feel, done: true }] };
-      } else {
-        const rest = (state.extraSports ?? []).filter((x) => x.date !== d);
-        state.extraSports = [...rest, { date: d, kind, sportMin: min, feel, done: true }];
-      }
-      persist();
-      closeSheet();
-      toast('Activité enregistrée 💪 — comptée dans ta charge.');
-      route();
-    });
+  activitySheet({
+    date, lockDate: false, allowMuscu: true, allowPlanned: false,
+    title: 'Noter une activité',
+    intro: 'Arbitrage, futsal, HIIT ou muscu : ça compte dans ta charge, au même titre que tes courses.',
   });
 }
 
