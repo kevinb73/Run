@@ -394,7 +394,8 @@ test('envoi refusé par le serveur (renfo) : pas de boucle de réaffichage, le d
   const { renders, y } = await p.evaluate(() => ({ renders: window.__renders, y: window.scrollY }));
   assert.ok(renders <= 1, `écran réaffiché ${renders} fois en 3 s`);
   assert.ok(y > 100, `position de défilement conservée (${y})`);
-  // Bouton « Envoyer » : retente, échoue, et redevient utilisable (jamais bloqué sur « Envoi en cours… »)
+  // Bouton « Envoyer » (dans « Détails & suivi ») : retente, échoue, et redevient utilisable (jamais bloqué sur « Envoi en cours… »)
+  await p.click('#more > summary'); await p.waitForTimeout(200);
   await p.click('#push-week'); await p.waitForTimeout(1500);
   assert.equal((await p.locator('#push-week').innerText()).trim().toLowerCase(), 'envoyer sur ma montre');
   assert.ok(!(await p.locator('#push-week').isDisabled()));
@@ -462,6 +463,7 @@ test('sommeil toujours affiché + avancer une autre séance (course / renfo) à 
   const p = await newPage(env.browser);
   await seed(p, { extra: { garmin: GARMIN_CFG } });
   await p.waitForTimeout(2500); // sync + readiness
+  await p.click('#more > summary'); await p.waitForTimeout(200); // le suivi (sommeil…) est dans « Détails & suivi »
   assert.ok(await p.locator('.sleep-card').count(), 'carte sommeil présente');
   assert.match(await p.locator('.sleep-card').innerText(), /[Ss]ommeil/);
   // Sélecteur « faire une autre séance aujourd'hui »
@@ -493,6 +495,35 @@ test('reporter un renforcement à un autre jour depuis sa page', async () => {
   const moved = st.plan.weeks.flatMap((w) => w.sessions).find((x) => x.id === renfo.id);
   assert.equal(moved.date, target, 'renfo reporté au jour choisi');
   assert.equal(moved.movedFrom, renfo.date, 'origine mémorisée');
+  noErrors(p);
+});
+
+test('accueil dégraissé : le suivi est replié sous « Détails & suivi », fermé par défaut, état mémorisé', async () => {
+  const p = await newPage(env.browser);
+  await seed(p);
+  await p.waitForSelector('.today');
+  const more = p.locator('#more');
+  assert.ok(await more.count(), 'volet « Détails & suivi » présent');
+  assert.equal(await more.evaluate((el) => el.open), false, 'fermé par défaut');
+  // La séance du jour et « Noter une activité » restent au-dessus, visibles sans déplier.
+  assert.ok(await p.locator('.today').isVisible(), 'la séance du jour est visible sans déplier');
+  assert.ok(await p.locator('#log-activity').isVisible(), 'bouton activité visible sans déplier');
+  // On déplie : l'état est mémorisé (survit à un re-rendu).
+  await p.click('#more > summary'); await p.waitForTimeout(150);
+  assert.equal(await more.evaluate((el) => el.open), true, 'déplié après clic');
+  assert.equal(await p.evaluate(() => localStorage.getItem('rc:more')), '1', 'préférence mémorisée');
+  noErrors(p);
+});
+
+test('page séance : les actions de modification sont regroupées dans « Modifier cette séance »', async () => {
+  const p = await newPage(env.browser);
+  await seed(p);
+  const s = (await stored(p)).plan.weeks.flatMap((w) => w.sessions).find((x) => x.type === 'easy' && x.date > '2026-11-14');
+  await p.evaluate((id) => { location.hash = `#/session/${id}`; }, s.id); await p.waitForTimeout(300);
+  const card = p.locator('.edit-card');
+  assert.ok(await card.count(), 'bloc « Modifier cette séance » présent');
+  assert.match(await card.innerText(), /modifier cette séance/i);
+  assert.ok(await card.locator('#unavail').count(), 'le bouton « Pas dispo » est bien dans ce bloc');
   noErrors(p);
 });
 

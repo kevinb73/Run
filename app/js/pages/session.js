@@ -49,6 +49,13 @@ export function renderSession(id) {
   const t = today();
   // Sport (séance futsal/arbitrage, ou jour « course OU sport ») : durée saisissable si pas de montre.
   const sportKind = s.type === 'sport' ? s.sport : s.alt ?? null;
+  // Actions de modification regroupées dans un seul bloc « Modifier cette séance » (au lieu d'être éparpillées).
+  const editBtns = [
+    canMoveToToday(s, state.log, t) && !alreadyRan(t) ? `<button class="btn move-today" data-move="${s.id}">↻ Faire cette séance aujourd'hui</button>` : '',
+    !s.optional && s.date >= t && !state.log[s.id] && s.type !== 'race' ? '<button class="btn ghost move-today" id="unavail">Pas dispo ce jour-là</button>' : '',
+    !s.optional && s.date < t && !state.log[s.id] && !['race', 'strength', 'sport'].includes(s.type) ? '<button class="btn ghost move-today" id="reprogram">📅 La reprogrammer (je la ferai plus tard)</button>' : '',
+    s.type === 'strength' && !state.log[s.id]?.done && !state.log[s.id]?.skipped && s.date >= t ? '<button class="btn ghost" id="postpone-strength">Reporter à un autre jour</button>' : '',
+  ].filter(Boolean);
   view.innerHTML = `
     <a href="#/plan" class="back">‹ Plan</a>
     <p class="muted">${esc(dateLong(s.date))}</p>
@@ -58,11 +65,8 @@ export function renderSession(id) {
     ${s.alt ? `<section class="card alt-note"><p><strong>${sportIcon(s.alt)} Jour de ${SPORTS[s.alt].label.toLowerCase()} possible.</strong> Tu fais <strong>l'un ou l'autre</strong>, pas les deux. Si tu vas au ${SPORTS[s.alt].label.toLowerCase()}, indique-le ci-dessous : la séance sera comptée comme remplacée.</p></section>` : ''}
     ${s.steps.length ? stepsHTML(s.steps) : ''}
     ${['easy', 'long'].includes(s.type) && easyHrCeiling(state.hr) ? `<p class="muted small hr-cue">💓 Zone facile : garde ton cœur <strong>sous ~${easyHrCeiling(state.hr).bpm} bpm</strong>. C'est en restant vraiment facile que tu construis l'endurance — quitte à marcher quelques secondes si ça monte.</p>` : ''}
-    ${canMoveToToday(s, state.log, t) && !alreadyRan(t) ? `<button class="btn move-today" data-move="${s.id}">↻ Faire cette séance aujourd'hui</button>` : ''}
-    ${!s.optional && s.date >= t && !state.log[s.id] && s.type !== 'race' ? '<button class="btn ghost move-today" id="unavail">Pas dispo ce jour-là</button>' : ''}
-    ${!s.optional && s.date < t && !state.log[s.id] && !['race', 'strength', 'sport'].includes(s.type) ? '<button class="btn ghost move-today" id="reprogram">📅 La reprogrammer (je la ferai plus tard)</button>' : ''}
+    ${editBtns.length ? `<section class="card edit-card"><h2>Modifier cette séance</h2>${editBtns.join('')}</section>` : ''}
     ${state.log[s.id]?.skipped ? `<section class="card note"><p>Cette séance est marquée <strong>sautée</strong>.</p><button class="btn primary" id="unskip">↩︎ La remettre dans mon planning</button></section>` : ''}
-    ${s.type === 'strength' && !state.log[s.id]?.done && !state.log[s.id]?.skipped && s.date >= t ? '<button class="btn ghost" id="postpone-strength">Reporter à un autre jour</button>' : ''}
     ${s.movedFrom && s.movedFrom !== s.date ? `<p class="muted small">Déplacée (prévue initialement le ${esc(dateShort(s.movedFrom))}).</p>` : ''}
     ${s.downgraded ? '<p class="muted small">Transformée en footing (récupération ou charge trop élevée).</p>' : ''}
     ${s.adjustedFrom ? `<p class="muted small">Ajustée après ta dernière séance du même type (prévue : « ${esc(s.adjustedFrom)} »).</p>` : ''}
