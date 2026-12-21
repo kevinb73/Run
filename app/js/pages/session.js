@@ -1,5 +1,5 @@
 import { SPORTS } from '../engine/plan.js';
-import { canMoveToToday, unavailableOptions, moveSession, moveStrength, strengthMoveOptions, HARD_TYPES } from '../engine/reschedule.js';
+import { canMoveToToday, unavailableOptions, moveSession, moveStrength, strengthMoveOptions, missedRescheduleOptions, rescheduleMissed, HARD_TYPES } from '../engine/reschedule.js';
 import { PAIN_ZONES, PAIN_LEVELS } from '../engine/pain.js';
 import { easyHrCeiling } from '../engine/coach.js';
 import { isRunningActivity, entryFrom } from '../engine/garminsync.js';
@@ -60,6 +60,7 @@ export function renderSession(id) {
     ${['easy', 'long'].includes(s.type) && easyHrCeiling(state.hr) ? `<p class="muted small hr-cue">💓 Zone facile : garde ton cœur <strong>sous ~${easyHrCeiling(state.hr).bpm} bpm</strong>. C'est en restant vraiment facile que tu construis l'endurance — quitte à marcher quelques secondes si ça monte.</p>` : ''}
     ${canMoveToToday(s, state.log, t) && !alreadyRan(t) ? `<button class="btn move-today" data-move="${s.id}">↻ Faire cette séance aujourd'hui</button>` : ''}
     ${!s.optional && s.date >= t && !state.log[s.id] && s.type !== 'race' ? '<button class="btn ghost move-today" id="unavail">Pas dispo ce jour-là</button>' : ''}
+    ${!s.optional && s.date < t && !state.log[s.id] && !['race', 'strength', 'sport'].includes(s.type) ? '<button class="btn ghost move-today" id="reprogram">📅 La reprogrammer (je la ferai plus tard)</button>' : ''}
     ${state.log[s.id]?.skipped ? `<section class="card note"><p>Cette séance est marquée <strong>sautée</strong>.</p><button class="btn primary" id="unskip">↩︎ La remettre dans mon planning</button></section>` : ''}
     ${s.type === 'strength' && !state.log[s.id]?.done && !state.log[s.id]?.skipped && s.date >= t ? '<button class="btn ghost" id="postpone-strength">Reporter à un autre jour</button>' : ''}
     ${s.movedFrom && s.movedFrom !== s.date ? `<p class="muted small">Déplacée (prévue initialement le ${esc(dateShort(s.movedFrom))}).</p>` : ''}
@@ -113,6 +114,7 @@ export function renderSession(id) {
   });
   view.querySelector('[data-move]')?.addEventListener('click', () => moveToToday(id));
   view.querySelector('#unavail')?.addEventListener('click', () => unavailableSheet(s));
+  view.querySelector('#reprogram')?.addEventListener('click', () => reprogramSheet(s));
   view.querySelector('#unskip')?.addEventListener('click', () => { delete state.log[id]; persist(); toast('Séance remise dans ton planning.'); renderSession(id); });
   view.querySelector('#attach-garmin')?.addEventListener('click', () => attachActivitySheet(s));
   view.querySelector('#postpone-strength')?.addEventListener('click', () => postponeStrengthSheet(s));
@@ -256,6 +258,27 @@ export function readPain(form) {
   if (!level) return { level: 0 };
   const detail = form.querySelector('[name=painDetail]')?.value.trim();
   return { level, zone: form.querySelector('[name=painZone]').value, ...(detail ? { detail } : {}) };
+}
+
+/** « La reprogrammer » : une séance passée non faite, replacée aujourd'hui ou à un jour sûr à venir. */
+function reprogramSheet(s) {
+  const t = today();
+  const opts = missedRescheduleOptions(state.plan, state.log, s.id, t);
+  if (!opts.length) { toast('Aucun jour libre pour la reprogrammer : tu peux la faire aujourd\'hui, ou la marquer « pas faite ».'); return; }
+  showSheet(`<h2>Reprogrammer « ${esc(s.title)} »</h2>
+    <p class="muted">Cette séance du ${esc(dateLong(s.date))} n'a pas été faite. Choisis un nouveau jour — l'ancien redevient un jour de repos.</p>
+    ${opts.map((o, i) => `<button class="btn ${i === 0 ? 'primary' : ''} rp-opt" data-date="${o.date}">${o.date === t ? 'La faire aujourd\'hui' : `${esc(o.label[0].toUpperCase() + o.label.slice(1))} ${esc(dateShort(o.date).replace(/^\S+ /, ''))}`}${o.note ? `<small class="muted">${esc(o.note)}</small>` : ''}</button>`).join('')}
+    <button class="btn ghost" data-close>Annuler</button>`, (sheet) => {
+    sheet.querySelectorAll('.rp-opt').forEach((b) => b.addEventListener('click', () => {
+      const toDate = b.dataset.date;
+      state.plan = rescheduleMissed(state.plan, s.id, toDate);
+      persist();
+      repushIfNeeded([s.id]);
+      closeSheet();
+      toast(toDate === t ? `« ${s.title} » est prévue aujourd'hui.` : `Séance reprogrammée au ${dateLong(toDate)}.`);
+      route();
+    }));
+  });
 }
 
 /** « Pas dispo ce jour-là » : propose les meilleurs jours de la semaine, ou de la sauter. */

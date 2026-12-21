@@ -882,6 +882,26 @@ test('records, jalons, série : calcul et nouveautés à célébrer', async () =
   assert.deepEqual(streak({ plan, log }, addDaysT(plan.weeks[3].start, 2)), { current: 0, best: 2 });
 });
 
+test('reprogrammer une séance manquée : jours à venir libres, replacée sans renvoyer de séance dans le passé', async () => {
+  const { missedRescheduleOptions, rescheduleMissed } = await import('../app/js/engine/reschedule.js');
+  const plan = generatePlan({ ...fit, fitnessGoal: 'regular', durationWeeks: 12, weeklyKm: 20, days: [1, 3, 5, 6], longRunDay: 6 }, { today: TODAY });
+  const all = (pl) => pl.weeks.flatMap((w) => w.sessions);
+  const easy = all(plan).find((s) => s.type === 'easy');
+  const t = addDaysT(easy.date, 2); // 2 jours plus tard : la séance est passée, non faite
+  const opts = missedRescheduleOptions(plan, {}, easy.id, t);
+  assert.ok(opts.length, 'au moins un jour proposé');
+  assert.ok(opts.every((o) => o.date >= t), 'jamais un jour déjà passé');
+  assert.ok(opts.every((o) => !all(plan).some((x) => x.date === o.date && x.id !== easy.id && !x.optional && x.type !== 'strength')),
+    'jamais un jour déjà occupé par une course');
+  const to = opts[0].date;
+  const np = rescheduleMissed(plan, easy.id, to);
+  const moved = all(np).find((s) => s.id === easy.id);
+  assert.equal(moved.date, to, 'déplacée au jour choisi');
+  assert.equal(moved.movedFrom, easy.date, 'origine mémorisée');
+  assert.ok(!all(np).some((s) => s.date === easy.date && s.id !== easy.id && !s.optional && s.type !== 'strength'),
+    'aucune séance renvoyée dans l\'ancien créneau passé');
+});
+
 test('avancer une séance : liste courses + renfo à venir, jamais faites ni jours de sport', async () => {
   const { movableToToday } = await import('../app/js/engine/reschedule.js');
   const otherSports = [{ day: 2, kind: 'futsal' }, { day: 5, kind: 'referee' }];
