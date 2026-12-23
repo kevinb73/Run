@@ -394,46 +394,41 @@ export function suggestions(trip, i, { near = null, gemsOnly = false, limit = 20
 
 /* ---------- Emplacement du logement ---------- */
 
-/** Les 15 lieux majeurs de la ville : ce sont eux qui justifient d'être bien placé. */
-export function topSights(pool) {
-  const known = pool.filter((p) => p.cat !== 'bridge' && p.cat !== 'custom').sort((a, b) => b.links - a.links);
-  return known.slice(0, 15);
+/** Les 15 lieux majeurs, à 5 km du centre au plus : même périmètre partout, pour des notes comparables. */
+export function topSights(pool, center = null) {
+  return pool.filter((p) => p.cat !== 'bridge' && p.cat !== 'custom' && (!center || meters(center, p) <= 5500))
+    .sort((a, b) => b.links - a.links).slice(0, 15);
 }
 
 const walkMin = (a, b) => (meters(a, b) * 1.3) / 75;
-/** Accessibilité à pied, de 0 à 1 : maximale sous 10 min, nulle au-delà de `limit` ; les lieux les plus connus pèsent plus. */
-function reach(spot, sights, limit = 50) {
+
+/** Temps de marche moyen vers ces lieux ; les plus connus pèsent davantage, chacun est plafonné à 1 h. */
+function meanWalk(spot, sights) {
   let sum = 0;
   let total = 0;
   for (const p of sights) {
     const w = Math.log2(2 + p.links);
-    sum += w * Math.min(1, Math.max(0, (limit - walkMin(spot, p)) / (limit - 10)));
+    sum += w * Math.min(60, walkMin(spot, p));
     total += w;
   }
-  return total ? sum / total : 0;
+  return sum / total;
 }
 
-/** Point le mieux placé de la ville, avec un repère connu pour le nommer. */
-export function bestArea(sights) {
-  return sights.reduce((best, p) => { const s = reach(p, sights); return !best || s > best.s ? { p, s } : best; }, null);
-}
+/** Échelle fixe, identique dans toutes les villes : 10 min de marche en moyenne = 10, 1 h = 0. */
+const walkNote = (min) => Math.round(Math.min(10, Math.max(0, 10 - (min - 10) / 5)));
 
-/**
- * Note d'un logement sur 10, relative au meilleur emplacement possible dans cette ville,
- * et constats absolus (combien de lieux majeurs à pied) pour savoir s'il faut prévoir des transports.
- */
-export function rateLodging(spot, pool) {
-  const sights = topSights(pool);
+/** Emplacement d'un logement, à pied. `max` : meilleure note possible dans cette ville, au pied du lieu `best`. */
+export function rateLodging(spot, pool, center = null) {
+  const sights = topSights(pool, center);
   if (sights.length < 5) return null; // trop peu de repères pour une note honnête
-  const best = bestArea(sights);
-  const median = (from) => sights.map((p) => walkMin(from, p)).sort((a, b) => a - b)[Math.floor(sights.length / 2)];
-  const limit = Math.min(90, Math.max(50, median(best.p) * 3)); // ville étendue : on est plus indulgent
-  const note = Math.round(Math.min(1, reach(spot, sights, limit) / (reach(best.p, sights, limit) || 1)) * 10);
-  const near = sights.filter((p) => walkMin(spot, p) <= 20).length;
+  const best = sights.map((p) => ({ p, m: meanWalk(p, sights) })).reduce((a, b) => (b.m < a.m ? b : a));
+  const mean = meanWalk(spot, sights);
+  const note = walkNote(mean);
   const far = sights.filter((p) => walkMin(spot, p) > 30).length;
   return {
-    note, total: sights.length, near, far, median: Math.round(median(spot) / 5) * 5,
-    verdict: note >= 9 ? 'Très bien placé' : note >= 7 ? 'Bien placé' : note >= 4 ? 'Un peu excentré' : 'Loin des visites',
+    note, max: Math.max(note, walkNote(best.m)), mean: Math.round(mean), total: sights.length,
+    near: sights.filter((p) => walkMin(spot, p) <= 20).length, far,
+    verdict: note >= 8 ? 'Tout près des visites' : note >= 6 ? 'Bien placé à pied' : note >= 4 ? 'De bonnes marches à prévoir' : 'Loin des visites à pied',
     need: far <= sights.length * 0.15 ? 'none' : far <= sights.length * 0.5 ? 'some' : 'lots',
     best: best.p,
   };

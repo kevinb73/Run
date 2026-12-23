@@ -6,7 +6,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dayRows, pdfName } from '../app/voyage/js/pdf.js';
 import { toFood, rankFood, breaks, foodLabel } from '../app/voyage/js/food.js';
-import { toPlaces, categorize, merge, dedupe, fetchPlaces } from '../app/voyage/js/api.js';
+import { toPlaces, categorize, merge, dedupe, fetchPlaces, fetchStation } from '../app/voyage/js/api.js';
 
 let seed = 7;
 const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
@@ -244,16 +244,31 @@ test('où manger : cuisine locale devant, chaînes et portes closes écartées, 
   assert.equal(breaks(plan, hotel).lunch.key, 'lunch:1.000,2.000');
 });
 
-test('note du logement : baisse en s’éloignant, relative à la ville, muette sans repères', () => {
+test('note du logement : baisse en s’éloignant, même échelle partout, muette sans repères', () => {
   const pool = Array.from({ length: 15 }, (_, i) => ({ id: `s${i}`, name: `s${i}`, cat: 'monument', links: 60 - i, dur: 30, hours: '', lat: hotel.lat + Math.cos(i) * 0.004, lon: hotel.lon + Math.sin(i) * 0.005 }));
   const at = (km) => rateLodging({ lat: hotel.lat + km / 111, lon: hotel.lon }, pool);
   const notes = [0, 1, 2, 3, 6].map((d) => at(d).note);
   assert.deepEqual([...notes].sort((a, b) => b - a), notes);
   assert.ok(notes[0] >= 9 && notes[4] === 0, notes.join());
+  const wide = pool.map((p) => ({ ...p, lat: hotel.lat + (p.lat - hotel.lat) * 5, lon: hotel.lon + (p.lon - hotel.lon) * 5 }));
+  const w = rateLodging(hotel, wide);
+  assert.ok(w.note < notes[0] && w.max < 10 && w.max >= w.note, 'ville étendue : le centre n’a pas 10 d’office');
+  assert.equal(rateLodging(hotel, [...pool, { ...pool[0], links: 999, lat: hotel.lat + 0.08 }], hotel).note, notes[0], 'hors périmètre ignoré');
   assert.equal(at(0).need, 'none');
   assert.equal(at(6).need, 'lots');
   assert.equal(rateLodging(hotel, pool.slice(0, 4)), null);
   const t = planTrip(base({ pool: markGems(pool) }));
   assert.equal(transitRides(t, hotel), 0);
   assert.ok(transitRides(t, { lat: hotel.lat + 6 / 111, lon: hotel.lon }) >= t.nbDays * 2, 'aller et retour chaque jour');
+});
+
+test('station : la plus proche, nom nettoyé, absence assumée', async (t) => {
+  const v = (value) => ({ value });
+  let rows = [{ at: v('Point(-9.139 38.720)'), types: v('Q55488'), l: v('Gare de Loin') }, { at: v('Point(-9.139 38.715)'), types: v('Q55488 Q928830'), l2: v('Estación de Puerta Jerez') }];
+  let query = '';
+  t.mock.method(globalThis, 'fetch', async (url, o) => { query = o.body.get('query'); return { ok: true, json: async () => ({ results: { bindings: rows } }) }; });
+  assert.deepEqual(await fetchStation(hotel), { name: 'Puerta Jerez', kind: 'métro', min: 4 });
+  assert.match(query, /P5817 wd:Q55654238/, 'uniquement les stations en service');
+  rows = [];
+  assert.deepEqual(await fetchStation(hotel), { none: true });
 });
