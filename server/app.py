@@ -16,6 +16,8 @@ import logging
 import os
 import threading
 import time
+import urllib.error
+import urllib.request
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -37,6 +39,11 @@ MAX_BACKUP_BYTES = 2_000_000
 KEEP_BACKUPS = 20
 API_KEY = os.environ.get("RUNCOACH_API_KEY", "")
 ALLOWED_ORIGINS = os.environ.get("RUNCOACH_ORIGINS", "https://kevinb73.github.io").split(",")
+# Poids : lu dans la table Supabase « pesees » (même base que le cockpit Suivi-arbitre, alimentée
+# automatiquement par la pesée → Apple Santé). La clé publishable Supabase n'est PAS secrète
+# (elle est déjà servie dans la page du cockpit) et reste côté serveur ; l'app ne la voit jamais.
+SUPABASE_URL = os.environ.get("RUNCOACH_SUPABASE_URL", "https://ahurttmqsrnhoykahydw.supabase.co")
+SUPABASE_KEY = os.environ.get("RUNCOACH_SUPABASE_KEY", "sb_publishable_s1rlDNr5iVPH7WBYj671ng_IjAhofcK")
 
 log = logging.getLogger("runcoach")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -448,6 +455,39 @@ def update_proposal(pid: str, body: ProposalUpdate) -> dict[str, Any]:
                 _save_proposals(items)
                 return p
     raise HTTPException(status_code=404, detail="Proposition introuvable.")
+
+
+# ---------------------------------------------------------------- poids (lecture seule de la table « pesees »)
+
+def _fetch_pesees(limit: int = 180) -> list[dict[str, Any]]:
+    """Lit les dernières pesées dans Supabase (table « pesees », lignes {data:{date,poids}, updated_at})."""
+    url = f"{SUPABASE_URL}/rest/v1/pesees?select=data,updated_at&order=updated_at.desc&limit={int(limit)}"
+    req = urllib.request.Request(url, headers={"apikey": SUPABASE_KEY, "Authorization": f"Bearer {SUPABASE_KEY}"})
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        rows = json.loads(resp.read().decode())
+    out = []
+    for row in rows if isinstance(rows, list) else []:
+        d = row.get("data") or {}
+        poids, jour = d.get("poids"), d.get("date")
+        if isinstance(poids, (int, float)) and isinstance(jour, str) and len(jour) == 10:
+            out.append({"date": jour, "kg": round(float(poids), 1)})
+    return out
+
+
+@app.get("/weight", dependencies=[Depends(require_key)])
+def weight() -> dict[str, Any]:
+    try:
+        pts = _fetch_pesees()
+    except (urllib.error.URLError, OSError, ValueError, json.JSONDecodeError) as exc:
+        log.warning("lecture des pesées indisponible: %s", exc)
+        raise HTTPException(status_code=502, detail="Lecture du poids indisponible.")
+    # Une valeur par jour : les lignes arrivent triées par updated_at décroissant, donc la première
+    # vue d'une date est sa pesée la plus récemment enregistrée.
+    by_date: dict[str, float] = {}
+    for p in pts:
+        by_date.setdefault(p["date"], p["kg"])
+    history = [{"date": d, "kg": by_date[d]} for d in sorted(by_date)]
+    return {"latest": history[-1] if history else None, "history": history}
 
 
 # ---------------------------------------------------------------- convocations d'arbitrage (porte écriture seule)

@@ -11,6 +11,22 @@ import { renderProfile } from './pages/profile.js';
 import { askTestResult } from './pages/session.js';
 import { currentLoad, renderToday } from './pages/today.js';
 
+/** Poids corporel : lu côté serveur dans la table « pesees » (cockpit / Apple Santé), jamais saisi ici. */
+let lastWeightFetch = 0;
+export async function fetchWeight(force = false) {
+  if (!garminOn() || (!force && Date.now() - lastWeightFetch < 6 * 3600_000)) return false;
+  lastWeightFetch = Date.now();
+  try {
+    const w = await api(state.garmin, 'GET', '/weight');
+    if (!w?.latest) return false;
+    const next = { latest: w.latest, history: w.history ?? [] };
+    const before = JSON.stringify({ latest: state.weight?.latest ?? null, history: state.weight?.history ?? [] });
+    state.weight = { ...next, at: Date.now() };
+    if (JSON.stringify(next) !== before) { persist(); return true; }
+  } catch { /* serveur ou Supabase indisponible : on réessaiera plus tard */ }
+  return false;
+}
+
 /** Analyse les séances faites (avec ressenti) et ajuste la suivante du même type. */
 export let analyzing = false;
 export async function analyzePending() {

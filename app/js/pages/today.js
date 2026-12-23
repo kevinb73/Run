@@ -14,7 +14,8 @@ import { VERDICT, allSessions, closeSheet, extraSportOn, findSession, frDates, g
 import { newCycle } from './onboarding.js';
 import { celebrationCard, bindCelebration } from '../achievements.js';
 import { proposalsCard, bindProposals, fetchProposals } from '../proposals.js';
-import { analyzePending, detectTestResults, pushWeek, refreshPushed, repushIfNeeded, syncActivities, toPush, weeklyCoach } from '../sync.js';
+import { analyzePending, detectTestResults, fetchWeight, pushWeek, refreshPushed, repushIfNeeded, syncActivities, toPush, weeklyCoach } from '../sync.js';
+import { latestWeightKg, weightTrend, weightCoachLine } from '../engine/weight.js';
 
 /** Grand bloc « séance du jour » : ce qu'on doit voir en premier en ouvrant l'app. */
 /** Déjà couru aujourd'hui (séance du plan, bonus ou course libre) : on ne propose pas une 2e course. */
@@ -315,6 +316,7 @@ export function renderToday() {
         ${sleepBlock(t)}
         ${weekBlock}
         ${loadBlock(t)}
+        ${weightCard(t)}
         ${coachBlock(t)}
         ${garminTodayBlock(t)}
         ${stats.done >= 3 && p.profile.fitnessGoal !== 'restart' ? `<section class="card"><h2>Coach</h2><p class="muted">Sur 14 jours : ${Math.round((stats.completion ?? 0) * 100)} % des séances faites, ${Math.round(stats.hardShare * 100)} % ressenties dures.</p>
@@ -362,6 +364,7 @@ export function renderToday() {
   view.querySelector('#sync-now')?.addEventListener('click', () => syncActivities(true));
   syncActivities(false).then(async () => {
     if (await fetchProposals() && (location.hash === '' || location.hash === '#/')) renderToday();
+    if (await fetchWeight() && (location.hash === '' || location.hash === '#/')) renderToday();
     weeklyCoach();
     detectTestResults();
     await analyzePending();
@@ -407,6 +410,24 @@ export function loadBlock(t) {
       <p class="muted small">7 jours : ${Math.round(l.acute)} · moyenne hebdo du mois : ${l.chronic}. Zone optimale : 0,8 à 1,3.</p>`}
     ${warn && nextHard ? `<p>${l.zone === 'high' ? '⚠️ Charge trop élevée : risque de blessure accru.' : 'Charge élevée.'} Tu peux transformer « ${esc(nextHard.title)} » (${esc(dateShort(nextHard.date))}) en footing.</p>
       <button class="btn" id="load-ease" data-id="${nextHard.id}">Alléger cette séance</button>` : ''}</section>`;
+}
+
+/** Carte « Poids » : dernière pesée (lue dans le cockpit), tendance 30 j et une ligne de coach. */
+export function weightCard(t) {
+  const w = state.weight;
+  const kg = latestWeightKg(w);
+  if (kg == null) return '';
+  const trend = weightTrend(w.history ?? []);
+  const hasLoad = garminOn() && Object.keys(state.acts).length;
+  const line = weightCoachLine(trend, { loadZone: hasLoad ? currentLoad().zone : null });
+  const arrow = trend ? (trend.dir === 'down' ? '↓' : trend.dir === 'up' ? '↑' : '→') : '';
+  const fr1 = (n) => String(Number(n).toLocaleString('fr-FR', { maximumFractionDigits: 1 }));
+  return `<section class="card">
+    <div class="row between"><h2>Poids</h2><span class="muted small">dernière pesée · ${esc(dateShort(w.latest.date))}</span></div>
+    <div class="today-stats"><div><b>${fr1(kg)}</b><span>kg</span></div>${trend ? `<div><b class="range">${arrow} ${trend.deltaKg > 0 ? '+' : ''}${fr1(trend.deltaKg)}</b><span>kg / ${trend.spanDays} j</span></div>` : ''}</div>
+    ${line ? `<p class="muted">${esc(line)}</p>` : ''}
+    <p class="muted small">Mesuré dans ton appli de suivi, remonté automatiquement — rien à saisir ici.</p>
+  </section>`;
 }
 
 export async function refreshReadiness() {

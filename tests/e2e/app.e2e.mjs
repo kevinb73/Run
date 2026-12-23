@@ -546,6 +546,21 @@ test('page séance : les actions de modification sont regroupées dans « Modifi
   noErrors(p);
 });
 
+test('poids : dernière pesée + tendance affichées dans « Détails & suivi », sans saisie', async () => {
+  const p = await newPage(env.browser);
+  await seed(p, { mutate: `
+    st.weight = { latest: { date: '2026-11-14', kg: 108.0 }, history: [
+      { date: '2026-10-15', kg: 110.5 }, { date: '2026-10-30', kg: 109.4 }, { date: '2026-11-14', kg: 108.0 }
+    ], at: Date.now() };` });
+  await p.waitForSelector('.today');
+  await p.click('#more > summary'); await p.waitForTimeout(200);
+  const txt = await p.locator('.more-body').innerText();
+  assert.match(txt, /Poids/, 'carte poids présente');
+  assert.match(txt, /108/, 'dernière pesée affichée');
+  assert.match(txt, /baisse/i, 'ligne de coach sur la tendance');
+  noErrors(p);
+});
+
 test('toutes les pages s\'ouvrent sans erreur', async () => {
   const p = await newPage(env.browser);
   await seed(p);
