@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { hoursFor, visitState } from '../app/voyage/js/hours.js';
-import { planTrip, repaceDay, schedule, spareTime, suggestions, markGems, meters, travel, weekdayOf, baseDuration, flightWindow, countDays, orderStops, insertStop, isFoodMarket, PACES } from '../app/voyage/js/engine.js';
+import { planTrip, repaceDay, schedule, spareTime, suggestions, markGems, meters, travel, weekdayOf, baseDuration, flightWindow, countDays, orderStops, insertStop, isFoodMarket, rateLodging, transitRides, PACES } from '../app/voyage/js/engine.js';
 import { readFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dayRows, pdfName } from '../app/voyage/js/pdf.js';
@@ -242,4 +242,18 @@ test('où manger : cuisine locale devant, chaînes et portes closes écartées, 
   assert.deepEqual(rankFood(list, 'snack', { ...spot, at: 960 }, opt).map((p) => p.name), ['La Plaza', 'Café sans rien']);
   const plan = { items: [{ type: 'stop', p: { lat: 1, lon: 2 } }, { type: 'lunch', at: 750, dur: 60 }] };
   assert.equal(breaks(plan, hotel).lunch.key, 'lunch:1.000,2.000');
+});
+
+test('note du logement : baisse en s’éloignant, relative à la ville, muette sans repères', () => {
+  const pool = Array.from({ length: 15 }, (_, i) => ({ id: `s${i}`, name: `s${i}`, cat: 'monument', links: 60 - i, dur: 30, hours: '', lat: hotel.lat + Math.cos(i) * 0.004, lon: hotel.lon + Math.sin(i) * 0.005 }));
+  const at = (km) => rateLodging({ lat: hotel.lat + km / 111, lon: hotel.lon }, pool);
+  const notes = [0, 1, 2, 3, 6].map((d) => at(d).note);
+  assert.deepEqual([...notes].sort((a, b) => b - a), notes);
+  assert.ok(notes[0] >= 9 && notes[4] === 0, notes.join());
+  assert.equal(at(0).need, 'none');
+  assert.equal(at(6).need, 'lots');
+  assert.equal(rateLodging(hotel, pool.slice(0, 4)), null);
+  const t = planTrip(base({ pool: markGems(pool) }));
+  assert.equal(transitRides(t, hotel), 0);
+  assert.ok(transitRides(t, { lat: hotel.lat + 6 / 111, lon: hotel.lon }) >= t.nbDays * 2, 'aller et retour chaque jour');
 });
