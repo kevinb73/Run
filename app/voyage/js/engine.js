@@ -105,8 +105,47 @@ function pick(list, n, scoreFn, chosen, days) {
   return out;
 }
 
+/** Marché où l'on mange (pas les puces ni les fleurs) : à viser pour la pause de midi. */
+const NOT_FOOD = /(?<!\p{L})(puces|flea|fleurs|flores|flower|brocante|antiquités|antiques|artisanat|artesanía|artisan|livres?|libros|books?|timbres|jueves|rastro|feira da ladra|oiseaux|bétail)(?!\p{L})/iu;
+export const isFoodMarket = (p) => p.cat === 'market' && !NOT_FOOD.test(`${p.name} ${p.desc || ''}`);
+
+/** Glisse un marché alimentaire à l'heure du déjeuner, si le détour et les horaires le permettent. */
+function marketAtLunch(route, hotel, day, pace, weekday, len) {
+  const run = (r) => schedule({ ...day, stops: r }, hotel, pace, weekday).items.filter((x) => x.type === 'stop');
+  const warns = (items) => items.filter((x) => x.warn).length;
+  const now = run(route);
+  if (!route.some(isFoodMarket) || now.some((x) => x.feast)) return route;
+  let best = route;
+  let bestLen = len(route) + 2500; // détour maximal accepté, en mètres
+  for (const m of route.filter(isFoodMarket)) {
+    const others = route.filter((p) => p !== m);
+    for (const base of [others, [...others].reverse()]) {
+      for (let i = 0; i <= base.length; i++) {
+        const alt = [...base.slice(0, i), m, ...base.slice(i)];
+        const items = run(alt);
+        if (len(alt) < bestLen && items.some((x) => x.feast) && warns(items) <= warns(now)) { best = alt; bestLen = len(alt); }
+      }
+    }
+  }
+  return best;
+}
+
+/** Ajoute un lieu à une journée. Si l'ordre a été choisi à la main, il est respecté : on insère au détour minimal. */
+export function insertStop(hotel, day, p, weekday, pace) {
+  if (!day.manual) return orderStops(hotel, [...day.stops, p], weekday, day, pace);
+  const path = [hotel, ...day.stops, hotel];
+  let at = 0;
+  let best = Infinity;
+  for (let i = 0; i < path.length - 1; i++) {
+    const extra = meters(path[i], p) + meters(p, path[i + 1]) - meters(path[i], path[i + 1]);
+    if (extra < best) { best = extra; at = i; }
+  }
+  return [...day.stops.slice(0, at), p, ...day.stops.slice(at)];
+}
+
 /** Ordre de visite : plus proche voisin puis 2-opt, en boucle depuis le logement. */
 export function orderStops(hotel, stops, weekday = null, day = null, pace = 'normal') {
+  if (day?.manual) return [...stops];
   const left = [...stops];
   let route = [];
   let at = hotel;
@@ -130,7 +169,7 @@ export function orderStops(hotel, stops, weekday = null, day = null, pace = 'nor
     const back = [...route].reverse();
     if (closed(back) < closed(route)) route = back;
   }
-  return route;
+  return day ? marketAtLunch(route, hotel, day, pace, weekday, len) : route;
 }
 
 const round5 = (min) => Math.ceil(min / 5) * 5; // les trajets sont estimés : pas de fausse précision
@@ -148,7 +187,9 @@ export function schedule(day, hotel, pace, weekday) {
   day.stops.forEach((p, i) => {
     const dur = visitMinutes(p, pace);
     const leg = travel(prev, p);
-    if (!ate && (t >= 735 || (t >= 690 && t + leg.min + dur > 825))) eat();
+    const eta = round5(t + leg.min);
+    const feast = !ate && isFoodMarket(p) && eta >= 705 && eta <= 870 && visitState(p.hours, weekday, eta, dur).state !== 'closed';
+    if (!feast && !ate && (t >= 735 || (t >= 690 && t + leg.min + dur > 825))) eat();
     if (leg.mode === 'walk') walked += leg.m;
     t = round5(t + leg.min);
     let v = visitState(p.hours, weekday, t, dur);
@@ -159,15 +200,15 @@ export function schedule(day, hotel, pace, weekday) {
       v = { state: 'open' };
     }
     const warn = v.state !== 'closed' ? '' : v.allDay ? 'Fermé ce jour-là' : v.opensAt ? `Ouvre à ${clock(v.opensAt)}` : 'Fermé à cette heure';
-    const lunchIn = !ate && t < 735 && t + dur > 870; // longue visite à cheval sur midi : on déjeune sur place
+    const lunchIn = feast || (!ate && t < 735 && t + dur > 870); // longue visite à cheval sur midi : on déjeune sur place
     if (lunchIn) ate = true;
-    const stay = dur + (lunchIn ? P.lunch : 0);
+    const stay = feast ? Math.max(dur, P.lunch) : dur + (lunchIn ? P.lunch : 0);
     onSite += dur;
-    items.push({ type: 'stop', p, i, at: t, dur, until: t + stay, lunchIn, leg, wait, warn, known: v.state !== 'unknown' });
+    items.push({ type: 'stop', p, i, at: t, dur, until: t + stay, lunchIn, feast, leg, wait, warn, known: v.state !== 'unknown' });
     t += stay + (i < day.stops.length - 1 ? P.buffer : 0);
     prev = p;
   });
-  if (!ate && t >= 690 && day.stops.length) eat();
+  if (!ate && t >= 690 && day.end >= 810 && day.stops.length) eat(); // départ en fin de matinée : pas de déjeuner imposé
   const back = day.stops.length ? travel(prev, hotel) : { mode: 'walk', m: 0, min: 0 };
   if (back.mode === 'walk') walked += back.m;
   return { items, back, end: round5(t + back.min), walked, onSite, over: Math.max(0, round5(t + back.min) - day.end) };
@@ -235,11 +276,28 @@ function fill(day, hotel, pace, wd, candidates, likes, mix) {
     .sort((a, b) => b.s - a.s).slice(0, 25);
   for (const { p } of ranked) {
     if (day.stops.length >= maxStops(day, pace)) break;
-    const stops = orderStops(hotel, [...day.stops, p], wd, day, pace);
+    const stops = insertStop(hotel, day, p, wd, pace);
     const s = schedule({ ...day, stops }, hotel, pace, wd);
     if (!s.over && !s.items.some((x) => x.warn && !x.p.pinned)) day.stops = stops;
   }
   return day;
+}
+
+// Marges de voyage, en minutes : sortie de l'avion et bagages, puis avance à l'aéroport au retour.
+export const AIRPORT = { out: 45, before: 120 };
+
+/** Temps réellement disponible selon les vols : heure de départ possible le 1er jour, heure limite au logement le dernier. */
+export function flightWindow({ land = null, leave = null, transfer = 45 }) {
+  return {
+    firstStart: land == null ? null : land + AIRPORT.out + transfer,
+    lastEnd: leave == null ? null : leave - AIRPORT.before - transfer,
+  };
+}
+
+/** Nombre de jours du séjour, arrivée et départ compris. */
+export function countDays(from, to) {
+  const utc = (d) => { const [y, m, j] = d.split('-').map(Number); return Date.UTC(y, m - 1, j); };
+  return Math.round((utc(to) - utc(from)) / 86400000) + 1;
 }
 
 const dayWindow = (trip, i, pace) => {

@@ -23,6 +23,7 @@ selon le rythme (tranquille, équilibré, cadencé) et la part de lieux peu tour
 
 - `js/engine.js` : choix des lieux, répartition par quartier, ordre de visite, horaires (fonctions pures, `tests/voyage.test.mjs`).
 - `js/hours.js` : horaires d'ouverture OSM ; en cas de doute, « inconnu ».
+- `js/pdf.js` : programme en PDF, fabriqué sur le téléphone (jsPDF, police DejaVu).
 - `js/api.js` : Photon/Nominatim (adresses), Wikidata + Wikipédia (notoriété, photos), OpenStreetMap (horaires, petits lieux). Une source en panne n'empêche pas de créer un planning.
 
 ## Installer sur iPhone
