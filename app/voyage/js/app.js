@@ -128,10 +128,11 @@ function home() {
     <details><summary>Plus de réglages</summary><div class="field"><label for="radius">Distance maximale</label><select id="radius"><option value="2500">Tout à pied (2,5 km)</option><option value="5000" selected>Toute la ville (5 km)</option><option value="10000">Et les environs (10 km)</option></select></div></details></div>
     <p id="err" class="bad" role="alert" hidden></p>
     <button class="btn main wide" id="go">Continuer</button>
+    <button type="button" class="btn wide" id="prev2" hidden>Retour</button>
     <p class="small muted">Lieux : © contributeurs OpenStreetMap, Wikidata, Wikipédia. Tes voyages restent sur ton téléphone.</p>
   </form>${tabs('search')}`;
-  const step = (n) => { $('#s1').hidden = n !== 1; $('#s2').hidden = n !== 2; $('#go').textContent = n === 1 ? 'Continuer' : 'Créer mon planning'; scrollTo(0, 0); };
-  $('#prev').onclick = () => step(1);
+  const step = (n) => { $('#s1').hidden = n !== 1; $('#s2').hidden = n !== 2; $('#prev2').hidden = n !== 2; $('#go').textContent = n === 1 ? 'Continuer' : 'Créer mon planning'; scrollTo(0, 0); };
+  $('#prev').onclick = $('#prev2').onclick = () => step(1);
 
   bindStay();
   const err = (m) => { $('#err').textContent = m; $('#err').hidden = !m; };
@@ -178,10 +179,14 @@ function home() {
   };
 }
 
+let making = 0;
 async function create(trip) {
-  view.innerHTML = '<div class="loading" role="status"><div class="dots"><i></i><i></i><i></i></div><h2 id="step"></h2><p>Jusqu\'à une minute dans une très grande ville.</p></div>';
+  const run = ++making;
+  view.innerHTML = '<div class="loading" role="status"><div class="dots"><i></i><i></i><i></i></div><h2 id="step"></h2><p>Jusqu\'à une minute dans une très grande ville.</p><button class="btn" id="cancel">Annuler</button></div>';
+  $('#cancel').onclick = () => { making++; home(); };
   try {
     const { places, rated, osm } = await fetchPlaces(trip.hotel, trip.radius, (s) => { if ($('#step')) $('#step').textContent = s; });
+    if (run !== making) return; // annulé ou quitté entre-temps
     if (places.length < 3) throw new Error('vide');
     const done = planTrip({ ...trip, pool: places });
     trips = [done, ...trips];
@@ -191,6 +196,7 @@ async function create(trip) {
     if (!osm) toast('Service de cartes saturé : lieux sans horaires cette fois. Recrée le voyage plus tard pour les avoir.');
     else if (!rated) toast('Notoriété des lieux indisponible : le tri est moins fin que d\'habitude.');
   } catch (e) {
+    if (run !== making) return;
     const empty = e.message === 'vide';
     view.innerHTML = `<div class="loading"><h2>${empty ? 'Presque rien à visiter dans ce périmètre' : 'Le service de cartes ne répond pas'}</h2><p>${empty ? 'Élargis la distance maximale dans les réglages.' : 'Il est gratuit et parfois saturé. Réessaie dans un instant.'}</p>${empty ? '' : '<button class="btn main" id="retry">Réessayer</button>'}<button class="btn" id="back">Retour</button></div>`;
     if ($('#retry')) $('#retry').onclick = () => create(trip);
@@ -281,12 +287,11 @@ function render() {
   const daysLeft = $('.days')?.scrollLeft || 0;
   if (!$('#map')) {
     map?.remove();
-    view.innerHTML = '<header class="top"><a class="link" href="#/voyages" style="line-height:44px">Voyages</a><h1></h1><button class="link" id="redo">Refaire</button></header><div id="map"></div><nav class="days" aria-label="Jours"></nav><div class="trippage"></div><div class="dock"><button class="btn main wide" id="spare">J\'ai un peu de temps</button></div>';
+    view.innerHTML = '<header class="top"><a class="back" href="#/voyages"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Voyages</a><h1></h1><button class="link" id="redo">Refaire</button></header><div id="map"></div><nav class="days" aria-label="Jours"></nav><div class="trippage"></div>' + tabs('');
     map = L.map('map', { zoomControl: false });
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
     map.pins = L.layerGroup().addTo(map);
     $('#redo').onclick = redoSheet;
-    $('#spare').onclick = () => spareSheet();
   }
   $('.top h1').textContent = t.hotel.city;
   $('.days').innerHTML = t.days.map((_, k) => `<button class="chip" aria-pressed="${k === i}" data-d="${k}">${t.date ? dayDate(t.date, k, { weekday: 'short', day: 'numeric' }) : `Jour ${k + 1}`}</button>`).join('');
@@ -303,6 +308,7 @@ function render() {
       <p class="muted">${pts.length ? `${pts.length} visite${pts.length > 1 ? 's' : ''}, ${dur(plan.onSite)} sur place, ${km(plan.walked)} à pied, retour vers ${clock(plan.end)}` : flightDay ? 'Pas de visite prévue : pas assez de temps avec ton vol.' : 'Journée libre'}</p>
       <div class="seg" role="group" aria-label="Rythme de la journée">${Object.entries(PACES).map(([k, p]) => `<button data-pace="${k}" aria-pressed="${k === day.pace}">${p.label}</button>`).join('')}</div>
       ${plan.over > 15 && pts.length ? `<p class="note">Journée chargée : elle dépasse de ${dur(plan.over)} le rythme ${PACES[day.pace].label.toLowerCase()}. </p><button class="btn" id="fit">Alléger la journée</button>` : ''}
+      <button class="btn main" id="spare">J'ai un peu de temps</button>
       <div class="grid2"><button class="btn" id="stayBtn">Dates et vols</button><button class="btn" id="lodge">${t.hotel.area ? 'Ajouter logement' : 'Logement'}</button></div></div>
     <ol class="line">${landing ? `<li class="fixed"><span class="t">${clock(t.land)}</span><span>Atterrissage, au ${t.hotel.area ? 'centre-ville' : 'logement'} vers ${clock(t.firstStart)}</span></li>` : ''}${pts.length ? `<li class="fixed"><span class="t">${clock(day.start)}</span><span>Départ ${t.hotel.area ? 'du centre-ville' : 'de ton logement'}</span></li>` : ''}${plan.items.map((x) => (x.type !== 'stop'
     ? breakRow(t, i, x, spots[x.type])
@@ -316,6 +322,7 @@ function render() {
   $$('[data-s]').forEach((b) => { b.onclick = () => stopSheet(+b.dataset.s); });
   $('#lodge').onclick = lodgeSheet;
   $('#stayBtn').onclick = staySheet;
+  $('#spare').onclick = () => spareSheet();
   $('#pdf').onclick = () => pdfSheet(trip());
   if ($('#fit')) $('#fit').onclick = () => update(repaceDay(t, i, day.pace), 'Journée allégée');
   $('#add').onclick = () => addSheet();
@@ -334,9 +341,10 @@ function render() {
 
 /* ---------- Feuilles ---------- */
 const sheet = $('#sheet');
-function open(title, html) {
-  $('#sheetBody').innerHTML = `<div class="shead"><h2>${esc(title)}</h2><button class="link" id="close">Fermer</button></div>${html}`;
+function open(title, html, back = null) {
+  $('#sheetBody').innerHTML = `<div class="shead">${back ? '<button class="back" id="sback" aria-label="Retour"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>' : ''}<h2>${esc(title)}</h2><button class="link" id="close">Fermer</button></div>${html}`;
   $('#close').onclick = () => sheet.close();
+  if (back) $('#sback').onclick = back;
   if (!sheet.open) sheet.showModal();
   sheet.scrollTop = 0;
 }
@@ -368,7 +376,7 @@ function stopSheet(k) {
   $('#rm').onclick = () => { sheet.close(); update({ ...withDay(t, i, without), banned: [...t.banned, p.id] }, `${p.name} retiré`); };
   $('#swap').onclick = () => {
     const alts = suggestions(t, i, { near: p, limit: 8 });
-    open('Remplacer par', list(alts.map((x) => ({ p: x.p, note: `À ${km(x.m)}` })), 'Choisir'));
+    open('Remplacer par', list(alts.map((x) => ({ p: x.p, note: `À ${km(x.m)}` })), 'Choisir'), () => stopSheet(k));
     bind(alts.map((x) => x.p), (q) => { update({ ...withDay(t, i, stops.map((s, n) => (n === k ? { ...q, pinned: true } : s))), banned: [...t.banned, p.id] }, `${q.name} remplace ${p.name}`); });
   };
   if ($('#move')) $('#move').onchange = (e) => { if (e.target.value === '') return; const d = +e.target.value; sheet.close(); update(insert(withDay(t, i, without), d, p), `${p.name} déplacé`); };
@@ -432,7 +440,7 @@ function spareSheet(minutes = 120, from = null) {
   $$('[data-n]', sheet).forEach((b) => {
     b.onclick = () => {
       const { p } = rows[+b.dataset.n];
-      open(p.name, `${about(p, near ? now.getDay() : weekdayOf(t.date, current.day))}<button class="btn wide" id="put">Ajouter à ${esc(dayName(t, current.day))}</button>`);
+      open(p.name, `${about(p, near ? now.getDay() : weekdayOf(t.date, current.day))}<button class="btn wide" id="put">Ajouter à ${esc(dayName(t, current.day))}</button>`, () => spareSheet(minutes, from));
       $('#put').onclick = () => { sheet.close(); update(insert(t, current.day, p), `${p.name} ajouté`); };
     };
   });
@@ -517,6 +525,7 @@ function redoSheet() {
 
 /* ---------- Navigation ---------- */
 function route() {
+  making++;
   const id = location.hash.replace(/^#\/?/, '');
   if (sheet.open) sheet.close();
   const t = trips.find((x) => x.id === id);
@@ -526,6 +535,13 @@ function route() {
   render(); scrollTo(0, 0);
 }
 addEventListener('hashchange', route);
+// Appui sur l'onglet déjà ouvert : revient au début de cet écran.
+document.addEventListener('click', (e) => {
+  const tab = e.target.closest('.tabs a[aria-current]');
+  if (!tab) return;
+  e.preventDefault();
+  if ($('#s2') && !$('#s2').hidden) $('#prev').click(); else scrollTo({ top: 0, behavior: 'smooth' });
+});
 document.addEventListener('error', (e) => { if (e.target.tagName === 'IMG' && !e.target.closest('#map')) { if (e.target.className === 'photo') e.target.remove(); else { const s = document.createElement('span'); s.className = 'ph'; e.target.replaceWith(s); } } }, true);
 route();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
