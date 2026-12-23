@@ -47,9 +47,9 @@ function home() {
     <h1>Flâne</h1><p>Ton adresse, ton rythme. Le planning se fait tout seul.</p></header>
   <form class="wrap" id="form">
     ${trips.length ? `<section><h2>Mes voyages</h2><div class="trips">${trips.map((t) => `<div class="trip"><a href="#/${esc(t.id)}"><h3>${esc(t.hotel.city)}</h3><span class="small muted">${t.nbDays} jour${t.nbDays > 1 ? 's' : ''}${t.date ? `, dès le ${dayDate(t.date, 0, { day: 'numeric', month: 'long' })}` : ''}</span></a><button type="button" class="link" data-del="${esc(t.id)}" aria-label="Supprimer le voyage ${esc(t.hotel.city)}">Supprimer</button></div>`).join('')}</div></section><h2>Nouveau voyage</h2>` : ''}
-    <div class="field"><label for="addr">Où dors-tu ?</label>
-      <div id="pickBox"><input type="search" id="addr" placeholder="Adresse de ton Airbnb ou hôtel" autocomplete="off" enterkeyhint="search"><div class="results" id="res"></div>
-      <p class="small muted">Pas encore l'adresse exacte ? Mets la rue ou le quartier.</p></div>
+    <div class="field"><label for="addr">Où vas-tu ?</label>
+      <div id="pickBox"><input type="search" id="addr" placeholder="Ville, ou adresse de ton logement" autocomplete="off" enterkeyhint="search"><div class="results" id="res"></div>
+      <p class="small muted">La ville suffit. Avec l'adresse de ton logement, les trajets partent de chez toi.</p></div>
       <div id="chosen" class="chosen" hidden></div></div>
     <div class="two"><div class="field"><label for="date">Arrivée</label><input type="date" id="date"></div>
       <div class="field"><label for="nb">Durée</label><select id="nb">${Array.from({ length: 10 }, (_, i) => `<option value="${i + 1}" ${i === 2 ? 'selected' : ''}>${i + 1} jour${i ? 's' : ''}</option>`).join('')}</select></div></div>
@@ -92,7 +92,7 @@ function home() {
   });
   $('#form').onsubmit = async (e) => {
     e.preventDefault();
-    if (!hotel) { err('Choisis ton adresse dans la liste proposée.'); $('#addr').focus(); return; }
+    if (!hotel) { err('Choisis ta ville ou ton adresse dans la liste proposée.'); $('#addr').focus(); return; }
     const f = new FormData(e.target);
     const trip = {
       id: Date.now().toString(36), hotel, date: $('#date').value, nbDays: +$('#nb').value, pace: f.get('pace'), mix: f.get('mix'), likes: f.getAll('like'),
@@ -158,17 +158,20 @@ function render() {
   const route = pts.length ? `https://www.google.com/maps/dir/?api=1&origin=${t.hotel.lat},${t.hotel.lon}&destination=${t.hotel.lat},${t.hotel.lon}&travelmode=walking&waypoints=${encodeURIComponent(pts.map((p) => `${p.lat},${p.lon}`).join('|'))}` : '';
   const unknown = plan.items.filter((x) => x.type === 'stop' && !x.known && x.p.cat !== 'custom' && !['viewpoint', 'square', 'street', 'beach', 'monument'].includes(x.p.cat)).length;
   $('.trippage').innerHTML = `<div class="dayhead"><h2>${t.date ? esc(dayDate(t.date, i, { weekday: 'long', day: 'numeric', month: 'long' })) : `Jour ${i + 1}`}</h2>
-      <p class="muted">${pts.length ? `${pts.length} visite${pts.length > 1 ? 's' : ''}, ${km(plan.walked)} à pied, retour vers ${clock(plan.end)}` : 'Journée libre'}</p>
+      <p class="muted">${pts.length ? `${pts.length} visite${pts.length > 1 ? 's' : ''}, ${dur(plan.onSite)} sur place, ${km(plan.walked)} à pied, retour vers ${clock(plan.end)}` : 'Journée libre'}</p>
       <div class="seg" role="group" aria-label="Rythme de la journée">${Object.entries(PACES).map(([k, p]) => `<button data-pace="${k}" aria-pressed="${k === day.pace}">${p.label}</button>`).join('')}</div>
-      ${plan.over > 15 && pts.length ? `<p class="note">Journée chargée : elle dépasse de ${dur(plan.over)} le rythme ${PACES[day.pace].label.toLowerCase()}. Retire une étape ou change de rythme.</p>` : ''}</div>
-    <ol class="line">${pts.length ? `<li class="fixed"><span class="t">${clock(day.start)}</span><span>Départ de ton logement</span></li>` : ''}${plan.items.map((x) => (x.type === 'lunch'
+      ${plan.over > 15 && pts.length ? `<p class="note">Journée chargée : elle dépasse de ${dur(plan.over)} le rythme ${PACES[day.pace].label.toLowerCase()}. </p><button class="btn" id="fit">Alléger la journée</button>` : ''}
+      <button class="btn" id="lodge">${t.hotel.area ? 'Ajouter mon logement' : 'Changer de logement'}</button></div>
+    <ol class="line">${pts.length ? `<li class="fixed"><span class="t">${clock(day.start)}</span><span>Départ ${t.hotel.area ? 'du centre-ville' : 'de ton logement'}</span></li>` : ''}${plan.items.map((x) => (x.type === 'lunch'
     ? `<li class="fixed"><span class="t">${clock(x.at)}</span><span>Pause déjeuner, ${dur(x.dur)}</span></li>`
-    : `<li><div class="leg">${legText(x.leg)}</div><button class="stop" data-s="${x.i}"><span class="t">${clock(x.at)}</span><span><h3>${esc(x.p.name)}</h3>${meta(x.p)}<span class="muted small">, ${dur(x.dur)}</span>${x.warn ? `<br><span class="bad small">${x.warn}</span>` : ''}</span>${thumb(x.p)}</button></li>`)).join('')}
-    ${pts.length ? `<li><div class="leg">${legText(plan.back)}</div><div class="fixed"><span class="t">${clock(plan.end)}</span><span>Retour au logement</span></div></li>` : ''}</ol>
+    : `<li><div class="leg">${legText(x.leg)}</div><button class="stop" data-s="${x.i}"><span class="t">${clock(x.at)}</span><span><h3>${esc(x.p.name)}</h3>${meta(x.p)}<br><span class="small"><b>${dur(x.dur)} sur place</b>, jusqu'à ${clock(x.until)}${x.lunchIn ? ', déjeuner compris' : ''}</span>${x.warn ? `<br><span class="bad small">${x.warn}</span>` : ''}</span>${thumb(x.p)}</button></li>`)).join('')}
+    ${pts.length ? `<li><div class="leg">${legText(plan.back)}</div><div class="fixed"><span class="t">${clock(plan.end)}</span><span>Retour ${t.hotel.area ? 'au centre-ville' : 'au logement'}</span></div></li>` : ''}</ol>
     ${unknown ? `<p class="small muted" style="margin-top:12px">Horaires inconnus pour ${unknown} lieu${unknown > 1 ? 'x' : ''} : vérifie avant d'y aller.</p>` : ''}
     <div class="actions"><button class="btn wide" id="add">Ajouter une visite</button>${pts.length > 1 ? '<button class="btn wide" id="opt">Raccourcir les trajets</button>' : ''}${route ? `<a class="btn wide" href="${esc(route)}" target="_blank" rel="noopener">Ouvrir l'itinéraire dans Google Maps</a>` : ''}</div>`;
   $$('[data-pace]').forEach((b) => { b.onclick = () => { if (b.dataset.pace !== day.pace) update(repaceDay(t, i, b.dataset.pace), `Journée en rythme ${PACES[b.dataset.pace].label.toLowerCase()}`); }; });
   $$('[data-s]').forEach((b) => { b.onclick = () => stopSheet(+b.dataset.s); });
+  $('#lodge').onclick = lodgeSheet;
+  if ($('#fit')) $('#fit').onclick = () => update(repaceDay(t, i, day.pace), 'Journée allégée');
   $('#add').onclick = () => addSheet();
   if ($('#opt')) $('#opt').onclick = () => update(withDay(t, i, orderStops(t.hotel, pts, weekdayOf(t.date, i), day, day.pace)), 'Trajets raccourcis');
 
@@ -204,12 +207,16 @@ function about(p, wd) {
     <div class="grid2"><a class="btn main" href="${goLink(p)}" target="_blank" rel="noopener">Y aller</a><a class="btn" href="${esc(p.web || p.wiki || infoLink(p))}" target="_blank" rel="noopener">${p.web ? 'Site officiel' : p.wiki ? 'Wikipédia' : 'Voir sur Maps'}</a></div>`;
 }
 
+const STAYS = [15, 30, 45, 60, 90, 120, 150, 180, 240, 300, 360, 420, 480];
 function stopSheet(k) {
   const t = trip(); const i = current.day; const { stops } = t.days[i]; const p = stops[k];
+  const now = visitMinutes(p, t.days[i].pace);
   open(p.name, `${about(p, weekdayOf(t.date, i))}
+    <div class="field"><label for="stay">Temps sur place</label><select id="stay">${[...new Set([...STAYS, now])].sort((a, b) => a - b).map((m) => `<option value="${m}" ${m === now ? 'selected' : ''}>${dur(m)}${m === now && !p.mine ? ' (estimation)' : ''}</option>`).join('')}</select></div>
     <div class="grid2"><button class="btn" id="swap">Remplacer</button><button class="btn" id="rm">Retirer</button>
     <button class="btn" id="up" ${k ? '' : 'disabled'}>Visiter plus tôt</button><button class="btn" id="down" ${k < stops.length - 1 ? '' : 'disabled'}>Visiter plus tard</button></div>
     ${t.nbDays > 1 ? `<div class="field"><label for="move">Déplacer vers un autre jour</label><select id="move"><option value="">Choisir</option>${t.days.map((_, d) => (d === i ? '' : `<option value="${d}">${esc(dayName(t, d))}</option>`)).join('')}</select></div>` : ''}`);
+  $('#stay').onchange = (e) => { const mine = +e.target.value; sheet.close(); update(withDay(t, i, stops.map((s, n) => (n === k ? { ...s, mine, pinned: true } : s))), `${p.name} : ${dur(mine)} sur place`); };
   const without = stops.filter((_, n) => n !== k);
   $('#rm').onclick = () => { sheet.close(); update({ ...withDay(t, i, without), banned: [...t.banned, p.id] }, `${p.name} retiré`); };
   $('#swap').onclick = () => {
@@ -265,7 +272,7 @@ function spareSheet(minutes = 120, from = null) {
   const start = near ? from : t.hotel;
   const rows = spareTime(t, start, minutes, near ? { weekday: now.getDay(), min: now.getHours() * 60 + now.getMinutes() } : null);
   open('J\'ai un peu de temps', `<div class="chips">${[60, 120, 180, 240].map((m) => `<button class="chip" data-m="${m}" aria-pressed="${m === minutes}">${dur(m)}</button>`).join('')}</div>
-    <p class="muted small">Aller, visite et retour compris, depuis ${near ? 'ta position' : 'ton logement'}.</p>${near ? '' : '<button class="btn" id="geo">Partir de ma position</button>'}
+    <p class="muted small">Aller, visite et retour compris, depuis ${near ? 'ta position' : t.hotel.area ? 'le centre-ville' : 'ton logement'}.</p>${near ? '' : '<button class="btn" id="geo">Partir de ma position</button>'}
     <div>${list(rows.map((x) => ({ p: x.p, note: `${legText(x.leg)}, ${dur(x.total)} en tout${x.open === 'open' ? ', ouvert à ton arrivée' : ''}` })), 'Voir')}</div>`);
   $$('[data-m]', sheet).forEach((b) => { b.onclick = () => spareSheet(+b.dataset.m, from); });
   if ($('#geo')) $('#geo').onclick = () => {
@@ -284,6 +291,31 @@ function spareSheet(minutes = 120, from = null) {
       $('#put').onclick = () => { sheet.close(); update(insert(t, current.day, p), `${p.name} ajouté`); };
     };
   });
+}
+
+/** Précise ou change le point de départ : les visites restent, seul leur ordre est recalculé. */
+function lodgeSheet() {
+  const t = trip();
+  open('Mon logement', '<div class="field"><label for="where">Adresse de ton Airbnb ou hôtel</label><input type="search" id="where" enterkeyhint="search" autocomplete="off"></div><div class="results" id="found"></div>');
+  let timer; let seq = 0;
+  $('#where').oninput = () => {
+    clearTimeout(timer); const n = ++seq; const q = $('#where').value.trim();
+    if (q.length < 3) return;
+    timer = setTimeout(async () => {
+      let rows = null;
+      try { rows = (await searchAddress(q, t.hotel)).filter((r) => meters(r, t.hotel) < 15000); } catch { /* signalé plus bas */ }
+      if (n !== seq || !$('#found')) return;
+      $('#found').innerHTML = rows?.length ? rows.map((r, k) => `<button data-i="${k}"><b>${esc(r.name)}</b><br><span class="small muted">${esc(r.detail)}</span></button>`).join('')
+        : `<p class="small">${rows ? 'Aucune adresse trouvée près de cette destination.' : 'Recherche impossible. Vérifie ta connexion et réessaie.'}</p>`;
+      $$('#found button').forEach((b) => {
+        b.onclick = () => {
+          const hotel = { ...rows[+b.dataset.i], city: t.hotel.city };
+          sheet.close();
+          update({ ...t, hotel, days: t.days.map((d, k) => ({ ...d, stops: orderStops(hotel, d.stops, weekdayOf(t.date, k), d, d.pace) })) }, 'Logement enregistré, trajets recalculés');
+        };
+      });
+    }, 450);
+  };
 }
 
 function redoSheet() {

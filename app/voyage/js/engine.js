@@ -14,7 +14,8 @@ export const CATS = {
   viewpoint: { label: 'Point de vue', dur: 25, w: 1.1, gem: 1.4, like: 'vues' },
   park: { label: 'Parc ou jardin', dur: 45, w: 0.9, gem: 1.25, like: 'nature' },
   beach: { label: 'Plage', dur: 90, w: 1, gem: 1.2, like: 'nature' },
-  zoo: { label: 'Zoo ou aquarium', dur: 120, w: 0.75, gem: 0.6, like: 'nature' },
+  fun: { label: "Parc d'attractions", dur: 300, w: 0.7, gem: 0.5, like: 'nature' },
+  zoo: { label: 'Zoo ou aquarium', dur: 180, w: 0.75, gem: 0.6, like: 'nature' },
   market: { label: 'Marché', dur: 45, w: 1.1, gem: 1.4, like: 'marches' },
   street: { label: 'Art de rue', dur: 15, w: 0.9, gem: 1.2, like: 'artderue' },
   culture: { label: 'Lieu culturel', dur: 30, w: 0.7, gem: 0.9, like: 'musees' },
@@ -57,7 +58,17 @@ export const weekdayOf = (date, i = 0) => {
   return new Date(y, m - 1, d + i).getDay();
 };
 
-export const visitMinutes = (p, pace) => Math.round((p.dur * PACES[pace].k) / 5) * 5;
+/** Temps sur place estimé : par type, et plus long pour les très grands sites (le Louvre n'est pas un musée de quartier). */
+export function baseDuration(cat, links) {
+  if (cat === 'museum') return links >= 100 ? 180 : links >= 40 ? 120 : 90;
+  if (cat === 'castle') return links >= 80 ? 180 : links >= 25 ? 100 : 75;
+  if (cat === 'ruins') return links >= 60 ? 150 : 45;
+  if (cat === 'church') return links >= 60 ? 60 : 25;
+  return CATS[cat].dur;
+}
+
+/** Temps sur place retenu : celui choisi à la main (`mine`) passe toujours avant l'estimation. */
+export const visitMinutes = (p, pace) => p.mine || Math.round((p.dur * PACES[pace].k) / 5) * 5;
 
 /** Marque chaque lieu « pépite » ou non, relativement à la ville (le seuil d'une métropole n'est pas celui d'un village). */
 export function markGems(pool) {
@@ -130,6 +141,7 @@ export function schedule(day, hotel, pace, weekday) {
   let t = day.start;
   let prev = hotel;
   let walked = 0;
+  let onSite = 0;
   let ate = day.start >= 810;
   const items = [];
   const eat = () => { items.push({ type: 'lunch', at: t, dur: P.lunch }); t += P.lunch; ate = true; };
@@ -147,14 +159,18 @@ export function schedule(day, hotel, pace, weekday) {
       v = { state: 'open' };
     }
     const warn = v.state !== 'closed' ? '' : v.allDay ? 'Fermé ce jour-là' : v.opensAt ? `Ouvre à ${clock(v.opensAt)}` : 'Fermé à cette heure';
-    items.push({ type: 'stop', p, i, at: t, dur, leg, wait, warn, known: v.state !== 'unknown' });
-    t += dur + (i < day.stops.length - 1 ? P.buffer : 0);
+    const lunchIn = !ate && t < 735 && t + dur > 870; // longue visite à cheval sur midi : on déjeune sur place
+    if (lunchIn) ate = true;
+    const stay = dur + (lunchIn ? P.lunch : 0);
+    onSite += dur;
+    items.push({ type: 'stop', p, i, at: t, dur, until: t + stay, lunchIn, leg, wait, warn, known: v.state !== 'unknown' });
+    t += stay + (i < day.stops.length - 1 ? P.buffer : 0);
     prev = p;
   });
   if (!ate && t >= 690 && day.stops.length) eat();
   const back = day.stops.length ? travel(prev, hotel) : { mode: 'walk', m: 0, min: 0 };
   if (back.mode === 'walk') walked += back.m;
-  return { items, back, end: round5(t + back.min), walked, over: Math.max(0, round5(t + back.min) - day.end) };
+  return { items, back, end: round5(t + back.min), walked, onSite, over: Math.max(0, round5(t + back.min) - day.end) };
 }
 
 export const clock = (min) => `${Math.floor(min / 60) % 24} h ${String(Math.round(min % 60)).padStart(2, '0')}`;

@@ -1,5 +1,5 @@
 // Sources ouvertes, sans clé : Photon (adresses), Overpass / OpenStreetMap (lieux), Wikidata (notoriété, photos), Wikipédia (textes).
-import { CATS, markGems, meters } from './engine.js';
+import { CATS, baseDuration, markGems, meters } from './engine.js';
 
 const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
 
@@ -18,11 +18,11 @@ async function nominatim(q, near) {
   const d = 0.4;
   const box = near ? `&viewbox=${near.lon - d},${near.lat + d},${near.lon + d},${near.lat - d}` : '';
   const data = await getJson(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=jsonv2&addressdetails=1&limit=6&accept-language=fr${box}`, {}, 10000);
-  return data.map(({ lat, lon, name, display_name: full, address: a = {} }) => {
+  return data.map(({ lat, lon, name, display_name: full, addresstype: kind, address: a = {} }) => {
     const street = [a.house_number, a.road].filter(Boolean).join(' ');
     const label = name && name !== a.road ? name : street || full.split(',')[0];
     const city = a.city || a.town || a.village || a.municipality || a.county || label;
-    return { lat: +lat, lon: +lon, name: label, city, detail: [...new Set([a.suburb, city, a.country])].filter((x) => x && x !== label).join(', ') };
+    return { lat: +lat, lon: +lon, name: label, city, area: ['city', 'town', 'village', 'municipality'].includes(kind), detail: [...new Set([a.suburb, city, a.country])].filter((x) => x && x !== label).join(', ') };
   });
 }
 
@@ -34,7 +34,7 @@ async function photon(q, near) {
     const name = p.name || street || p.city || '';
     const city = p.city || (['city', 'town', 'village'].includes(p.osm_value) ? p.name : '') || p.county || p.state || '';
     const detail = [...new Set([p.name ? street : '', p.district, p.city, p.country])].filter((x) => x && x !== name).join(', ');
-    return { lat: geometry.coordinates[1], lon: geometry.coordinates[0], name, city: city || name, detail };
+    return { lat: geometry.coordinates[1], lon: geometry.coordinates[0], name, city: city || name, detail, area: ['city', 'town', 'village'].includes(p.osm_value) || p.type === 'city' };
   }).filter((r) => r.name);
 }
 
@@ -42,7 +42,7 @@ export function overpassQuery({ lat, lon }, radius) {
   const a = `(around:${radius},${lat.toFixed(5)},${lon.toFixed(5)})`;
   return `[out:json][timeout:40];
 (
-nwr${a}[tourism~"^(attraction|museum|gallery|viewpoint|zoo|aquarium)$"][name][wikidata];
+nwr${a}[tourism~"^(attraction|museum|gallery|viewpoint|zoo|aquarium|theme_park)$"][name][wikidata];
 nwr${a}[historic~"^(monument|castle|palace|ruins|archaeological_site|city_gate|fort|tower|citywalls|aqueduct|manor)$"][name][wikidata];
 nwr${a}[leisure~"^(park|garden|nature_reserve)$"][name][wikidata];
 nwr${a}[amenity~"^(marketplace|arts_centre|theatre|library|place_of_worship)$"][name][wikidata];
@@ -65,6 +65,7 @@ export function categorize(t) {
   if (t.tourism === 'gallery') return 'gallery';
   if (t.tourism === 'viewpoint') return 'viewpoint';
   if (t.tourism === 'zoo' || t.tourism === 'aquarium') return 'zoo';
+  if (t.tourism === 'theme_park') return 'fun';
   if (t.tourism === 'artwork') return 'street';
   if (t.amenity === 'marketplace') return 'market';
   if (t.amenity === 'place_of_worship') return 'church';
@@ -165,7 +166,7 @@ const TYPES = {
   museum: 'Q33506 Q207694 Q17431399 Q16735822', gallery: 'Q1007870', castle: 'Q23413 Q16560 Q57831 Q751876',
   church: 'Q16970 Q2977 Q120560 Q44613 Q160742 Q32815 Q34627 Q56242215 Q1088552 Q317557', square: 'Q174782', market: 'Q330284',
   monument: 'Q4989906 Q12518 Q82117 Q483453 Q39715 Q143912', ruins: 'Q839954 Q109607', viewpoint: 'Q6017969', bridge: 'Q12280',
-  park: 'Q22698 Q1107656 Q167346 Q22746', beach: 'Q40080', zoo: 'Q43501 Q2281788', culture: 'Q24354 Q153562 Q7075', street: 'Q219423', attraction: 'Q570116',
+  park: 'Q22698 Q1107656 Q167346 Q22746', beach: 'Q40080', fun: 'Q194195', zoo: 'Q43501 Q2281788', culture: 'Q24354 Q153562 Q7075', street: 'Q219423', attraction: 'Q570116',
 };
 const CAT_OF = new Map(Object.entries(TYPES).flatMap(([cat, v]) => v.split(' ').map((q) => [q, cat])));
 
@@ -247,7 +248,7 @@ export async function fetchPlaces(hotel, radius, onStep = () => {}) {
   const rated = await enrich(partial);
   if (!rated) partial.forEach((p) => { p.links ||= Math.round(p.pre * 3); }); // notoriété indisponible : indices OSM
   const pool = dedupe([...known, ...partial, ...unknown].filter((p) => p.name && !NOT_VISITABLE.test(p.desc || '')));
-  for (const p of pool) if (p.cat === 'museum' && p.links >= 40) p.dur = 120;
+  for (const p of pool) p.dur = baseDuration(p.cat, p.links);
   markGems(pool);
   // On garde les plus connus et les meilleures pépites : assez de choix, sans saturer le stockage du téléphone.
   const richness = (p) => (p.img ? 2 : 0) + (p.wiki ? 1 : 0) + (p.desc ? 1 : 0) + CATS[p.cat].gem * 2 + p.pre / 10;

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { hoursFor, visitState } from '../app/voyage/js/hours.js';
-import { planTrip, repaceDay, schedule, spareTime, suggestions, markGems, meters, travel, weekdayOf, PACES } from '../app/voyage/js/engine.js';
+import { planTrip, repaceDay, schedule, spareTime, suggestions, markGems, meters, travel, weekdayOf, baseDuration, PACES } from '../app/voyage/js/engine.js';
 import { toPlaces, categorize, merge, dedupe, fetchPlaces } from '../app/voyage/js/api.js';
 
 let seed = 7;
@@ -124,4 +124,17 @@ test('sources : le planning survit à la panne d’OSM ou de Wikidata, sans perd
   assert.ok(!noOsm.osm && noOsm.places[0].name === 'Musée du Louvre');
   const noWiki = await run('wiki');
   assert.ok(!noWiki.rated && noWiki.places.length === 2);
+});
+
+test('temps sur place : compté dans la journée, modifiable, déjeuner inclus dans une longue visite', () => {
+  assert.ok(baseDuration('museum', 171) > baseDuration('museum', 5));
+  const near = (id, mine) => ({ id, name: id, lat: 38.714, lon: -9.139, cat: 'museum', dur: 90, links: 5, hours: '', mine, pinned: !!mine });
+  const day = { start: 630, end: 1050, stops: [near('a'), near('b')], pace: 'chill' };
+  const short = schedule(day, hotel, 'chill', 1);
+  const long = schedule({ ...day, stops: [near('a', 240), near('b')] }, hotel, 'chill', 1);
+  assert.equal(long.items[0].dur, 240, 'durée choisie appliquée telle quelle');
+  assert.ok(long.items[0].lunchIn && long.items[0].until - long.items[0].at === 240 + PACES.chill.lunch);
+  assert.ok(long.end > short.end && long.over > 0, 'la suite est décalée et le dépassement signalé');
+  const t = repaceDay(base({ nbDays: 1, pool: [], days: [{ ...day, stops: [near('a', 240), near('b')] }] }), 0, 'chill');
+  assert.deepEqual(ids(t), ['a'], 'alléger garde la longue visite choisie');
 });
