@@ -5,6 +5,7 @@
 // (sans montre). Une activité Garmin rattachée à une séance (state.known) n'est comptée qu'une fois.
 
 import { todayISO } from './dates.js';
+import { kcalFactor, latestWeightKg } from './weight.js';
 
 const SOCCER = /soccer|football|futsal/i;
 const STRENGTH = /strength|fitness_equipment/i;
@@ -28,9 +29,11 @@ export function monthlyReport(st, month, today = todayISO()) {
   const sessions = st.plan ? st.plan.weeks.flatMap((w) => w.sessions) : [];
   const byId = Object.fromEntries(sessions.map((s) => [s.id, s]));
   const r = { month, run: { ...empty(), km: 0, longestKm: 0, bestPace: null, hrSum: 0, hrN: 0 }, futsal: empty(), referee: empty(), strength: empty(), other: empty() };
+  // Calories estimées (sans montre) ajustées au poids réel s'il est connu (sinon référence 75 kg).
+  const wf = kcalFactor(latestWeightKg(st.weight));
   const add = (cat, min, kcal) => {
     const c = r[cat]; c.n++; c.min += min;
-    if (kcal) c.kcal += kcal; else { c.kcal += Math.round(min * KCAL_PER_MIN[cat]); c.kcalEstimated = true; }
+    if (kcal) c.kcal += kcal; else { c.kcal += Math.round(min * KCAL_PER_MIN[cat] * wf); c.kcalEstimated = true; }
   };
 
   // 1. Activités Garmin du mois

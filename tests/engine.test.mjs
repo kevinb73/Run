@@ -882,6 +882,31 @@ test('records, jalons, série : calcul et nouveautés à célébrer', async () =
   assert.deepEqual(streak({ plan, log }, addDaysT(plan.weeks[3].start, 2)), { current: 0, best: 2 });
 });
 
+test('poids : tendance 30 j, facteur calories borné, ligne de coach selon le sens', async () => {
+  const { weightTrend, kcalFactor, weightCoachLine, latestWeightKg } = await import('../app/js/engine/weight.js');
+  assert.equal(weightTrend([]), null, 'rien sans donnée');
+  assert.equal(weightTrend([{ date: '2026-12-01', kg: 110 }]), null, 'rien avec un seul point');
+  const hist = [{ date: '2026-11-20', kg: 110.5 }, { date: '2026-12-05', kg: 109.2 }, { date: '2026-12-20', kg: 108.0 }];
+  const tr = weightTrend(hist, { days: 30 });
+  assert.equal(tr.to.kg, 108.0);
+  assert.equal(tr.dir, 'down');
+  assert.ok(tr.deltaKg < 0 && tr.perWeekKg < 0, 'perte de poids sur la fenêtre');
+  // Facteur calories : 75 kg = référence, borné haut/bas.
+  assert.equal(kcalFactor(75), 1);
+  assert.ok(Math.abs(kcalFactor(110) - 110 / 75) < 1e-9);
+  assert.equal(kcalFactor(300), 1.8);
+  assert.equal(kcalFactor(10), 0.7);
+  assert.equal(kcalFactor(null), 1);
+  assert.equal(latestWeightKg({ latest: { kg: 108 } }), 108);
+  assert.equal(latestWeightKg(null), null);
+  // Ligne de coach selon le sens et la charge.
+  assert.match(weightCoachLine(tr, {}), /baisse/i);
+  const up = weightTrend([{ date: '2026-11-20', kg: 107 }, { date: '2026-12-20', kg: 109 }], { days: 30 });
+  assert.equal(up.dir, 'up');
+  assert.match(weightCoachLine(up, { loadZone: 'high' }), /forcer|charge/i);
+  assert.equal(weightCoachLine(null, {}), null);
+});
+
 test('reprogrammer une séance manquée : jours à venir libres, replacée sans renvoyer de séance dans le passé', async () => {
   const { missedRescheduleOptions, rescheduleMissed } = await import('../app/js/engine/reschedule.js');
   const plan = generatePlan({ ...fit, fitnessGoal: 'regular', durationWeeks: 12, weeklyKm: 20, days: [1, 3, 5, 6], longRunDay: 6 }, { today: TODAY });
