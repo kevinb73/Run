@@ -1,6 +1,7 @@
 // Programme en PDF, fabriqué sur le téléphone : rien n'est envoyé nulle part. Les bibliothèques ne se chargent qu'à la demande.
 import { CATS, schedule, weekdayOf, clock } from './engine.js';
 import { hoursFor } from './hours.js';
+import { breaks, foodLabel } from './food.js';
 
 const INK = [18, 41, 44];
 const MUTED = [82, 106, 109];
@@ -12,15 +13,20 @@ const minutes = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ?
 const dateText = (date, i, opt) => { const [y, m, d] = date.split('-').map(Number); return new Date(y, m - 1, d + i).toLocaleDateString('fr-FR', opt).replace(/\b1 (?=\p{L}{3})/u, '1er '); };
 
 /** Lignes du programme d'une journée, dans l'ordre : { at, title, detail, note, link, desc }. */
-export function dayRows(t, i) {
+export function dayRows(t, i, ideas = () => []) {
   const day = t.days[i];
   const wd = weekdayOf(t.date, i);
   const plan = schedule(day, t.hotel, day.pace, wd);
   const base = t.hotel.area ? 'centre-ville' : 'logement';
   const rows = [];
+  const spots = breaks(plan, t.hotel);
   if (i === 0 && t.land != null) rows.push({ at: clock(t.land), title: 'Atterrissage', detail: `Au ${base} vers ${clock(t.firstStart)}` });
   for (const x of plan.items) {
-    if (x.type === 'lunch') { rows.push({ at: clock(x.at), title: 'Pause déjeuner', detail: minutes(x.dur) }); continue; }
+    if (x.type !== 'stop') {
+      const found = ideas(i, spots[x.type], x.type);
+      rows.push({ at: clock(x.at), title: x.type === 'lunch' ? 'Pause déjeuner' : 'Pause gourmande', detail: minutes(x.dur), note: found.map((p) => `${p.name} : ${foodLabel(p)}`).join('\n') });
+      continue;
+    }
     const h = hoursFor(x.p.hours, wd);
     const open = h?.length ? `Ouvert de ${h.map(([a, b]) => `${clock(a)} à ${clock(b)}`).join(' et de ')}` : '';
     rows.push({
@@ -39,7 +45,7 @@ export function dayRows(t, i) {
 }
 
 /** Construit le document. `fonts` : { normal, bold } en base64 (accents de toutes les langues européennes). */
-export function buildPdf(t, JsPDF, fonts) {
+export function buildPdf(t, JsPDF, fonts, ideas) {
   const doc = new JsPDF({ unit: 'mm', format: 'a4' });
   for (const style of ['normal', 'bold']) {
     doc.addFileToVFS(`${style}.ttf`, fonts[style]);
@@ -58,7 +64,7 @@ export function buildPdf(t, JsPDF, fonts) {
   const x = PAGE.x + 24;
   const width = PAGE.w - x - PAGE.x;
   t.days.forEach((_, i) => {
-    const rows = dayRows(t, i).map((r) => {
+    const rows = dayRows(t, i, ideas).map((r) => {
       const title = split(r.title, r.main ? 12 : 10.5, width, r.main ? 'bold' : 'normal');
       const small = [r.detail, r.note, r.desc].filter(Boolean).flatMap((s) => split(s, 9, width));
       return { ...r, title, small, h: title.length * 5.2 + small.length * 4.2 + (r.link ? 4.2 : 0) + 3.5 };
@@ -106,7 +112,7 @@ async function base64(url) {
 }
 
 /** Fichier PDF prêt à partager ou à enregistrer. */
-export async function tripPdf(t) {
+export async function tripPdf(t, ideas) {
   const [normal, bold] = await Promise.all([base64('vendor/DejaVuSansCondensed.ttf'), base64('vendor/DejaVuSansCondensed-Bold.ttf'), loadLib()]);
-  return new File([buildPdf(t, window.jspdf.jsPDF, { normal, bold }).output('blob')], pdfName(t), { type: 'application/pdf' });
+  return new File([buildPdf(t, window.jspdf.jsPDF, { normal, bold }, ideas).output('blob')], pdfName(t), { type: 'application/pdf' });
 }

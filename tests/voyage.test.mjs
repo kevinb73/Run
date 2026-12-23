@@ -5,6 +5,7 @@ import { planTrip, repaceDay, schedule, spareTime, suggestions, markGems, meters
 import { readFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dayRows, pdfName } from '../app/voyage/js/pdf.js';
+import { toFood, rankFood, breaks, foodLabel } from '../app/voyage/js/food.js';
 import { toPlaces, categorize, merge, dedupe, fetchPlaces } from '../app/voyage/js/api.js';
 
 let seed = 7;
@@ -172,7 +173,7 @@ test('PDF : vols, visites et horaires du programme, nom de fichier propre', () =
 test('Flâne hors ligne : tous les fichiers mis en cache existent', () => {
   const sw = readFileSync('app/voyage/sw.js', 'utf8');
   for (const [, f] of sw.matchAll(/'(\.\.?\/[^']+)'/g)) assert.ok(existsSync(`app/voyage/${f}`), f);
-  for (const f of ['app', 'engine', 'hours', 'api', 'pdf']) assert.ok(sw.includes(`./js/${f}.js`), f);
+  for (const f of ['app', 'engine', 'hours', 'api', 'pdf', 'food']) assert.ok(sw.includes(`./js/${f}.js`), f);
 });
 
 test('marché alimentaire : placé à midi, il remplace la pause déjeuner', () => {
@@ -204,6 +205,41 @@ test('ordre choisi à la main : respecté ensuite', () => {
 });
 
 test('Flâne : chaque fichier JavaScript est syntaxiquement valide', () => {
-  for (const f of ['app', 'engine', 'hours', 'api', 'pdf']) execFileSync(process.execPath, ['--check', `app/voyage/js/${f}.js`], { stdio: 'pipe' });
+  for (const f of ['app', 'engine', 'hours', 'api', 'pdf', 'food']) execFileSync(process.execPath, ['--check', `app/voyage/js/${f}.js`], { stdio: 'pipe' });
   execFileSync(process.execPath, ['--check', 'app/voyage/sw.js'], { stdio: 'pipe' });
+});
+
+test('pause gourmande : l’après-midi, sans jamais faire déborder la journée', () => {
+  for (const pace of ['chill', 'normal']) {
+    const t = planTrip(base({ pace }));
+    const plans = t.days.map((d, i) => schedule(d, hotel, pace, weekdayOf(t.date, i)));
+    const snacks = plans.flatMap((s) => s.items.filter((x) => x.type === 'snack'));
+    assert.ok(snacks.length >= 3, `${pace} ${snacks.length}`);
+    assert.ok(snacks.every((x) => x.at >= 870 && x.at <= 1090) && plans.every((s) => !s.over));
+  }
+  const stop = { id: 'a', name: 'a', lat: hotel.lat, lon: hotel.lon, cat: 'museum', dur: 90, links: 1, hours: '', mine: 180 };
+  const tight = { start: 780, end: 1070, stops: [stop] };
+  assert.ok(!schedule(tight, hotel, 'chill', 1).over && !schedule(tight, hotel, 'chill', 1).items.some((x) => x.type === 'snack'));
+});
+
+test('où manger : cuisine locale devant, chaînes et portes closes écartées, rien d’inventé', () => {
+  const el = (id, tags, d = 0.001) => ({ type: 'node', id, lat: 37.39 + d, lon: -5.99, tags });
+  const list = toFood([
+    el(1, { name: 'Bodega', amenity: 'restaurant', cuisine: 'tapas;spanish', opening_hours: '12:00-16:00' }),
+    el(2, { name: 'Pizza Go', amenity: 'restaurant', cuisine: 'pizza' }),
+    el(3, { name: 'Fermé', amenity: 'restaurant', cuisine: 'spanish', opening_hours: '19:00-23:00' }),
+    el(4, { name: 'Chaîne', amenity: 'cafe', brand: 'X' }),
+    el(5, { name: 'La Plaza', amenity: 'cafe', outdoor_seating: 'yes' }, 0.002),
+    el(6, { name: 'Café sans rien', amenity: 'cafe' }),
+    el(7, { name: 'Loin', amenity: 'restaurant', cuisine: 'spanish' }, 0.02),
+    el(8, { name: 'Face au site', amenity: 'restaurant', cuisine: 'tapas;spanish', opening_hours: '12:00-16:00' }, 0.003),
+  ]);
+  const spot = { lat: 37.39, lon: -5.99, at: 780 };
+  const opt = { country: 'es', weekday: 2, sights: [{ lat: 37.393, lon: -5.99 }] };
+  const lunch = rankFood(list, 'lunch', spot, opt);
+  assert.deepEqual(lunch.map((p) => p.name), ['Bodega', 'Face au site', 'Pizza Go']);
+  assert.equal(foodLabel(lunch[0]), 'Tapas, en retrait des grands sites, ouvert à cette heure');
+  assert.deepEqual(rankFood(list, 'snack', { ...spot, at: 960 }, opt).map((p) => p.name), ['La Plaza', 'Café sans rien']);
+  const plan = { items: [{ type: 'stop', p: { lat: 1, lon: 2 } }, { type: 'lunch', at: 750, dur: 60 }] };
+  assert.equal(breaks(plan, hotel).lunch.key, 'lunch:1.000,2.000');
 });

@@ -2,9 +2,10 @@
 import {
   CATS, PACES, MIXES, LIKES, planTrip, repaceDay, schedule, suggestions, spareTime, orderStops, insertStop, weekdayOf, clock, meters, visitMinutes, flightWindow, countDays,
 } from './engine.js';
-import { searchAddress, fetchPlaces, fetchSummary } from './api.js';
+import { searchAddress, fetchPlaces, fetchSummary, fetchFood } from './api.js';
 import { hoursFor } from './hours.js';
 import { tripPdf } from './pdf.js';
+import { breaks, rankFood, foodLabel } from './food.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -211,12 +212,72 @@ const withDay = (t, i, stops, more = {}) => ({ ...t, days: t.days.map((d, k) => 
 const swapStops = (t, i, k) => { const s = [...t.days[i].stops]; [s[k], s[k + 1]] = [s[k + 1], s[k]]; return withDay(t, i, s, { manual: true }); };
 const insert = (t, i, p) => { const d = t.days[i]; return withDay(t, i, insertStop(t.hotel, d, { ...p, pinned: true }, weekdayOf(t.date, i), d.pace)); };
 
+/* ---------- Où manger ---------- */
+const foodState = {}; // par voyage : 'loading' | 'failed'
+const dayBreaks = (t, i) => breaks(schedule(t.days[i], t.hotel, t.days[i].pace, weekdayOf(t.date, i)), t.hotel);
+
+/** Cherche en arrière-plan les adresses manquantes pour toutes les pauses du séjour, puis les garde hors ligne. */
+async function loadFood(id, retry = false) {
+  const t = trips.find((x) => x.id === id);
+  if (!t || foodState[id] === 'loading' || (foodState[id] === 'failed' && !retry)) return;
+  const spots = [...new Map(t.days.flatMap((_, i) => Object.entries(dayBreaks(t, i)).map(([type, s]) => [s.key, { ...s, type }]))).values()].filter((s) => !t.food?.[s.key]);
+  if (!spots.length) return;
+  foodState[id] = 'loading';
+  try {
+    const found = await fetchFood(spots);
+    const near = (s) => found.filter((p) => meters(p, s) < 500 && (s.type === 'lunch' ? p.food : p.kind !== 'restaurant'))
+      .sort((a, b) => (s.type === 'snack' ? b.terrace - a.terrace : 0) || b.filled - a.filled || meters(a, s) - meters(b, s)).slice(0, 40);
+    const food = Object.fromEntries(spots.map((s) => [s.key, near(s)]));
+    trips = trips.map((x) => (x.id === id ? { ...x, food: { ...x.food, ...food } } : x));
+    save();
+    foodState[id] = '';
+  } catch { foodState[id] = 'failed'; }
+  if (current?.id === id) render();
+}
+
+/** Adresses triées pour une pause ; null si elles ne sont pas encore connues. */
+function foodFor(t, i, spot, type, limit) {
+  const list = t.food?.[spot.key];
+  if (!list) return null;
+  const stops = t.days[i].stops;
+  return rankFood(list, type, spot, { country: t.hotel.cc, weekday: weekdayOf(t.date, i), sights: [...t.pool, ...stops].filter((p) => p.links >= 30 && !/park|bridge/.test(p.cat)), limit });
+}
+const pickOf = (day, spot, type) => (day.eat?.[type]?.key === spot.key ? day.eat[type].p : null);
+const foodSearch = (spot, type) => `https://www.google.com/maps/search/${encodeURIComponent(type === 'lunch' ? 'restaurant' : 'café terrasse')}/@${spot.lat},${spot.lon},17z`;
+const BREAK = { lunch: 'Pause déjeuner', snack: 'Pause gourmande' };
+
+function breakRow(t, i, x, spot) {
+  const pick = pickOf(t.days[i], spot, x.type);
+  const ideas = pick ? null : foodFor(t, i, spot, x.type, 3);
+  const body = pick ? `<b>${esc(pick.name)}</b><br><span class="small muted">${esc(foodLabel(pick))}</span>`
+    : ideas?.length ? `<span class="small">${ideas.map((p) => esc(p.name)).join(', ')}</span>`
+      : `<span class="small muted">${ideas ? 'Aucune adresse repérée tout près' : foodState[t.id] === 'failed' ? 'Adresses indisponibles pour le moment' : 'Recherche d\'adresses…'}</span>`;
+  return `<li class="fixed eat"><span class="t">${clock(x.at)}</span><button data-eat="${x.type}"><span>${BREAK[x.type]}, ${dur(x.dur)}<br>${body}</span><span class="link">${pick ? 'Voir' : 'Idées'}</span></button></li>`;
+}
+
+function eatSheet(type) {
+  const t = trip(); const i = current.day; const day = t.days[i];
+  const spot = dayBreaks(t, i)[type];
+  if (!spot) return;
+  const rows = foodFor(t, i, spot, type, 10);
+  const pick = pickOf(day, spot, type);
+  const setPick = (p) => ({ ...t, days: t.days.map((d, k) => (k === i ? { ...d, eat: { ...d.eat, [type]: p && { key: spot.key, p } } } : d)) });
+  open(BREAK[type], `<p class="muted small">Vers ${clock(spot.at)}, à quelques minutes de ta visite. ${rows?.length ? 'Triés par cuisine locale, terrasse, distance et calme. Les notes et les prix sont sur Google Maps.' : ''}</p>
+    ${rows === null ? `<p class="note">${foodState[t.id] === 'failed' ? 'Le service de cartes ne répond pas.' : 'Recherche en cours…'}</p><button class="btn" id="again">Réessayer</button>` : rows.length ? '' : '<p class="note">Aucune adresse repérée tout près.</p>'}
+    <div>${(rows ?? []).map((p, n) => `<div class="place"><h3>${esc(p.name)}</h3><p class="small muted">${esc(foodLabel(p))}. ${km(p.m)} à pied.</p><div class="grid2"><button class="btn ${pick?.id === p.id ? 'main' : ''}" data-n="${n}">${pick?.id === p.id ? 'Choisi' : 'Choisir'}</button><a class="btn" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${p.name}, ${t.hotel.city}`)}" target="_blank" rel="noopener">Avis et prix</a></div></div>`).join('')}</div>
+    ${pick ? '<button class="btn wide" id="unpick">Annuler mon choix</button>' : ''}<a class="btn wide" href="${foodSearch(spot, type)}" target="_blank" rel="noopener">Chercher autour sur Google Maps</a>`);
+  if ($('#again')) $('#again').onclick = () => { sheet.close(); loadFood(t.id, true); render(); };
+  if ($('#unpick')) $('#unpick').onclick = () => { sheet.close(); update(setPick(null)); };
+  $$('[data-n]', sheet).forEach((b) => { b.onclick = () => { const p = rows[+b.dataset.n]; sheet.close(); update(setPick(p), `${p.name} ajouté au programme`); }; });
+}
+
 function render() {
   const t = trip();
   const i = current.day;
   const day = t.days[i];
   const plan = schedule(day, t.hotel, day.pace, weekdayOf(t.date, i));
   const scroll = scrollY;
+  const spots = breaks(plan, t.hotel);
   const daysLeft = $('.days')?.scrollLeft || 0;
   if (!$('#map')) {
     map?.remove();
@@ -243,13 +304,14 @@ function render() {
       <div class="seg" role="group" aria-label="Rythme de la journée">${Object.entries(PACES).map(([k, p]) => `<button data-pace="${k}" aria-pressed="${k === day.pace}">${p.label}</button>`).join('')}</div>
       ${plan.over > 15 && pts.length ? `<p class="note">Journée chargée : elle dépasse de ${dur(plan.over)} le rythme ${PACES[day.pace].label.toLowerCase()}. </p><button class="btn" id="fit">Alléger la journée</button>` : ''}
       <div class="grid2"><button class="btn" id="stayBtn">Dates et vols</button><button class="btn" id="lodge">${t.hotel.area ? 'Ajouter logement' : 'Logement'}</button></div></div>
-    <ol class="line">${landing ? `<li class="fixed"><span class="t">${clock(t.land)}</span><span>Atterrissage, au ${t.hotel.area ? 'centre-ville' : 'logement'} vers ${clock(t.firstStart)}</span></li>` : ''}${pts.length ? `<li class="fixed"><span class="t">${clock(day.start)}</span><span>Départ ${t.hotel.area ? 'du centre-ville' : 'de ton logement'}</span></li>` : ''}${plan.items.map((x) => (x.type === 'lunch'
-    ? `<li class="fixed"><span class="t">${clock(x.at)}</span><span>Pause déjeuner, ${dur(x.dur)}</span></li>`
+    <ol class="line">${landing ? `<li class="fixed"><span class="t">${clock(t.land)}</span><span>Atterrissage, au ${t.hotel.area ? 'centre-ville' : 'logement'} vers ${clock(t.firstStart)}</span></li>` : ''}${pts.length ? `<li class="fixed"><span class="t">${clock(day.start)}</span><span>Départ ${t.hotel.area ? 'du centre-ville' : 'de ton logement'}</span></li>` : ''}${plan.items.map((x) => (x.type !== 'stop'
+    ? breakRow(t, i, x, spots[x.type])
     : `<li><div class="leg">${legText(x.leg)}${x.i ? `<button class="swap" data-x="${x.i - 1}" aria-label="Intervertir ${esc(pts[x.i - 1].name)} et ${esc(x.p.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 20V5M4 9l4-4 4 4M16 4v15M12 15l4 4 4-4"/></svg>Intervertir</button>` : ''}</div><button class="stop" data-s="${x.i}"><span class="t">${clock(x.at)}</span><span><h3>${esc(x.p.name)}</h3>${meta(x.p)}<br><span class="small"><b>${dur(x.feast ? x.until - x.at : x.dur)} sur place</b>, jusqu'à ${clock(x.until)}${x.feast ? '. Déjeune sur le marché' : x.lunchIn ? ', déjeuner compris' : ''}</span>${x.warn ? `<br><span class="bad small">${x.warn}</span>` : ''}</span>${thumb(x.p)}</button></li>`)).join('')}
     ${pts.length ? `<li><div class="leg">${legText(plan.back)}</div><div class="fixed"><span class="t">${clock(plan.end)}</span><span>Retour ${t.hotel.area ? 'au centre-ville' : 'au logement'}</span></div></li>` : ''}${leaving ? `<li class="fixed"><span class="t">${clock((t.lastEnd + 1440) % 1440)}</span><span>Départ pour l'aéroport${t.lastEnd < 0 ? ' (la veille)' : ''}</span></li><li class="fixed"><span class="t">${clock(t.leave)}</span><span>Décollage</span></li>` : ''}</ol>
     ${unknown ? `<p class="small muted" style="margin-top:12px">Horaires inconnus pour ${unknown} lieu${unknown > 1 ? 'x' : ''} : vérifie avant d'y aller.</p>` : ''}
     <div class="actions"><button class="btn wide" id="add">Ajouter une visite</button>${pts.length > 1 ? '<button class="btn wide" id="opt">Optimiser l\'ordre des visites</button>' : ''}${route ? `<a class="btn wide" href="${esc(route)}" target="_blank" rel="noopener">Ouvrir l'itinéraire dans Google Maps</a>` : ''}<button class="btn wide" id="pdf">Enregistrer le programme en PDF</button></div>`;
   $$('[data-pace]').forEach((b) => { b.onclick = () => { if (b.dataset.pace !== day.pace) update(repaceDay(t, i, b.dataset.pace), `Journée en rythme ${PACES[b.dataset.pace].label.toLowerCase()}`); }; });
+  $$('[data-eat]').forEach((b) => { b.onclick = () => eatSheet(b.dataset.eat); });
   $$('[data-x]').forEach((b) => { b.onclick = () => update(swapStops(t, i, +b.dataset.x), 'Visites interverties'); });
   $$('[data-s]').forEach((b) => { b.onclick = () => stopSheet(+b.dataset.s); });
   $('#lodge').onclick = lodgeSheet;
@@ -267,6 +329,7 @@ function render() {
   L.polyline(line, { color: '#0b4f57', weight: 3, dashArray: '2 8' }).addTo(map.pins);
   map.fitBounds(L.latLngBounds(line).pad(0.15), { animate: false, maxZoom: 16 });
   scrollTo(0, scroll);
+  loadFood(t.id);
 }
 
 /* ---------- Feuilles ---------- */
@@ -379,7 +442,7 @@ function spareSheet(minutes = 120, from = null) {
 async function pdfSheet(t) {
   open('Programme en PDF', '<p id="pdfState" role="status">Préparation du document…</p>');
   let file;
-  try { file = await tripPdf(t); } catch {
+  try { file = await tripPdf(t, (i, spot, type) => { const p = pickOf(t.days[i], spot, type); return p ? [p] : foodFor(t, i, spot, type, 3) ?? []; }); } catch {
     if ($('#pdfState')) $('#pdfState').textContent = 'Impossible de créer le PDF. Vérifie ta connexion et réessaie.';
     return;
   }

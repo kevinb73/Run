@@ -23,9 +23,9 @@ export const CATS = {
 };
 
 export const PACES = {
-  chill: { label: 'Tranquille', hint: '3 visites max, départ 10 h 30, vraie pause déjeuner', start: 630, end: 1050, max: 3, lunch: 90, buffer: 20, k: 1.15 },
-  normal: { label: 'Équilibré', hint: '5 visites max, départ 9 h 30', start: 570, end: 1110, max: 5, lunch: 75, buffer: 10, k: 1 },
-  dense: { label: 'Cadencé', hint: '7 visites max, départ 9 h', start: 540, end: 1200, max: 7, lunch: 45, buffer: 5, k: 0.9 },
+  chill: { label: 'Tranquille', hint: '3 visites max, départ 10 h 30, vraie pause déjeuner, pause en terrasse', start: 630, end: 1050, max: 3, lunch: 90, snack: 45, buffer: 20, k: 1.15 },
+  normal: { label: 'Équilibré', hint: '5 visites max, départ 9 h 30', start: 570, end: 1110, max: 5, lunch: 75, snack: 30, buffer: 10, k: 1 },
+  dense: { label: 'Cadencé', hint: '7 visites max, départ 9 h', start: 540, end: 1200, max: 7, lunch: 45, snack: 0, buffer: 5, k: 0.9 },
 };
 
 // Part de lieux peu connus dans le planning.
@@ -174,13 +174,19 @@ export function orderStops(hotel, stops, weekday = null, day = null, pace = 'nor
 
 const round5 = (min) => Math.ceil(min / 5) * 5; // les trajets sont estimés : pas de fausse précision
 
-/** Horaires d'une journée : trajets, visites, déjeuner, retour. */
-export function schedule(day, hotel, pace, weekday) {
+/** Horaires d'une journée : trajets, visites, déjeuner, pause gourmande, retour. La pause saute si elle fait déborder la journée. */
+export function schedule(day, hotel, pace, weekday, strict = false) {
+  const full = timeline(day, hotel, pace, weekday, true);
+  return strict || !full.over || !full.items.some((x) => x.type === 'snack') ? full : timeline(day, hotel, pace, weekday, false);
+}
+
+function timeline(day, hotel, pace, weekday, withSnack) {
   const P = PACES[pace];
   let t = day.start;
   let prev = hotel;
   let walked = 0;
   let onSite = 0;
+  let snacked = false;
   let ate = day.start >= 810;
   const items = [];
   const eat = () => { items.push({ type: 'lunch', at: t, dur: P.lunch }); t += P.lunch; ate = true; };
@@ -205,7 +211,14 @@ export function schedule(day, hotel, pace, weekday) {
     const stay = feast ? Math.max(dur, P.lunch) : dur + (lunchIn ? P.lunch : 0);
     onSite += dur;
     items.push({ type: 'stop', p, i, at: t, dur, until: t + stay, lunchIn, feast, leg, wait, warn, known: v.state !== 'unknown' });
-    t += stay + (i < day.stops.length - 1 ? P.buffer : 0);
+    t += stay;
+    const last = i === day.stops.length - 1;
+    if (withSnack && P.snack && !snacked && ate && !lunchIn && t <= 1080 && (t >= 930 || (last && t >= 870))) { // vers 15 h 30, ou après la dernière visite
+      t = round5(t + 5);
+      items.push({ type: 'snack', at: t, dur: P.snack });
+      t += P.snack;
+      snacked = true;
+    } else if (!last) t += P.buffer;
     prev = p;
   });
   if (!ate && t >= 690 && day.end >= 810 && day.stops.length) eat(); // départ en fin de matinée : pas de déjeuner imposé
@@ -258,7 +271,7 @@ function trim(day, hotel, pace, wd, likes) {
   const cap = maxStops(day, pace);
   for (;;) {
     day.stops = orderStops(hotel, day.stops, wd, day, pace);
-    const s = schedule(day, hotel, pace, wd);
+    const s = schedule(day, hotel, pace, wd, true);
     const shut = s.items.filter((x) => x.warn).map((x) => x.p);
     if (day.stops.length <= cap && !s.over && !shut.some((p) => !p.pinned)) return day;
     const free = (shut.some((p) => !p.pinned) ? shut : day.stops).filter((p) => !p.pinned);
@@ -277,7 +290,7 @@ function fill(day, hotel, pace, wd, candidates, likes, mix) {
   for (const { p } of ranked) {
     if (day.stops.length >= maxStops(day, pace)) break;
     const stops = insertStop(hotel, day, p, wd, pace);
-    const s = schedule({ ...day, stops }, hotel, pace, wd);
+    const s = schedule({ ...day, stops }, hotel, pace, wd, true);
     if (!s.over && !s.items.some((x) => x.warn && !x.p.pinned)) day.stops = stops;
   }
   return day;
