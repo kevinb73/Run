@@ -2,7 +2,7 @@
 import {
   CATS, PACES, MIXES, LIKES, planTrip, repaceDay, schedule, suggestions, spareTime, orderStops, insertStop, weekdayOf, clock, meters, visitMinutes, flightWindow, countDays, rateLodging, transitRides,
 } from './engine.js';
-import { searchAddress, fetchPlaces, fetchSummary, fetchFood } from './api.js';
+import { searchAddress, fetchPlaces, fetchSummary, fetchFood, fetchStation } from './api.js';
 import { hoursFor } from './hours.js';
 import { tripPdf } from './pdf.js';
 import { breaks, rankFood, foodLabel } from './food.js';
@@ -213,7 +213,7 @@ async function create(trip) {
     const { places, rated, osm } = await fetchPlaces(trip.city || trip.hotel, trip.radius, (s) => { if ($('#step')) $('#step').textContent = s; });
     if (run !== making) return; // annulé ou quitté entre-temps
     if (places.length < 3) throw new Error('vide');
-    const done = planTrip({ ...trip, pool: places });
+    const done = planTrip({ ...trip, pool: places, poolCenter: { lat: (trip.city || trip.hotel).lat, lon: (trip.city || trip.hotel).lon } });
     trips = [done, ...trips];
     save();
     navigator.storage?.persist?.().catch(() => {}); // demande au téléphone de ne pas effacer les voyages
@@ -309,7 +309,7 @@ function render() {
   const plan = schedule(day, t.hotel, day.pace, weekdayOf(t.date, i));
   const scroll = scrollY;
   const spots = breaks(plan, t.hotel);
-  const score = t.hotel.area ? null : rateLodging(t.hotel, t.pool);
+  const score = t.hotel.area ? null : rateLodging(t.hotel, t.pool, t.city || t.poolCenter);
   const daysLeft = $('.days')?.scrollLeft || 0;
   if (!$('#map')) {
     map?.remove();
@@ -522,15 +522,35 @@ const NEED = {
 };
 const EURO = /^(es|fr|it|pt|de|be|nl|at|gr|ie|fi|hr|mt|cy|si|sk|ee|lv|lt|lu)$/;
 
+const stKey = (p) => `${p.lat.toFixed(4)},${p.lon.toFixed(4)}`;
+const stText = (s) => (!s ? 'Recherche de la station la plus proche…' : s.none ? 'Aucune station de métro, tram ou train repérée à moins de 20 min à pied. Les bus ne sont pas comptés.'
+  : `Station la plus proche : ${esc(s.name)} (${s.kind}), à ${s.min} min à pied.`);
+
+/** Complète la fiche ouverte avec la station la plus proche, puis la garde pour le mode hors ligne. */
+async function loadStation(t, spot) {
+  const key = stKey(spot);
+  if (t.stations?.[key]) return;
+  let text;
+  try {
+    const s = await fetchStation(spot);
+    trips = trips.map((x) => (x.id === t.id ? { ...x, stations: { ...x.stations, [key]: s } } : x));
+    save();
+    text = stText(s);
+  } catch { text = 'Station la plus proche : non vérifiée, le service ne répond pas.'; }
+  const el = $(`[data-st="${key}"]`, sheet);
+  if (el) el.innerHTML = text;
+}
+
 function rateHtml(t, spot) {
-  const r = rateLodging(spot, t.pool);
+  const r = rateLodging(spot, t.pool, t.city || t.poolCenter);
   if (!r) return '<p class="note">Trop peu de lieux connus ici pour noter un emplacement.</p>';
   const rides = transitRides(t, spot);
   const n = `${rides} trajet${rides > 1 ? 's' : ''}`;
   const cost = !rides ? 'Avec ton programme actuel, aucun trajet en transports.'
     : `Avec ton programme actuel : ${n} en transports par personne${EURO.test(t.hotel.cc || '') ? `, soit environ ${Math.ceil(rides * 1.5)} à ${rides * 3} € (à 1,50 – 3 € le ticket)` : ''}, hors aéroport.`;
-  return `<div class="rate"><b class="note10">${r.note}<small>/10</small></b><div><h3>${r.verdict}</h3><p class="small">${r.near} des ${r.total} lieux majeurs à moins de 20 min à pied, ${r.far} à plus de 30 min.</p></div></div>
-    <p>${NEED[r.need]}</p><p class="small muted">${cost}</p>`;
+  return `<div class="rate"><b class="note10">${r.note}<small>/10</small></b><div><h3>${r.verdict}</h3><p class="small">${r.mean >= 58 ? 'Près d\'une heure' : `${r.mean} min`} à pied en moyenne des ${r.total} lieux majeurs, dont ${r.near} à moins de 20 min.</p></div></div>
+    ${r.max <= 8 ? `<p class="small muted">Ville étendue : ici, la meilleure note possible est ${r.max}.</p>` : ''}
+    <p>${NEED[r.need]}</p><p class="small muted">${cost}</p><p class="small" data-st="${stKey(spot)}">${stText(t.stations?.[stKey(spot)])}</p>`;
 }
 
 /** Remplace le point de départ : les visites restent, seul leur ordre est recalculé. */
@@ -543,13 +563,14 @@ const same = (a, b) => meters(a, b) < 15;
 function lodgeSheet(alert = '') {
   const t = trip();
   const center = t.city || t.hotel;
-  const best = rateLodging(center, t.pool)?.best;
-  const tested = (t.tested ?? []).map((h) => ({ h, r: rateLodging(h, t.pool) })).sort((a, b) => (b.r?.note ?? 0) - (a.r?.note ?? 0));
+  const best = rateLodging(center, t.pool, t.city || t.poolCenter)?.best;
+  const tested = (t.tested ?? []).map((h) => ({ h, r: rateLodging(h, t.pool, t.city || t.poolCenter) })).sort((a, b) => (b.r?.note ?? 0) - (a.r?.note ?? 0));
   open(t.hotel.area ? 'Où loger ?' : 'Mon logement', `${t.hotel.area ? '' : `<p><b>${esc(t.hotel.name)}</b> <span class="small muted">${esc(t.hotel.detail)}</span></p>${rateHtml(t, t.hotel)}`}
     ${best ? `<p class="note">Zone la mieux placée : <b>${esc(best.name)}</b> et ses alentours. <a class="link" href="${infoLink(best)}" target="_blank" rel="noopener">Voir la zone</a></p>` : ''}
     <div class="field"><label for="where">Tester une adresse</label>${pickerHtml('where', 'Rue ou quartier de l\'annonce')}<p class="small muted">Avant réservation, Airbnb ne montre qu'une zone approximative : entre le quartier ou une rue proche.</p>${alert ? `<p class="bad" role="alert">${esc(alert)}</p>` : ''}</div>
     ${tested.length ? `<div><h3>Adresses testées</h3>${tested.map(({ h, r }, k) => `<div class="tested"><b class="note10 s">${r ? r.note : '?'}</b><button data-see="${k}"><b>${esc(h.name)}</b><br><span class="small muted">${r ? r.verdict : 'Non noté'}${same(h, t.hotel) && !t.hotel.area ? ', logement actuel' : ''}</span></button><button class="link" data-forget="${k}" aria-label="Oublier ${esc(h.name)}">Oublier</button></div>`).join('')}</div>` : ''}
     ${!t.hotel.area && t.city ? '<button class="btn wide" id="nohome">Je n\'ai plus ce logement</button>' : ''}`);
+  if (!t.hotel.area) loadStation(t, t.hotel);
   const keep = (list) => { trips = trips.map((x) => (x.id === t.id ? { ...x, tested: list } : x)); save(); };
   picker('where', {
     near: () => center,
@@ -568,8 +589,9 @@ function lodgeSheet(alert = '') {
 function testSheet(h) {
   const t = trip();
   const current = !t.hotel.area && same(h, t.hotel);
-  open(h.name, `<p class="small muted">${esc(h.detail)}</p>${rateHtml(t, h)}<p class="small muted">Note relative au meilleur emplacement de la ville, calculée sur les distances à pied estimées. Elle ne dit rien du calme, de la sécurité ni de la qualité des transports.</p>
+  open(h.name, `<p class="small muted">${esc(h.detail)}</p>${rateHtml(t, h)}<p class="small muted">Même échelle dans toutes les villes : 10 pour 10 min de marche en moyenne, 0 pour une heure. Elle ne dit rien du calme, de la sécurité ni du prix.</p>
     ${current ? '<p class="note">C\'est ton logement actuel.</p>' : '<button class="btn main wide" id="use">Utiliser ce logement</button>'}<button class="btn wide" id="more">Tester une autre adresse</button>`, () => lodgeSheet());
+  loadStation(t, h);
   $('#more').onclick = () => lodgeSheet();
   if ($('#use')) $('#use').onclick = () => { sheet.close(); update(withHotel(t, h), 'Logement enregistré, trajets recalculés'); };
 }

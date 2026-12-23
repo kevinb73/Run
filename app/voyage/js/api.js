@@ -259,6 +259,23 @@ export async function fetchPlaces(hotel, radius, onStep = () => {}) {
   return { rated: rated && !failed, osm, places: [...top, ...gems].map(({ q, key, pre, ...p }) => p) };
 }
 
+/** Station de métro, tram ou train la plus proche (1,2 km), seulement si Wikidata la déclare en service : les projets y figurent aussi. */
+export async function fetchStation(spot) {
+  const data = await sparql(`SELECT ?i (SAMPLE(?c) AS ?at) (GROUP_CONCAT(DISTINCT STRAFTER(STR(?t), "entity/"); separator=" ") AS ?types) (SAMPLE(?lf) AS ?l) (SAMPLE(?lx) AS ?l2) WHERE {
+SERVICE wikibase:around { ?i wdt:P625 ?c. bd:serviceParam wikibase:center "Point(${spot.lon.toFixed(5)} ${spot.lat.toFixed(5)})"^^geo:wktLiteral; wikibase:radius "1.2". }
+?i wdt:P5817 wd:Q55654238; wdt:P31 ?x. ?x wdt:P279* ?t. VALUES ?t { wd:Q928830 wd:Q2175765 wd:Q55488 }
+OPTIONAL { ?i rdfs:label ?lf. FILTER(LANG(?lf)="fr") } OPTIONAL { ?i rdfs:label ?lx. FILTER(LANG(?lx) IN ("en", "es", "it", "pt", "de", "mul")) }
+FILTER NOT EXISTS { ?i wdt:P3999 [] } FILTER NOT EXISTS { ?i wdt:P576 [] }
+} GROUP BY ?i`);
+  const found = data.results.bindings.flatMap((b) => {
+    const [lon, lat] = b.at.value.match(/-?[\d.]+/g).map(Number);
+    const name = (b.l?.value || b.l2?.value || '').replace(/^(Estación|Estação|Stazione|Station|Gare) (de |do |da |di |du |)/i, '').replace(/ (metro |railway |tube |underground )?station$/i, '');
+    const kind = b.types.value.includes('Q928830') ? 'métro' : b.types.value.includes('Q2175765') ? 'tram' : 'train';
+    return name ? [{ name, kind, min: Math.max(1, Math.round((meters(spot, { lat, lon }) * 1.3) / 75)) }] : [];
+  }).sort((a, b) => a.min - b.min);
+  return found[0] ?? { none: true };
+}
+
 export function foodQuery(spots) {
   const parts = spots.map(({ lat, lon, type }) => {
     const a = `(around:450,${lat.toFixed(4)},${lon.toFixed(4)})[name][!brand]`;
