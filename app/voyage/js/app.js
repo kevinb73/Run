@@ -1,6 +1,6 @@
 // Interface : accueil (questionnaire), planning, feuilles de détail. Tout est stocké sur le téléphone.
 import {
-  CATS, PACES, MIXES, LIKES, planTrip, repaceDay, schedule, suggestions, spareTime, orderStops, insertStop, weekdayOf, clock, meters, visitMinutes, flightWindow, countDays,
+  CATS, PACES, MIXES, LIKES, planTrip, repaceDay, schedule, suggestions, spareTime, orderStops, insertStop, weekdayOf, clock, meters, visitMinutes, flightWindow, countDays, rateLodging, transitRides,
 } from './engine.js';
 import { searchAddress, fetchPlaces, fetchSummary, fetchFood } from './api.js';
 import { hoursFor } from './hours.js';
@@ -108,18 +108,60 @@ function tripsPage() {
   });
 }
 
+const MAX_AWAY = 25000; // au-delà, le logement n'est plus dans la ville visitée
+
+/** Champ de recherche d'adresse réutilisable : saisie, résultats, choix modifiable. */
+const pickerHtml = (id, hint) => `<div id="${id}Box"><input type="search" id="${id}" placeholder="${esc(hint)}" autocomplete="off" enterkeyhint="search"><div class="results" id="${id}Res"></div></div><div id="${id}Ok" class="chosen" hidden></div>`;
+
+function picker(id, { near = () => null, cities = false, onPick }) {
+  const input = $(`#${id}`);
+  const res = $(`#${id}Res`);
+  const say = (m, bad) => { res.innerHTML = `<p class="small ${bad ? 'bad' : ''}">${m}</p>`; };
+  let timer; let seq = 0;
+  const choose = (r) => {
+    $(`#${id}Box`).hidden = !!r;
+    const ok = $(`#${id}Ok`);
+    ok.hidden = !r;
+    if (r) {
+      ok.innerHTML = `<div><b>${esc(r.name)}</b><br><span class="small muted">${esc(r.detail)}</span></div><button type="button" class="link">Changer</button>`;
+      $('button', ok).onclick = () => { choose(null); input.focus(); };
+    }
+    onPick(r);
+  };
+  const search = async () => {
+    const q = input.value.trim();
+    const n = ++seq;
+    if (q.length < 3) { res.innerHTML = ''; return; }
+    try {
+      let list = await searchAddress(q, near());
+      if (n !== seq || !input.isConnected) return;
+      if (cities && list.some((r) => r.area)) list = list.filter((r) => r.area);
+      list = list.filter((r, i) => list.findIndex((o) => o.name === r.name && o.detail === r.detail) === i);
+      if (!list.length) { say(cities ? 'Aucune ville trouvée. Vérifie l\'orthographe.' : 'Aucune adresse trouvée. Essaie avec la rue et la ville.'); return; }
+      res.innerHTML = list.map((r, i) => `<button type="button" data-i="${i}"><b>${esc(r.name)}</b><br><span class="small muted">${esc(r.detail)}</span></button>`).join('');
+      $$('button', res).forEach((b) => { b.onclick = () => choose(list[b.dataset.i]); });
+    } catch { if (n === seq && input.isConnected) say('Recherche impossible. Vérifie ta connexion et réessaie.', true); }
+  };
+  input.oninput = () => {
+    clearTimeout(timer);
+    if (/airbnb\.|https?:/.test(input.value)) { seq++; say('Un lien ne contient pas l\'adresse. Copie plutôt la rue ou le quartier indiqué dans l\'annonce.'); return; }
+    timer = setTimeout(search, 450);
+  };
+  input.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(timer); search(); } };
+}
+
 function home() {
   map?.remove(); map = null;
+  let city = null;
   let hotel = null;
   const radios = (name, set, def) => Object.entries(set).map(([k, o]) => `<label class="opt"><input type="radio" name="${name}" value="${k}" ${k === def ? 'checked' : ''}><b>${o.label}</b>${o.hint ? `<span class="small muted">${o.hint}</span>` : ''}</label>`).join('');
   view.innerHTML = `
   <header class="hero"><svg viewBox="0 0 220 260" aria-hidden="true"><path d="M10 250C130 250 60 160 130 150S110 60 180 50" fill="none" stroke="#3f8a90" stroke-width="7" stroke-linecap="round" stroke-dasharray="1 17"/><circle cx="180" cy="50" r="22" fill="#ffcb2e"/></svg>
     <h1>Flâne</h1><p>Ton adresse, ton rythme. Le planning se fait tout seul.</p></header>
   <form class="wrap tabbed" id="form">
-    <div class="step" id="s1"><div class="field"><label for="addr">Où vas-tu ?</label>
-      <div id="pickBox"><input type="search" id="addr" placeholder="Ville, ou adresse de ton logement" autocomplete="off" enterkeyhint="search"><div class="results" id="res"></div>
-      <p class="small muted">La ville suffit. Avec l'adresse de ton logement, les trajets partent de chez toi.</p></div>
-      <div id="chosen" class="chosen" hidden></div></div>
+    <div class="step" id="s1"><div class="field"><label for="city">Quelle ville ?</label>${pickerHtml('city', 'Séville, Londres…')}</div>
+    <div class="field"><label for="addr">Ton logement (facultatif)</label>${pickerHtml('addr', 'Adresse ou quartier de ton Airbnb')}
+      <p class="small muted">Pas encore réservé ? Laisse vide : tu pourras tester et comparer des adresses après.</p></div>
     ${stayFields()}</div>
     <div class="step" id="s2" hidden><div class="chosen"><div id="recap"></div><button type="button" class="link" id="prev">Modifier</button></div>
     <fieldset class="field"><legend>À quel rythme ?</legend><div class="opts">${radios('pace', PACES, 'chill')}</div></fieldset>
@@ -136,43 +178,26 @@ function home() {
 
   bindStay();
   const err = (m) => { $('#err').textContent = m; $('#err').hidden = !m; };
-  let timer; let seq = 0;
-  const search = async () => {
-    const q = $('#addr').value.trim();
-    const n = ++seq;
-    if (q.length < 3) { $('#res').innerHTML = ''; return; }
-    try {
-      const list = await searchAddress(q);
-      if (n !== seq || !$('#res')) return;
-      $('#res').innerHTML = list.length ? list.map((r, i) => `<button type="button" data-i="${i}"><b>${esc(r.name)}</b><br><span class="small muted">${esc(r.detail)}</span></button>`).join('') : '<p class="small">Aucune adresse trouvée. Essaie avec la rue et la ville.</p>';
-      $$('#res button').forEach((b) => { b.onclick = () => choose(list[b.dataset.i]); });
-    } catch { if (n === seq && $('#res')) $('#res').innerHTML = '<p class="small bad">Recherche impossible. Vérifie ta connexion et réessaie.</p>'; }
-  };
-  const choose = (r) => {
-    hotel = r; err('');
-    $('#pickBox').hidden = !!r; $('#chosen').hidden = !r;
-    if (r) { $('#chosen').innerHTML = `<div><b>${esc(r.name)}</b><br><span class="small muted">${esc(r.detail)}</span></div><button type="button" class="link">Changer</button>`; $('#chosen button').onclick = () => { choose(null); $('#addr').focus(); }; }
-  };
-  $('#addr').oninput = () => {
-    clearTimeout(timer);
-    if (/airbnb\.|https?:/.test($('#addr').value)) { $('#res').innerHTML = '<p class="small">Un lien ne contient pas l\'adresse. Copie plutôt l\'adresse ou le quartier indiqué dans ta réservation.</p>'; seq++; return; }
-    timer = setTimeout(search, 450);
-  };
-  $('#addr').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(timer); search(); } };
+  picker('city', { cities: true, onPick: (r) => { city = r; err(''); } });
+  picker('addr', { near: () => city, onPick: (r) => { hotel = r; err(''); } });
   $('#form').onsubmit = async (e) => {
     e.preventDefault();
-    if (!hotel) { err('Choisis ta ville ou ton adresse dans la liste proposée.'); $('#addr').focus(); return; }
+    if (!city && !hotel) { err('Choisis une ville ou une adresse dans la liste proposée.'); $('#city').focus(); return; }
+    if ($('#city').value.trim() && !city) { err('Touche ta ville dans la liste proposée.'); $('#city').focus(); return; }
+    if ($('#addr').value.trim() && !hotel) { err('Touche ton adresse dans la liste, ou vide ce champ.'); $('#addr').focus(); return; }
+    if (city && hotel && meters(city, hotel) > MAX_AWAY) { err(`Ce logement est à ${km(meters(city, hotel))} de ${city.name}. Vérifie l'adresse ou la ville.`); return; }
     const stay = readStay();
     if (stay.error) { err(stay.error); return; }
     err('');
     if ($('#s2').hidden) {
-      $('#recap').innerHTML = `<b>${esc(hotel.city)}</b><br><span class="small muted">Du ${dayDate(stay.date, 0, { day: 'numeric', month: 'long' })} au ${dayDate(stay.date, stay.nbDays - 1, { day: 'numeric', month: 'long' })}</span>`;
+      $('#recap').innerHTML = `<b>${esc(city?.name || hotel.city)}</b><br><span class="small muted">Du ${dayDate(stay.date, 0, { day: 'numeric', month: 'long' })} au ${dayDate(stay.date, stay.nbDays - 1, { day: 'numeric', month: 'long' })}</span>`;
       step(2);
       return;
     }
     const f = new FormData(e.target);
     const trip = {
-      id: Date.now().toString(36), hotel, ...stay, pace: f.get('pace'), mix: f.get('mix'), likes: f.getAll('like'),
+      id: Date.now().toString(36), city: city && { ...city, area: true }, tested: hotel && !hotel.area ? [hotel] : [],
+      hotel: hotel ? { ...hotel, city: city?.name || hotel.city, cc: city?.cc || hotel.cc } : { ...city, city: city.name, area: true }, ...stay, pace: f.get('pace'), mix: f.get('mix'), likes: f.getAll('like'),
       radius: +$('#radius').value, banned: [], days: [],
     };
     await create(trip);
@@ -185,7 +210,7 @@ async function create(trip) {
   view.innerHTML = '<div class="loading" role="status"><div class="dots"><i></i><i></i><i></i></div><h2 id="step"></h2><p>Jusqu\'à une minute dans une très grande ville.</p><button class="btn" id="cancel">Annuler</button></div>';
   $('#cancel').onclick = () => { making++; home(); };
   try {
-    const { places, rated, osm } = await fetchPlaces(trip.hotel, trip.radius, (s) => { if ($('#step')) $('#step').textContent = s; });
+    const { places, rated, osm } = await fetchPlaces(trip.city || trip.hotel, trip.radius, (s) => { if ($('#step')) $('#step').textContent = s; });
     if (run !== making) return; // annulé ou quitté entre-temps
     if (places.length < 3) throw new Error('vide');
     const done = planTrip({ ...trip, pool: places });
@@ -284,6 +309,7 @@ function render() {
   const plan = schedule(day, t.hotel, day.pace, weekdayOf(t.date, i));
   const scroll = scrollY;
   const spots = breaks(plan, t.hotel);
+  const score = t.hotel.area ? null : rateLodging(t.hotel, t.pool);
   const daysLeft = $('.days')?.scrollLeft || 0;
   if (!$('#map')) {
     map?.remove();
@@ -309,7 +335,7 @@ function render() {
       <div class="seg" role="group" aria-label="Rythme de la journée">${Object.entries(PACES).map(([k, p]) => `<button data-pace="${k}" aria-pressed="${k === day.pace}">${p.label}</button>`).join('')}</div>
       ${plan.over > 15 && pts.length ? `<p class="note">Journée chargée : elle dépasse de ${dur(plan.over)} le rythme ${PACES[day.pace].label.toLowerCase()}. </p><button class="btn" id="fit">Alléger la journée</button>` : ''}
       <button class="btn main" id="spare">J'ai un peu de temps</button>
-      <div class="grid2"><button class="btn" id="stayBtn">Dates et vols</button><button class="btn" id="lodge">${t.hotel.area ? 'Ajouter logement' : 'Logement'}</button></div></div>
+      <div class="grid2"><button class="btn" id="stayBtn">Dates et vols</button><button class="btn" id="lodge">${t.hotel.area ? 'Où loger ?' : `Logement${score ? ` ${score.note}/10` : ''}`}</button></div></div>
     <ol class="line">${landing ? `<li class="fixed"><span class="t">${clock(t.land)}</span><span>Atterrissage, au ${t.hotel.area ? 'centre-ville' : 'logement'} vers ${clock(t.firstStart)}</span></li>` : ''}${pts.length ? `<li class="fixed"><span class="t">${clock(day.start)}</span><span>Départ ${t.hotel.area ? 'du centre-ville' : 'de ton logement'}</span></li>` : ''}${plan.items.map((x) => (x.type !== 'stop'
     ? breakRow(t, i, x, spots[x.type])
     : `<li><div class="leg">${legText(x.leg)}${x.i ? `<button class="swap" data-x="${x.i - 1}" aria-label="Intervertir ${esc(pts[x.i - 1].name)} et ${esc(x.p.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 20V5M4 9l4-4 4 4M16 4v15M12 15l4 4 4-4"/></svg>Intervertir</button>` : ''}</div><button class="stop" data-s="${x.i}"><span class="t">${clock(x.at)}</span><span><h3>${esc(x.p.name)}</h3>${meta(x.p)}<br><span class="small"><b>${dur(x.feast ? x.until - x.at : x.dur)} sur place</b>, jusqu'à ${clock(x.until)}${x.feast ? '. Déjeune sur le marché' : x.lunchIn ? ', déjeuner compris' : ''}</span>${x.warn ? `<br><span class="bad small">${x.warn}</span>` : ''}</span>${thumb(x.p)}</button></li>`)).join('')}
@@ -320,7 +346,7 @@ function render() {
   $$('[data-eat]').forEach((b) => { b.onclick = () => eatSheet(b.dataset.eat); });
   $$('[data-x]').forEach((b) => { b.onclick = () => update(swapStops(t, i, +b.dataset.x), 'Visites interverties'); });
   $$('[data-s]').forEach((b) => { b.onclick = () => stopSheet(+b.dataset.s); });
-  $('#lodge').onclick = lodgeSheet;
+  $('#lodge').onclick = () => lodgeSheet();
   $('#stayBtn').onclick = staySheet;
   $('#spare').onclick = () => spareSheet();
   $('#pdf').onclick = () => pdfSheet(trip());
@@ -488,29 +514,64 @@ function staySheet() {
   };
 }
 
-/** Précise ou change le point de départ : les visites restent, seul leur ordre est recalculé. */
-function lodgeSheet() {
+/* ---------- Logement : note d'emplacement et comparaison ---------- */
+const NEED = {
+  none: 'Presque tout se fait à pied : pas de vrai budget transport à prévoir.',
+  some: 'Beaucoup de choses à pied. Pour voir aussi les lieux plus éloignés, prévois quelques trajets en transports.',
+  lots: 'La plupart des visites sont loin : prévois un budget transport.',
+};
+const EURO = /^(es|fr|it|pt|de|be|nl|at|gr|ie|fi|hr|mt|cy|si|sk|ee|lv|lt|lu)$/;
+
+function rateHtml(t, spot) {
+  const r = rateLodging(spot, t.pool);
+  if (!r) return '<p class="note">Trop peu de lieux connus ici pour noter un emplacement.</p>';
+  const rides = transitRides(t, spot);
+  const n = `${rides} trajet${rides > 1 ? 's' : ''}`;
+  const cost = !rides ? 'Avec ton programme actuel, aucun trajet en transports.'
+    : `Avec ton programme actuel : ${n} en transports par personne${EURO.test(t.hotel.cc || '') ? `, soit environ ${Math.ceil(rides * 1.5)} à ${rides * 3} € (à 1,50 – 3 € le ticket)` : ''}, hors aéroport.`;
+  return `<div class="rate"><b class="note10">${r.note}<small>/10</small></b><div><h3>${r.verdict}</h3><p class="small">${r.near} des ${r.total} lieux majeurs à moins de 20 min à pied, ${r.far} à plus de 30 min.</p></div></div>
+    <p>${NEED[r.need]}</p><p class="small muted">${cost}</p>`;
+}
+
+/** Remplace le point de départ : les visites restent, seul leur ordre est recalculé. */
+const withHotel = (t, spot) => {
+  const hotel = { ...spot, city: t.hotel.city, cc: t.hotel.cc || spot.cc };
+  return { ...t, hotel, days: t.days.map((d, k) => ({ ...d, stops: orderStops(hotel, d.stops, weekdayOf(t.date, k), d, d.pace) })) };
+};
+const same = (a, b) => meters(a, b) < 15;
+
+function lodgeSheet(alert = '') {
   const t = trip();
-  open('Mon logement', '<div class="field"><label for="where">Adresse de ton Airbnb ou hôtel</label><input type="search" id="where" enterkeyhint="search" autocomplete="off"></div><div class="results" id="found"></div>');
-  let timer; let seq = 0;
-  $('#where').oninput = () => {
-    clearTimeout(timer); const n = ++seq; const q = $('#where').value.trim();
-    if (q.length < 3) return;
-    timer = setTimeout(async () => {
-      let rows = null;
-      try { rows = (await searchAddress(q, t.hotel)).filter((r) => meters(r, t.hotel) < 15000); } catch { /* signalé plus bas */ }
-      if (n !== seq || !$('#found')) return;
-      $('#found').innerHTML = rows?.length ? rows.map((r, k) => `<button data-i="${k}"><b>${esc(r.name)}</b><br><span class="small muted">${esc(r.detail)}</span></button>`).join('')
-        : `<p class="small">${rows ? 'Aucune adresse trouvée près de cette destination.' : 'Recherche impossible. Vérifie ta connexion et réessaie.'}</p>`;
-      $$('#found button').forEach((b) => {
-        b.onclick = () => {
-          const hotel = { ...rows[+b.dataset.i], city: t.hotel.city };
-          sheet.close();
-          update({ ...t, hotel, days: t.days.map((d, k) => ({ ...d, stops: orderStops(hotel, d.stops, weekdayOf(t.date, k), d, d.pace) })) }, 'Logement enregistré, trajets recalculés');
-        };
-      });
-    }, 450);
-  };
+  const center = t.city || t.hotel;
+  const best = rateLodging(center, t.pool)?.best;
+  const tested = (t.tested ?? []).map((h) => ({ h, r: rateLodging(h, t.pool) })).sort((a, b) => (b.r?.note ?? 0) - (a.r?.note ?? 0));
+  open(t.hotel.area ? 'Où loger ?' : 'Mon logement', `${t.hotel.area ? '' : `<p><b>${esc(t.hotel.name)}</b> <span class="small muted">${esc(t.hotel.detail)}</span></p>${rateHtml(t, t.hotel)}`}
+    ${best ? `<p class="note">Zone la mieux placée : <b>${esc(best.name)}</b> et ses alentours. <a class="link" href="${infoLink(best)}" target="_blank" rel="noopener">Voir la zone</a></p>` : ''}
+    <div class="field"><label for="where">Tester une adresse</label>${pickerHtml('where', 'Rue ou quartier de l\'annonce')}<p class="small muted">Avant réservation, Airbnb ne montre qu'une zone approximative : entre le quartier ou une rue proche.</p>${alert ? `<p class="bad" role="alert">${esc(alert)}</p>` : ''}</div>
+    ${tested.length ? `<div><h3>Adresses testées</h3>${tested.map(({ h, r }, k) => `<div class="tested"><b class="note10 s">${r ? r.note : '?'}</b><button data-see="${k}"><b>${esc(h.name)}</b><br><span class="small muted">${r ? r.verdict : 'Non noté'}${same(h, t.hotel) && !t.hotel.area ? ', logement actuel' : ''}</span></button><button class="link" data-forget="${k}" aria-label="Oublier ${esc(h.name)}">Oublier</button></div>`).join('')}</div>` : ''}
+    ${!t.hotel.area && t.city ? '<button class="btn wide" id="nohome">Je n\'ai plus ce logement</button>' : ''}`);
+  const keep = (list) => { trips = trips.map((x) => (x.id === t.id ? { ...x, tested: list } : x)); save(); };
+  picker('where', {
+    near: () => center,
+    onPick: (r) => {
+      if (!r) return;
+      if (meters(r, center) > MAX_AWAY) { lodgeSheet(`${r.name} est à ${km(meters(r, center))} de ${t.hotel.city} : vérifie l'adresse.`); return; }
+      keep([...(t.tested ?? []).filter((h) => !same(h, r)), r]);
+      testSheet(r);
+    },
+  });
+  $$('[data-see]', sheet).forEach((b) => { b.onclick = () => testSheet(tested[+b.dataset.see].h); });
+  $$('[data-forget]', sheet).forEach((b) => { b.onclick = () => { keep(tested.filter((_, k) => k !== +b.dataset.forget).map((x) => x.h)); lodgeSheet(); }; });
+  if ($('#nohome')) $('#nohome').onclick = () => { sheet.close(); update(withHotel(t, t.city), 'Trajets recalculés depuis le centre-ville'); };
+}
+
+function testSheet(h) {
+  const t = trip();
+  const current = !t.hotel.area && same(h, t.hotel);
+  open(h.name, `<p class="small muted">${esc(h.detail)}</p>${rateHtml(t, h)}<p class="small muted">Note relative au meilleur emplacement de la ville, calculée sur les distances à pied estimées. Elle ne dit rien du calme, de la sécurité ni de la qualité des transports.</p>
+    ${current ? '<p class="note">C\'est ton logement actuel.</p>' : '<button class="btn main wide" id="use">Utiliser ce logement</button>'}<button class="btn wide" id="more">Tester une autre adresse</button>`, () => lodgeSheet());
+  $('#more').onclick = () => lodgeSheet();
+  if ($('#use')) $('#use').onclick = () => { sheet.close(); update(withHotel(t, h), 'Logement enregistré, trajets recalculés'); };
 }
 
 function redoSheet() {
