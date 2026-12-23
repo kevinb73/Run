@@ -1,7 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { hoursFor, visitState } from '../app/voyage/js/hours.js';
-import { planTrip, repaceDay, schedule, spareTime, suggestions, markGems, meters, travel, weekdayOf, baseDuration, PACES } from '../app/voyage/js/engine.js';
+import { planTrip, repaceDay, schedule, spareTime, suggestions, markGems, meters, travel, weekdayOf, baseDuration, flightWindow, countDays, orderStops, insertStop, isFoodMarket, PACES } from '../app/voyage/js/engine.js';
+import { readFileSync, existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { dayRows, pdfName } from '../app/voyage/js/pdf.js';
+import { toFood, rankFood, breaks, foodLabel } from '../app/voyage/js/food.js';
 import { toPlaces, categorize, merge, dedupe, fetchPlaces } from '../app/voyage/js/api.js';
 
 let seed = 7;
@@ -37,7 +41,7 @@ test('planning : rythmes respectés, sans doublon ni porte close', () => {
       const s = schedule(d, hotel, pace, weekdayOf(t.date, i));
       assert.equal(s.over, 0);
       assert.ok(!s.items.some((x) => x.warn), 'aucune visite fermée');
-      assert.equal(s.items.filter((x) => x.type === 'lunch').length, 1, 'une pause déjeuner');
+      assert.equal(s.items.filter((x) => x.type === 'lunch' || x.feast).length, 1, 'une pause déjeuner, sur un marché ou non');
     });
   }
 });
@@ -137,4 +141,105 @@ test('temps sur place : compté dans la journée, modifiable, déjeuner inclus d
   assert.ok(long.end > short.end && long.over > 0, 'la suite est décalée et le dépassement signalé');
   const t = repaceDay(base({ nbDays: 1, pool: [], days: [{ ...day, stops: [near('a', 240), near('b')] }] }), 0, 'chill');
   assert.deepEqual(ids(t), ['a'], 'alléger garde la longue visite choisie');
+});
+
+test('vols : arrivée à 10 h = vraie première journée, départ à 10 h = dernier jour sans visite', () => {
+  assert.equal(countDays('2027-03-26', '2027-03-29'), 4, 'changement d’heure compris');
+  const go = (land, leave, pace = 'chill') => planTrip(base({ pace, land, leave, ...flightWindow({ land, leave, transfer: 45 }) }));
+  const t = go(600, 600);
+  assert.equal(t.days[0].start, 690, 'atterrissage 10 h, visites dès 11 h 30');
+  assert.ok(t.days[0].stops.length >= 2);
+  assert.equal(t.days[3].stops.length, 0);
+  assert.equal(go(1380, null).days[0].stops.length, 0, 'arrivée à 23 h');
+  assert.ok(go(null, 1200).days[3].stops.length >= 2, 'décollage à 20 h : la journée compte');
+  const noon = go(null, 885, 'normal').days[3]; // au logement à 12 h
+  assert.ok(noon.stops.length >= 1, 'matinée utilisable avant un vol de 14 h 45');
+  for (const pace of Object.keys(PACES)) for (let h = 0; h < 1440; h += 45) {
+    const x = go(h, h, pace);
+    x.days.forEach((d, i) => { if (d.stops.length) assert.equal(schedule(d, hotel, pace, weekdayOf(x.date, i)).over, 0, `${pace} ${h}`); });
+  }
+});
+
+test('PDF : vols, visites et horaires du programme, nom de fichier propre', () => {
+  const t = planTrip(base({ land: 600, leave: 600, ...flightWindow({ land: 600, leave: 600, transfer: 45 }) }));
+  const first = dayRows(t, 0);
+  assert.equal(first[0].title, 'Atterrissage');
+  assert.deepEqual(first.filter((r) => r.main).map((r) => r.title), t.days[0].stops.map((p) => p.name));
+  assert.deepEqual(dayRows(t, 3).map((r) => r.title), ["Départ pour l'aéroport", 'Décollage']);
+  assert.equal(pdfName({ hotel: { city: 'Séville' }, date: '2027-05-04' }), 'Seville-2027-05-04.pdf');
+  assert.equal(pdfName({ hotel: { city: '東京' } }), 'voyage.pdf');
+});
+
+test('Flâne hors ligne : tous les fichiers mis en cache existent', () => {
+  const sw = readFileSync('app/voyage/sw.js', 'utf8');
+  for (const [, f] of sw.matchAll(/'(\.\.?\/[^']+)'/g)) assert.ok(existsSync(`app/voyage/${f}`), f);
+  for (const f of ['app', 'engine', 'hours', 'api', 'pdf', 'food']) assert.ok(sw.includes(`./js/${f}.js`), f);
+});
+
+test('marché alimentaire : placé à midi, il remplace la pause déjeuner', () => {
+  const at = (name, cat, dLat, hours = '') => ({ id: name, name, cat, lat: hotel.lat + dLat, lon: hotel.lon, dur: 45, links: 5, hours });
+  const market = at('Mercado de Triana', 'market', 0.002);
+  const stops = [market, at('Arènes', 'monument', 0.006), at('Tour', 'monument', 0.009)];
+  for (const pace of ['chill', 'normal']) { // en cadencé, deux visites courtes finissent bien avant midi
+    const day = { start: PACES[pace].start, end: PACES[pace].end, stops: [] };
+    const run = (list) => schedule({ ...day, stops: orderStops(hotel, list, 2, day, pace) }, hotel, pace, 2).items;
+    const items = run(stops);
+    const m = items.find((x) => x.p === market);
+    assert.ok(m.feast && m.at >= 705 && m.at <= 870, `${pace} ${m.at}`);
+    assert.ok(!items.some((x) => x.type === 'lunch'), 'pas de second déjeuner');
+    const morning = run([at('Mercado', 'market', 0.002, '08:00-11:30'), ...stops.slice(1)]);
+    assert.ok(!morning.some((x) => x.feast || x.warn), 'marché fermé à midi : visité le matin');
+  }
+  for (const n of ['Marché aux puces', 'Mercado de las Flores', 'Feira da Ladra']) assert.ok(!isFoodMarket(at(n, 'market', 0)), n);
+  assert.ok(isFoodMarket(at('Marché de Campo de Ourique', 'market', 0)));
+});
+
+test('ordre choisi à la main : respecté ensuite', () => {
+  const t = planTrip(base({ pace: 'normal' }));
+  const d = t.days[1];
+  const swapped = [d.stops[1], d.stops[0], ...d.stops.slice(2)];
+  const day = { ...d, stops: swapped, manual: true };
+  assert.deepEqual(orderStops(hotel, swapped, 2, day, 'normal'), swapped);
+  const extra = suggestions(t, 1)[0].p;
+  assert.deepEqual(insertStop(hotel, day, extra, 2, 'normal').filter((p) => p !== extra), swapped);
+});
+
+test('Flâne : chaque fichier JavaScript est syntaxiquement valide', () => {
+  for (const f of ['app', 'engine', 'hours', 'api', 'pdf', 'food']) execFileSync(process.execPath, ['--check', `app/voyage/js/${f}.js`], { stdio: 'pipe' });
+  execFileSync(process.execPath, ['--check', 'app/voyage/sw.js'], { stdio: 'pipe' });
+});
+
+test('pause gourmande : l’après-midi, sans jamais faire déborder la journée', () => {
+  for (const pace of ['chill', 'normal']) {
+    const t = planTrip(base({ pace }));
+    const plans = t.days.map((d, i) => schedule(d, hotel, pace, weekdayOf(t.date, i)));
+    const snacks = plans.flatMap((s) => s.items.filter((x) => x.type === 'snack'));
+    assert.ok(snacks.length >= 3, `${pace} ${snacks.length}`);
+    assert.ok(snacks.every((x) => x.at >= 870 && x.at <= 1090) && plans.every((s) => !s.over));
+  }
+  const stop = { id: 'a', name: 'a', lat: hotel.lat, lon: hotel.lon, cat: 'museum', dur: 90, links: 1, hours: '', mine: 180 };
+  const tight = { start: 780, end: 1070, stops: [stop] };
+  assert.ok(!schedule(tight, hotel, 'chill', 1).over && !schedule(tight, hotel, 'chill', 1).items.some((x) => x.type === 'snack'));
+});
+
+test('où manger : cuisine locale devant, chaînes et portes closes écartées, rien d’inventé', () => {
+  const el = (id, tags, d = 0.001) => ({ type: 'node', id, lat: 37.39 + d, lon: -5.99, tags });
+  const list = toFood([
+    el(1, { name: 'Bodega', amenity: 'restaurant', cuisine: 'tapas;spanish', opening_hours: '12:00-16:00' }),
+    el(2, { name: 'Pizza Go', amenity: 'restaurant', cuisine: 'pizza' }),
+    el(3, { name: 'Fermé', amenity: 'restaurant', cuisine: 'spanish', opening_hours: '19:00-23:00' }),
+    el(4, { name: 'Chaîne', amenity: 'cafe', brand: 'X' }),
+    el(5, { name: 'La Plaza', amenity: 'cafe', outdoor_seating: 'yes' }, 0.002),
+    el(6, { name: 'Café sans rien', amenity: 'cafe' }),
+    el(7, { name: 'Loin', amenity: 'restaurant', cuisine: 'spanish' }, 0.02),
+    el(8, { name: 'Face au site', amenity: 'restaurant', cuisine: 'tapas;spanish', opening_hours: '12:00-16:00' }, 0.003),
+  ]);
+  const spot = { lat: 37.39, lon: -5.99, at: 780 };
+  const opt = { country: 'es', weekday: 2, sights: [{ lat: 37.393, lon: -5.99 }] };
+  const lunch = rankFood(list, 'lunch', spot, opt);
+  assert.deepEqual(lunch.map((p) => p.name), ['Bodega', 'Face au site', 'Pizza Go']);
+  assert.equal(foodLabel(lunch[0]), 'Tapas, en retrait des grands sites, ouvert à cette heure');
+  assert.deepEqual(rankFood(list, 'snack', { ...spot, at: 960 }, opt).map((p) => p.name), ['La Plaza', 'Café sans rien']);
+  const plan = { items: [{ type: 'stop', p: { lat: 1, lon: 2 } }, { type: 'lunch', at: 750, dur: 60 }] };
+  assert.equal(breaks(plan, hotel).lunch.key, 'lunch:1.000,2.000');
 });

@@ -1,5 +1,6 @@
 // Sources ouvertes, sans clé : Photon (adresses), Overpass / OpenStreetMap (lieux), Wikidata (notoriété, photos), Wikipédia (textes).
 import { CATS, baseDuration, markGems, meters } from './engine.js';
+import { toFood } from './food.js';
 
 const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
 
@@ -22,7 +23,7 @@ async function nominatim(q, near) {
     const street = [a.house_number, a.road].filter(Boolean).join(' ');
     const label = name && name !== a.road ? name : street || full.split(',')[0];
     const city = a.city || a.town || a.village || a.municipality || a.county || label;
-    return { lat: +lat, lon: +lon, name: label, city, area: ['city', 'town', 'village', 'municipality'].includes(kind), detail: [...new Set([a.suburb, city, a.country])].filter((x) => x && x !== label).join(', ') };
+    return { lat: +lat, lon: +lon, name: label, city, cc: a.country_code || '', area: ['city', 'town', 'village', 'municipality'].includes(kind), detail: [...new Set([a.suburb, city, a.country])].filter((x) => x && x !== label).join(', ') };
   });
 }
 
@@ -34,7 +35,7 @@ async function photon(q, near) {
     const name = p.name || street || p.city || '';
     const city = p.city || (['city', 'town', 'village'].includes(p.osm_value) ? p.name : '') || p.county || p.state || '';
     const detail = [...new Set([p.name ? street : '', p.district, p.city, p.country])].filter((x) => x && x !== name).join(', ');
-    return { lat: geometry.coordinates[1], lon: geometry.coordinates[0], name, city: city || name, detail, area: ['city', 'town', 'village'].includes(p.osm_value) || p.type === 'city' };
+    return { lat: geometry.coordinates[1], lon: geometry.coordinates[0], name, city: city || name, cc: (p.countrycode || '').toLowerCase(), detail, area: ['city', 'town', 'village'].includes(p.osm_value) || p.type === 'city' };
   }).filter((r) => r.name);
 }
 
@@ -188,9 +189,10 @@ ${INFO_WHERE}
   });
 }
 
+const fromOsm = (hotel, radius) => overpass(overpassQuery(hotel, radius));
+
 /** Interroge le serveur principal, puis un miroir en parallèle s'il tarde. */
-async function fromOsm(hotel, radius) {
-  const data = overpassQuery(hotel, radius);
+async function overpass(data) {
   const ask = async (url, wait) => {
     await new Promise((ok) => { setTimeout(ok, wait); });
     const raw = await getJson(url, { method: 'POST', body: new URLSearchParams({ data }) }, 30000 - wait);
@@ -255,6 +257,22 @@ export async function fetchPlaces(hotel, radius, onStep = () => {}) {
   const top = pool.filter((p) => !p.gem).sort((a, b) => b.links - a.links).slice(0, 120);
   const gems = pool.filter((p) => p.gem).sort((a, b) => richness(b) - richness(a)).slice(0, 180);
   return { rated: rated && !failed, osm, places: [...top, ...gems].map(({ q, key, pre, ...p }) => p) };
+}
+
+export function foodQuery(spots) {
+  const parts = spots.map(({ lat, lon, type }) => {
+    const a = `(around:450,${lat.toFixed(4)},${lon.toFixed(4)})[name][!brand]`;
+    return type === 'lunch' ? `nwr${a}[amenity=restaurant];\nnwr${a}[amenity~"^(bar|pub|cafe)$"][cuisine];\nnwr${a}[amenity~"^(bar|pub)$"][food=yes];`
+      : `nwr${a}[amenity~"^(cafe|ice_cream)$"];\nnwr${a}[shop=pastry];\nnwr${a}[amenity~"^(bar|pub)$"][outdoor_seating][outdoor_seating!=no];`;
+  });
+  return `[out:json][timeout:25];\n(\n${parts.join('\n')}\n);\nout tags center 3000;`;
+}
+
+/** Restaurants et cafés autour des pauses, par petits lots. */
+export async function fetchFood(spots) {
+  const out = [];
+  for (let i = 0; i < spots.length; i += 6) out.push(...toFood(await overpass(foodQuery(spots.slice(i, i + 6)))));
+  return out;
 }
 
 /** Résumé Wikipédia d'un lieu, à la demande. */

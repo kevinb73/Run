@@ -1,9 +1,11 @@
 // Interface : accueil (questionnaire), planning, feuilles de détail. Tout est stocké sur le téléphone.
 import {
-  CATS, PACES, MIXES, LIKES, planTrip, repaceDay, schedule, suggestions, spareTime, orderStops, weekdayOf, clock, meters, visitMinutes,
+  CATS, PACES, MIXES, LIKES, planTrip, repaceDay, schedule, suggestions, spareTime, orderStops, insertStop, weekdayOf, clock, meters, visitMinutes, flightWindow, countDays,
 } from './engine.js';
-import { searchAddress, fetchPlaces, fetchSummary } from './api.js';
+import { searchAddress, fetchPlaces, fetchSummary, fetchFood } from './api.js';
 import { hoursFor } from './hours.js';
+import { tripPdf } from './pdf.js';
+import { breaks, rankFood, foodLabel } from './food.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -29,15 +31,83 @@ function toast(msg, onUndo) {
 const km = (m) => (m < 950 ? `${Math.round(m / 50) * 50} m` : `${(m / 1000).toFixed(1).replace('.', ',')} km`);
 const dur = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${String(m % 60).padStart(2, '0')}` : ''}`);
 const legText = (l) => (l.mode === 'walk' ? `${l.min} min à pied` : `Environ ${l.min} min en transports`);
-const dayDate = (date, i, opt) => { const [y, m, d] = date.split('-').map(Number); return new Date(y, m - 1, d + i).toLocaleDateString('fr-FR', opt); };
+const dayDate = (date, i, opt) => { const [y, m, d] = date.split('-').map(Number); return new Date(y, m - 1, d + i).toLocaleDateString('fr-FR', opt).replace(/\b1 (?=\p{L}{3})/u, '1er '); };
 const thumb = (p) => (p.img ? `<img src="${esc(p.img)}" alt="" loading="lazy">` : '<span class="ph"></span>');
 const meta = (p) => `${p.gem ? '<span class="gem">Pépite</span> ' : ''}<span class="muted small">${CATS[p.cat].label}</span>`;
 const mapsPoint = (p) => (p.cat === 'custom' ? `${p.lat},${p.lon}` : `${p.name}, ${p.lat},${p.lon}`);
 const goLink = (p) => `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lon}`;
 const infoLink = (p) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapsPoint(p))}`;
+const asTime = (min) => (min == null ? '' : `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`);
+const MAX_DAYS = 21;
+
+/** Champs « dates et vols », communs à l'accueil et à la modification d'un voyage. */
+const stayFields = (t = {}) => `
+  <div class="two"><div class="field"><label for="from">Du</label><input type="date" id="from" value="${t.date || ''}"></div>
+    <div class="field"><label for="to">Au</label><input type="date" id="to" value="${t.date ? isoPlus(t.date, t.nbDays - 1) : ''}"></div></div>
+  <div class="field"><div class="two"><div class="field"><label for="land">Atterrissage aller</label><input type="time" id="land" value="${asTime(t.land)}"></div>
+    <div class="field"><label for="leave">Décollage retour</label><input type="time" id="leave" value="${asTime(t.leave)}"></div></div>
+    <p class="small muted">Facultatif, en heure locale. Le premier et le dernier jour s'adaptent à tes vols.</p></div>
+  <div class="field"><label for="transfer">Trajet aéroport – logement</label><select id="transfer">${[20, 30, 45, 60, 90, 120].map((m) => `<option value="${m}" ${m === (t.transfer ?? 45) ? 'selected' : ''}>${dur(m)}</option>`).join('')}</select></div>`;
+
+const isoPlus = (date, n) => { const [y, m, d] = date.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
+
+function bindStay() {
+  const sync = () => {
+    const from = $('#from').value;
+    $('#to').min = from;
+    if (from && (!$('#to').value || $('#to').value < from)) $('#to').value = isoPlus(from, 2);
+  };
+  $('#from').onchange = sync;
+  $('#to').min = $('#from').value;
+}
+
+/** Lit les champs : { error } ou les données du séjour. */
+function readStay() {
+  const [date, to] = [$('#from').value, $('#to').value];
+  if (!date || !to) return { error: 'Indique tes dates de séjour.' };
+  const nbDays = countDays(date, to);
+  if (nbDays < 1) return { error: 'La date de fin est avant la date de début.' };
+  if (nbDays > MAX_DAYS) return { error: `Le séjour est limité à ${MAX_DAYS} jours.` };
+  const flights = { land: hm($('#land').value), leave: hm($('#leave').value), transfer: +$('#transfer').value };
+  if (nbDays === 1 && flights.land != null && flights.leave != null && flights.leave <= flights.land) return { error: 'Le décollage est avant l\'atterrissage.' };
+  return { date, nbDays, ...flights, ...flightWindow(flights) };
+}
 const hm = (v) => { if (!v) return null; const [h, m] = v.split(':').map(Number); return h * 60 + m; };
 
-/* ---------- Accueil ---------- */
+/* ---------- Onglets : recherche et voyages ---------- */
+const lastDay = (t) => (t.date ? isoPlus(t.date, t.nbDays - 1) : '');
+const localToday = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+const tabs = (on) => `<nav class="tabs" aria-label="Navigation"><a href="#/" ${on === 'search' ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/></svg>Rechercher</a><a href="#/voyages" ${on === 'trips' ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="8" width="17" height="12" rx="2"/><path d="M9 8V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V8M8.5 8v12M15.5 8v12"/></svg>Mes voyages</a></nav>`;
+
+/** Onglet « Mes voyages » : à venir (le plus proche d'abord), puis passés. */
+function tripsPage() {
+  map?.remove(); map = null;
+  const today = localToday();
+  const past = (t) => t.date && lastDay(t) < today;
+  const card = (t) => {
+    const stops = t.days.flatMap((d) => d.stops);
+    const cover = stops.filter((p) => p.img).sort((x, y) => y.links - x.links)[0];
+    const when = t.date ? `Du ${dayDate(t.date, 0, { day: 'numeric', month: 'long' })} au ${dayDate(t.date, t.nbDays - 1, { day: 'numeric', month: 'long', year: 'numeric' })}` : `${t.nbDays} jours, sans date`;
+    return `<li class="card"><a href="#/${esc(t.id)}">${cover ? `<img class="cover" src="${esc(cover.img)}" alt="" loading="lazy">` : ''}<div><h2>${esc(t.hotel.city)}</h2><p>${when}</p><p class="small muted">${stops.length} visite${stops.length > 1 ? 's' : ''}, rythme ${PACES[t.pace].label.toLowerCase()}</p></div></a>
+      <div class="cardacts"><button class="btn" data-pdf="${esc(t.id)}" aria-label="PDF du voyage ${esc(t.hotel.city)}">Programme PDF</button><button class="link" data-del="${esc(t.id)}" aria-label="Supprimer le voyage ${esc(t.hotel.city)}">Supprimer</button></div></li>`;
+  };
+  const next = trips.filter((t) => !past(t)).sort((x, y) => (x.date || '9999').localeCompare(y.date || '9999'));
+  const old = trips.filter(past).sort((x, y) => y.date.localeCompare(x.date));
+  view.innerHTML = `<header class="top"><h1 style="padding:10px 8px">Mes voyages</h1></header><div class="wrap tabbed">
+    ${next.length ? `<ul class="cards">${next.map(card).join('')}</ul>` : `<div class="empty"><h2>${old.length ? 'Aucun voyage à venir' : 'Aucun voyage pour l\'instant'}</h2><p class="muted">Tes programmes seront enregistrés ici automatiquement.</p><a class="btn main" href="#/">Préparer un voyage</a></div>`}
+    ${old.length ? `<details><summary>Voyages passés (${old.length})</summary><ul class="cards">${old.map(card).join('')}</ul></details>` : ''}</div>${tabs('trips')}`;
+  $$('[data-pdf]').forEach((b) => { b.onclick = () => pdfSheet(trips.find((t) => t.id === b.dataset.pdf)); });
+  $$('[data-del]').forEach((b) => {
+    b.onclick = () => {
+      const before = trips;
+      const again = () => { if (location.hash === '#/voyages') tripsPage(); };
+      trips = trips.filter((t) => t.id !== b.dataset.del); save(); again();
+      toast('Voyage supprimé', () => { trips = before; save(); again(); });
+    };
+  });
+}
+
 function home() {
   map?.remove(); map = null;
   let hotel = null;
@@ -45,24 +115,25 @@ function home() {
   view.innerHTML = `
   <header class="hero"><svg viewBox="0 0 220 260" aria-hidden="true"><path d="M10 250C130 250 60 160 130 150S110 60 180 50" fill="none" stroke="#3f8a90" stroke-width="7" stroke-linecap="round" stroke-dasharray="1 17"/><circle cx="180" cy="50" r="22" fill="#ffcb2e"/></svg>
     <h1>Flâne</h1><p>Ton adresse, ton rythme. Le planning se fait tout seul.</p></header>
-  <form class="wrap" id="form">
-    ${trips.length ? `<section><h2>Mes voyages</h2><div class="trips">${trips.map((t) => `<div class="trip"><a href="#/${esc(t.id)}"><h3>${esc(t.hotel.city)}</h3><span class="small muted">${t.nbDays} jour${t.nbDays > 1 ? 's' : ''}${t.date ? `, dès le ${dayDate(t.date, 0, { day: 'numeric', month: 'long' })}` : ''}</span></a><button type="button" class="link" data-del="${esc(t.id)}" aria-label="Supprimer le voyage ${esc(t.hotel.city)}">Supprimer</button></div>`).join('')}</div></section><h2>Nouveau voyage</h2>` : ''}
-    <div class="field"><label for="addr">Où vas-tu ?</label>
+  <form class="wrap tabbed" id="form">
+    <div class="step" id="s1"><div class="field"><label for="addr">Où vas-tu ?</label>
       <div id="pickBox"><input type="search" id="addr" placeholder="Ville, ou adresse de ton logement" autocomplete="off" enterkeyhint="search"><div class="results" id="res"></div>
       <p class="small muted">La ville suffit. Avec l'adresse de ton logement, les trajets partent de chez toi.</p></div>
       <div id="chosen" class="chosen" hidden></div></div>
-    <div class="two"><div class="field"><label for="date">Arrivée</label><input type="date" id="date"></div>
-      <div class="field"><label for="nb">Durée</label><select id="nb">${Array.from({ length: 10 }, (_, i) => `<option value="${i + 1}" ${i === 2 ? 'selected' : ''}>${i + 1} jour${i ? 's' : ''}</option>`).join('')}</select></div></div>
+    ${stayFields()}</div>
+    <div class="step" id="s2" hidden><div class="chosen"><div id="recap"></div><button type="button" class="link" id="prev">Modifier</button></div>
     <fieldset class="field"><legend>À quel rythme ?</legend><div class="opts">${radios('pace', PACES, 'chill')}</div></fieldset>
     <fieldset class="field"><legend>Quel genre de visites ?</legend><div class="opts">${radios('mix', MIXES, 'mix')}</div></fieldset>
     <fieldset class="field"><legend>Ce que tu préfères (facultatif)</legend><div class="chips">${Object.entries(LIKES).map(([k, l]) => `<label class="chip"><input type="checkbox" name="like" value="${k}">${l}</label>`).join('')}</div></fieldset>
-    <details><summary>Plus de réglages</summary><div class="field"><label for="radius">Distance maximale</label><select id="radius"><option value="2500">Tout à pied (2,5 km)</option><option value="5000" selected>Toute la ville (5 km)</option><option value="10000">Et les environs (10 km)</option></select>
-      <div class="two" style="margin-top:10px"><div class="field"><label for="first">1er jour dès</label><input type="time" id="first"></div><div class="field"><label for="last">Dernier jour jusqu'à</label><input type="time" id="last"></div></div></div></details>
+    <details><summary>Plus de réglages</summary><div class="field"><label for="radius">Distance maximale</label><select id="radius"><option value="2500">Tout à pied (2,5 km)</option><option value="5000" selected>Toute la ville (5 km)</option><option value="10000">Et les environs (10 km)</option></select></div></details></div>
     <p id="err" class="bad" role="alert" hidden></p>
-    <button class="btn main wide">Créer mon planning</button>
+    <button class="btn main wide" id="go">Continuer</button>
     <p class="small muted">Lieux : © contributeurs OpenStreetMap, Wikidata, Wikipédia. Tes voyages restent sur ton téléphone.</p>
-  </form>`;
+  </form>${tabs('search')}`;
+  const step = (n) => { $('#s1').hidden = n !== 1; $('#s2').hidden = n !== 2; $('#go').textContent = n === 1 ? 'Continuer' : 'Créer mon planning'; scrollTo(0, 0); };
+  $('#prev').onclick = () => step(1);
 
+  bindStay();
   const err = (m) => { $('#err').textContent = m; $('#err').hidden = !m; };
   let timer; let seq = 0;
   const search = async () => {
@@ -87,16 +158,21 @@ function home() {
     timer = setTimeout(search, 450);
   };
   $('#addr').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(timer); search(); } };
-  $$('[data-del]').forEach((b) => {
-    b.onclick = () => { const old = trips; trips = trips.filter((t) => t.id !== b.dataset.del); save(); home(); toast('Voyage supprimé', () => { trips = old; save(); home(); }); };
-  });
   $('#form').onsubmit = async (e) => {
     e.preventDefault();
     if (!hotel) { err('Choisis ta ville ou ton adresse dans la liste proposée.'); $('#addr').focus(); return; }
+    const stay = readStay();
+    if (stay.error) { err(stay.error); return; }
+    err('');
+    if ($('#s2').hidden) {
+      $('#recap').innerHTML = `<b>${esc(hotel.city)}</b><br><span class="small muted">Du ${dayDate(stay.date, 0, { day: 'numeric', month: 'long' })} au ${dayDate(stay.date, stay.nbDays - 1, { day: 'numeric', month: 'long' })}</span>`;
+      step(2);
+      return;
+    }
     const f = new FormData(e.target);
     const trip = {
-      id: Date.now().toString(36), hotel, date: $('#date').value, nbDays: +$('#nb').value, pace: f.get('pace'), mix: f.get('mix'), likes: f.getAll('like'),
-      radius: +$('#radius').value, firstStart: hm($('#first').value), lastEnd: hm($('#last').value), banned: [], days: [],
+      id: Date.now().toString(36), hotel, ...stay, pace: f.get('pace'), mix: f.get('mix'), likes: f.getAll('like'),
+      radius: +$('#radius').value, banned: [], days: [],
     };
     await create(trip);
   };
@@ -110,6 +186,7 @@ async function create(trip) {
     const done = planTrip({ ...trip, pool: places });
     trips = [done, ...trips];
     save();
+    navigator.storage?.persist?.().catch(() => {}); // demande au téléphone de ne pas effacer les voyages
     location.hash = `#/${done.id}`;
     if (!osm) toast('Service de cartes saturé : lieux sans horaires cette fois. Recrée le voyage plus tard pour les avoir.');
     else if (!rated) toast('Notoriété des lieux indisponible : le tri est moins fin que d\'habitude.');
@@ -128,10 +205,71 @@ function update(next, msg) {
   const old = trips;
   trips = trips.map((t) => (t.id === next.id ? next : t));
   save(); render();
-  if (msg) toast(msg, () => { trips = old; save(); render(); });
+  if (msg) toast(msg, () => { trips = old; save(); if (!current) return; current.day = Math.min(current.day, trip().nbDays - 1); render(); });
 }
-const withDay = (t, i, stops) => ({ ...t, days: t.days.map((d, k) => (k === i ? { ...d, stops } : d)) });
-const insert = (t, i, p) => { const d = t.days[i]; return withDay(t, i, orderStops(t.hotel, [...d.stops, { ...p, pinned: true }], weekdayOf(t.date, i), d, d.pace)); };
+const withDay = (t, i, stops, more = {}) => ({ ...t, days: t.days.map((d, k) => (k === i ? { ...d, stops, ...more } : d)) });
+/** Intervertit les visites k et k + 1 ; cet ordre n'est ensuite plus modifié automatiquement. */
+const swapStops = (t, i, k) => { const s = [...t.days[i].stops]; [s[k], s[k + 1]] = [s[k + 1], s[k]]; return withDay(t, i, s, { manual: true }); };
+const insert = (t, i, p) => { const d = t.days[i]; return withDay(t, i, insertStop(t.hotel, d, { ...p, pinned: true }, weekdayOf(t.date, i), d.pace)); };
+
+/* ---------- Où manger ---------- */
+const foodState = {}; // par voyage : 'loading' | 'failed'
+const dayBreaks = (t, i) => breaks(schedule(t.days[i], t.hotel, t.days[i].pace, weekdayOf(t.date, i)), t.hotel);
+
+/** Cherche en arrière-plan les adresses manquantes pour toutes les pauses du séjour, puis les garde hors ligne. */
+async function loadFood(id, retry = false) {
+  const t = trips.find((x) => x.id === id);
+  if (!t || foodState[id] === 'loading' || (foodState[id] === 'failed' && !retry)) return;
+  const spots = [...new Map(t.days.flatMap((_, i) => Object.entries(dayBreaks(t, i)).map(([type, s]) => [s.key, { ...s, type }]))).values()].filter((s) => !t.food?.[s.key]);
+  if (!spots.length) return;
+  foodState[id] = 'loading';
+  try {
+    const found = await fetchFood(spots);
+    const near = (s) => found.filter((p) => meters(p, s) < 500 && (s.type === 'lunch' ? p.food : p.kind !== 'restaurant'))
+      .sort((a, b) => (s.type === 'snack' ? b.terrace - a.terrace : 0) || b.filled - a.filled || meters(a, s) - meters(b, s)).slice(0, 40);
+    const food = Object.fromEntries(spots.map((s) => [s.key, near(s)]));
+    trips = trips.map((x) => (x.id === id ? { ...x, food: { ...x.food, ...food } } : x));
+    save();
+    foodState[id] = '';
+  } catch { foodState[id] = 'failed'; }
+  if (current?.id === id) render();
+}
+
+/** Adresses triées pour une pause ; null si elles ne sont pas encore connues. */
+function foodFor(t, i, spot, type, limit) {
+  const list = t.food?.[spot.key];
+  if (!list) return null;
+  const stops = t.days[i].stops;
+  return rankFood(list, type, spot, { country: t.hotel.cc, weekday: weekdayOf(t.date, i), sights: [...t.pool, ...stops].filter((p) => p.links >= 30 && !/park|bridge/.test(p.cat)), limit });
+}
+const pickOf = (day, spot, type) => (day.eat?.[type]?.key === spot.key ? day.eat[type].p : null);
+const foodSearch = (spot, type) => `https://www.google.com/maps/search/${encodeURIComponent(type === 'lunch' ? 'restaurant' : 'café terrasse')}/@${spot.lat},${spot.lon},17z`;
+const BREAK = { lunch: 'Pause déjeuner', snack: 'Pause gourmande' };
+
+function breakRow(t, i, x, spot) {
+  const pick = pickOf(t.days[i], spot, x.type);
+  const ideas = pick ? null : foodFor(t, i, spot, x.type, 3);
+  const body = pick ? `<b>${esc(pick.name)}</b><br><span class="small muted">${esc(foodLabel(pick))}</span>`
+    : ideas?.length ? `<span class="small">${ideas.map((p) => esc(p.name)).join(', ')}</span>`
+      : `<span class="small muted">${ideas ? 'Aucune adresse repérée tout près' : foodState[t.id] === 'failed' ? 'Adresses indisponibles pour le moment' : 'Recherche d\'adresses…'}</span>`;
+  return `<li class="fixed eat"><span class="t">${clock(x.at)}</span><button data-eat="${x.type}"><span>${BREAK[x.type]}, ${dur(x.dur)}<br>${body}</span><span class="link">${pick ? 'Voir' : 'Idées'}</span></button></li>`;
+}
+
+function eatSheet(type) {
+  const t = trip(); const i = current.day; const day = t.days[i];
+  const spot = dayBreaks(t, i)[type];
+  if (!spot) return;
+  const rows = foodFor(t, i, spot, type, 10);
+  const pick = pickOf(day, spot, type);
+  const setPick = (p) => ({ ...t, days: t.days.map((d, k) => (k === i ? { ...d, eat: { ...d.eat, [type]: p && { key: spot.key, p } } } : d)) });
+  open(BREAK[type], `<p class="muted small">Vers ${clock(spot.at)}, à quelques minutes de ta visite. ${rows?.length ? 'Triés par cuisine locale, terrasse, distance et calme. Les notes et les prix sont sur Google Maps.' : ''}</p>
+    ${rows === null ? `<p class="note">${foodState[t.id] === 'failed' ? 'Le service de cartes ne répond pas.' : 'Recherche en cours…'}</p><button class="btn" id="again">Réessayer</button>` : rows.length ? '' : '<p class="note">Aucune adresse repérée tout près.</p>'}
+    <div>${(rows ?? []).map((p, n) => `<div class="place"><h3>${esc(p.name)}</h3><p class="small muted">${esc(foodLabel(p))}. ${km(p.m)} à pied.</p><div class="grid2"><button class="btn ${pick?.id === p.id ? 'main' : ''}" data-n="${n}">${pick?.id === p.id ? 'Choisi' : 'Choisir'}</button><a class="btn" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${p.name}, ${t.hotel.city}`)}" target="_blank" rel="noopener">Avis et prix</a></div></div>`).join('')}</div>
+    ${pick ? '<button class="btn wide" id="unpick">Annuler mon choix</button>' : ''}<a class="btn wide" href="${foodSearch(spot, type)}" target="_blank" rel="noopener">Chercher autour sur Google Maps</a>`);
+  if ($('#again')) $('#again').onclick = () => { sheet.close(); loadFood(t.id, true); render(); };
+  if ($('#unpick')) $('#unpick').onclick = () => { sheet.close(); update(setPick(null)); };
+  $$('[data-n]', sheet).forEach((b) => { b.onclick = () => { const p = rows[+b.dataset.n]; sheet.close(); update(setPick(p), `${p.name} ajouté au programme`); }; });
+}
 
 function render() {
   const t = trip();
@@ -139,10 +277,11 @@ function render() {
   const day = t.days[i];
   const plan = schedule(day, t.hotel, day.pace, weekdayOf(t.date, i));
   const scroll = scrollY;
+  const spots = breaks(plan, t.hotel);
   const daysLeft = $('.days')?.scrollLeft || 0;
   if (!$('#map')) {
     map?.remove();
-    view.innerHTML = '<header class="top"><a class="link" href="#/" style="line-height:44px">Voyages</a><h1></h1><button class="link" id="redo">Refaire</button></header><div id="map"></div><nav class="days" aria-label="Jours"></nav><div class="trippage"></div><div class="dock"><button class="btn main wide" id="spare">J\'ai un peu de temps</button></div>';
+    view.innerHTML = '<header class="top"><a class="link" href="#/voyages" style="line-height:44px">Voyages</a><h1></h1><button class="link" id="redo">Refaire</button></header><div id="map"></div><nav class="days" aria-label="Jours"></nav><div class="trippage"></div><div class="dock"><button class="btn main wide" id="spare">J\'ai un peu de temps</button></div>';
     map = L.map('map', { zoomControl: false });
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
     map.pins = L.layerGroup().addTo(map);
@@ -155,25 +294,32 @@ function render() {
   $$('.days button').forEach((b) => { b.onclick = () => { current.day = +b.dataset.d; render(); }; });
 
   const pts = day.stops;
+  const landing = i === 0 && t.land != null;
+  const leaving = i === t.nbDays - 1 && t.leave != null;
+  const flightDay = landing || leaving;
   const route = pts.length ? `https://www.google.com/maps/dir/?api=1&origin=${t.hotel.lat},${t.hotel.lon}&destination=${t.hotel.lat},${t.hotel.lon}&travelmode=walking&waypoints=${encodeURIComponent(pts.map((p) => `${p.lat},${p.lon}`).join('|'))}` : '';
   const unknown = plan.items.filter((x) => x.type === 'stop' && !x.known && x.p.cat !== 'custom' && !['viewpoint', 'square', 'street', 'beach', 'monument'].includes(x.p.cat)).length;
   $('.trippage').innerHTML = `<div class="dayhead"><h2>${t.date ? esc(dayDate(t.date, i, { weekday: 'long', day: 'numeric', month: 'long' })) : `Jour ${i + 1}`}</h2>
-      <p class="muted">${pts.length ? `${pts.length} visite${pts.length > 1 ? 's' : ''}, ${dur(plan.onSite)} sur place, ${km(plan.walked)} à pied, retour vers ${clock(plan.end)}` : 'Journée libre'}</p>
+      <p class="muted">${pts.length ? `${pts.length} visite${pts.length > 1 ? 's' : ''}, ${dur(plan.onSite)} sur place, ${km(plan.walked)} à pied, retour vers ${clock(plan.end)}` : flightDay ? 'Pas de visite prévue : pas assez de temps avec ton vol.' : 'Journée libre'}</p>
       <div class="seg" role="group" aria-label="Rythme de la journée">${Object.entries(PACES).map(([k, p]) => `<button data-pace="${k}" aria-pressed="${k === day.pace}">${p.label}</button>`).join('')}</div>
       ${plan.over > 15 && pts.length ? `<p class="note">Journée chargée : elle dépasse de ${dur(plan.over)} le rythme ${PACES[day.pace].label.toLowerCase()}. </p><button class="btn" id="fit">Alléger la journée</button>` : ''}
-      <button class="btn" id="lodge">${t.hotel.area ? 'Ajouter mon logement' : 'Changer de logement'}</button></div>
-    <ol class="line">${pts.length ? `<li class="fixed"><span class="t">${clock(day.start)}</span><span>Départ ${t.hotel.area ? 'du centre-ville' : 'de ton logement'}</span></li>` : ''}${plan.items.map((x) => (x.type === 'lunch'
-    ? `<li class="fixed"><span class="t">${clock(x.at)}</span><span>Pause déjeuner, ${dur(x.dur)}</span></li>`
-    : `<li><div class="leg">${legText(x.leg)}</div><button class="stop" data-s="${x.i}"><span class="t">${clock(x.at)}</span><span><h3>${esc(x.p.name)}</h3>${meta(x.p)}<br><span class="small"><b>${dur(x.dur)} sur place</b>, jusqu'à ${clock(x.until)}${x.lunchIn ? ', déjeuner compris' : ''}</span>${x.warn ? `<br><span class="bad small">${x.warn}</span>` : ''}</span>${thumb(x.p)}</button></li>`)).join('')}
-    ${pts.length ? `<li><div class="leg">${legText(plan.back)}</div><div class="fixed"><span class="t">${clock(plan.end)}</span><span>Retour ${t.hotel.area ? 'au centre-ville' : 'au logement'}</span></div></li>` : ''}</ol>
+      <div class="grid2"><button class="btn" id="stayBtn">Dates et vols</button><button class="btn" id="lodge">${t.hotel.area ? 'Ajouter logement' : 'Logement'}</button></div></div>
+    <ol class="line">${landing ? `<li class="fixed"><span class="t">${clock(t.land)}</span><span>Atterrissage, au ${t.hotel.area ? 'centre-ville' : 'logement'} vers ${clock(t.firstStart)}</span></li>` : ''}${pts.length ? `<li class="fixed"><span class="t">${clock(day.start)}</span><span>Départ ${t.hotel.area ? 'du centre-ville' : 'de ton logement'}</span></li>` : ''}${plan.items.map((x) => (x.type !== 'stop'
+    ? breakRow(t, i, x, spots[x.type])
+    : `<li><div class="leg">${legText(x.leg)}${x.i ? `<button class="swap" data-x="${x.i - 1}" aria-label="Intervertir ${esc(pts[x.i - 1].name)} et ${esc(x.p.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 20V5M4 9l4-4 4 4M16 4v15M12 15l4 4 4-4"/></svg>Intervertir</button>` : ''}</div><button class="stop" data-s="${x.i}"><span class="t">${clock(x.at)}</span><span><h3>${esc(x.p.name)}</h3>${meta(x.p)}<br><span class="small"><b>${dur(x.feast ? x.until - x.at : x.dur)} sur place</b>, jusqu'à ${clock(x.until)}${x.feast ? '. Déjeune sur le marché' : x.lunchIn ? ', déjeuner compris' : ''}</span>${x.warn ? `<br><span class="bad small">${x.warn}</span>` : ''}</span>${thumb(x.p)}</button></li>`)).join('')}
+    ${pts.length ? `<li><div class="leg">${legText(plan.back)}</div><div class="fixed"><span class="t">${clock(plan.end)}</span><span>Retour ${t.hotel.area ? 'au centre-ville' : 'au logement'}</span></div></li>` : ''}${leaving ? `<li class="fixed"><span class="t">${clock((t.lastEnd + 1440) % 1440)}</span><span>Départ pour l'aéroport${t.lastEnd < 0 ? ' (la veille)' : ''}</span></li><li class="fixed"><span class="t">${clock(t.leave)}</span><span>Décollage</span></li>` : ''}</ol>
     ${unknown ? `<p class="small muted" style="margin-top:12px">Horaires inconnus pour ${unknown} lieu${unknown > 1 ? 'x' : ''} : vérifie avant d'y aller.</p>` : ''}
-    <div class="actions"><button class="btn wide" id="add">Ajouter une visite</button>${pts.length > 1 ? '<button class="btn wide" id="opt">Raccourcir les trajets</button>' : ''}${route ? `<a class="btn wide" href="${esc(route)}" target="_blank" rel="noopener">Ouvrir l'itinéraire dans Google Maps</a>` : ''}</div>`;
+    <div class="actions"><button class="btn wide" id="add">Ajouter une visite</button>${pts.length > 1 ? '<button class="btn wide" id="opt">Optimiser l\'ordre des visites</button>' : ''}${route ? `<a class="btn wide" href="${esc(route)}" target="_blank" rel="noopener">Ouvrir l'itinéraire dans Google Maps</a>` : ''}<button class="btn wide" id="pdf">Enregistrer le programme en PDF</button></div>`;
   $$('[data-pace]').forEach((b) => { b.onclick = () => { if (b.dataset.pace !== day.pace) update(repaceDay(t, i, b.dataset.pace), `Journée en rythme ${PACES[b.dataset.pace].label.toLowerCase()}`); }; });
+  $$('[data-eat]').forEach((b) => { b.onclick = () => eatSheet(b.dataset.eat); });
+  $$('[data-x]').forEach((b) => { b.onclick = () => update(swapStops(t, i, +b.dataset.x), 'Visites interverties'); });
   $$('[data-s]').forEach((b) => { b.onclick = () => stopSheet(+b.dataset.s); });
   $('#lodge').onclick = lodgeSheet;
+  $('#stayBtn').onclick = staySheet;
+  $('#pdf').onclick = () => pdfSheet(trip());
   if ($('#fit')) $('#fit').onclick = () => update(repaceDay(t, i, day.pace), 'Journée allégée');
   $('#add').onclick = () => addSheet();
-  if ($('#opt')) $('#opt').onclick = () => update(withDay(t, i, orderStops(t.hotel, pts, weekdayOf(t.date, i), day, day.pace)), 'Trajets raccourcis');
+  if ($('#opt')) $('#opt').onclick = () => update(withDay(t, i, orderStops(t.hotel, pts, weekdayOf(t.date, i), { ...day, manual: false }, day.pace), { manual: false }), 'Ordre optimisé');
 
   map.pins.clearLayers();
   const pin = (p, cls, txt) => L.marker([p.lat, p.lon], { icon: L.divIcon({ className: '', html: `<div class="pin ${cls}">${txt}</div>`, iconSize: [30, 30] }), title: p.name, alt: p.name }).addTo(map.pins);
@@ -183,6 +329,7 @@ function render() {
   L.polyline(line, { color: '#0b4f57', weight: 3, dashArray: '2 8' }).addTo(map.pins);
   map.fitBounds(L.latLngBounds(line).pad(0.15), { animate: false, maxZoom: 16 });
   scrollTo(0, scroll);
+  loadFood(t.id);
 }
 
 /* ---------- Feuilles ---------- */
@@ -214,7 +361,7 @@ function stopSheet(k) {
   open(p.name, `${about(p, weekdayOf(t.date, i))}
     <div class="field"><label for="stay">Temps sur place</label><select id="stay">${[...new Set([...STAYS, now])].sort((a, b) => a - b).map((m) => `<option value="${m}" ${m === now ? 'selected' : ''}>${dur(m)}${m === now && !p.mine ? ' (estimation)' : ''}</option>`).join('')}</select></div>
     <div class="grid2"><button class="btn" id="swap">Remplacer</button><button class="btn" id="rm">Retirer</button>
-    <button class="btn" id="up" ${k ? '' : 'disabled'}>Visiter plus tôt</button><button class="btn" id="down" ${k < stops.length - 1 ? '' : 'disabled'}>Visiter plus tard</button></div>
+    </div>
     ${t.nbDays > 1 ? `<div class="field"><label for="move">Déplacer vers un autre jour</label><select id="move"><option value="">Choisir</option>${t.days.map((_, d) => (d === i ? '' : `<option value="${d}">${esc(dayName(t, d))}</option>`)).join('')}</select></div>` : ''}`);
   $('#stay').onchange = (e) => { const mine = +e.target.value; sheet.close(); update(withDay(t, i, stops.map((s, n) => (n === k ? { ...s, mine, pinned: true } : s))), `${p.name} : ${dur(mine)} sur place`); };
   const without = stops.filter((_, n) => n !== k);
@@ -224,8 +371,6 @@ function stopSheet(k) {
     open('Remplacer par', list(alts.map((x) => ({ p: x.p, note: `À ${km(x.m)}` })), 'Choisir'));
     bind(alts.map((x) => x.p), (q) => { update({ ...withDay(t, i, stops.map((s, n) => (n === k ? { ...q, pinned: true } : s))), banned: [...t.banned, p.id] }, `${q.name} remplace ${p.name}`); });
   };
-  const shift = (d) => () => { const s = [...stops]; [s[k], s[k + d]] = [s[k + d], s[k]]; sheet.close(); update(withDay(t, i, s), 'Ordre modifié'); };
-  $('#up').onclick = shift(-1); $('#down').onclick = shift(1);
   if ($('#move')) $('#move').onchange = (e) => { if (e.target.value === '') return; const d = +e.target.value; sheet.close(); update(insert(withDay(t, i, without), d, p), `${p.name} déplacé`); };
 }
 
@@ -293,6 +438,48 @@ function spareSheet(minutes = 120, from = null) {
   });
 }
 
+/** PDF en deux temps : l'iPhone n'ouvre le partage que juste après un appui. */
+async function pdfSheet(t) {
+  open('Programme en PDF', '<p id="pdfState" role="status">Préparation du document…</p>');
+  let file;
+  try { file = await tripPdf(t, (i, spot, type) => { const p = pickOf(t.days[i], spot, type); return p ? [p] : foodFor(t, i, spot, type, 3) ?? []; }); } catch {
+    if ($('#pdfState')) $('#pdfState').textContent = 'Impossible de créer le PDF. Vérifie ta connexion et réessaie.';
+    return;
+  }
+  if (!$('#pdfState')) return;
+  const share = !!navigator.canShare?.({ files: [file] });
+  open('Programme en PDF', `<p>Tout le séjour, jour par jour, avec un lien d'itinéraire pour chaque visite.</p>${share ? '<p class="small muted">Pour le garder sur ton iPhone, choisis « Enregistrer dans Fichiers ».</p>' : ''}<button class="btn main wide" id="pdfGo">${share ? 'Enregistrer ou partager' : 'Télécharger'}</button>`);
+  $('#pdfGo').onclick = async () => {
+    if (share) {
+      try { await navigator.share({ files: [file] }); sheet.close(); return; } catch (e) { if (e.name === 'AbortError') return; }
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(file); a.download = file.name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  };
+}
+
+/** Dates et vols : si seules les heures changent, seuls le premier et le dernier jour sont recalculés. */
+function staySheet() {
+  const t = trip();
+  open('Dates et vols', `<form id="sf" class="opts" style="gap:16px">${stayFields(t)}<p id="serr" class="bad" role="alert" hidden></p><p class="small muted">Changer les dates refait le planning. Tes ajouts sont gardés.</p><button class="btn main wide">Enregistrer</button></form>`);
+  bindStay();
+  $('#sf').onsubmit = (e) => {
+    e.preventDefault();
+    const stay = readStay();
+    if (stay.error) { $('#serr').textContent = stay.error; $('#serr').hidden = false; return; }
+    let next = { ...t, ...stay };
+    if (stay.date !== t.date || stay.nbDays !== t.nbDays) {
+      next = planTrip(next);
+      current.day = Math.min(current.day, stay.nbDays - 1);
+    } else {
+      for (const k of new Set([0, t.nbDays - 1])) next = repaceDay(next, k, next.days[k].pace);
+    }
+    sheet.close();
+    update(next, 'Dates et vols enregistrés');
+  };
+}
+
 /** Précise ou change le point de départ : les visites restent, seul leur ordre est recalculé. */
 function lodgeSheet() {
   const t = trip();
@@ -333,7 +520,7 @@ function route() {
   const id = location.hash.replace(/^#\/?/, '');
   if (sheet.open) sheet.close();
   const t = trips.find((x) => x.id === id);
-  if (!t) { current = null; home(); scrollTo(0, 0); return; }
+  if (!t) { current = null; if (id === 'voyages') tripsPage(); else home(); scrollTo(0, 0); return; }
   const today = t.date ? t.days.findIndex((_, k) => dayDate(t.date, k) === new Date().toLocaleDateString('fr-FR')) : -1;
   current = { id, day: Math.max(0, today) };
   render(); scrollTo(0, 0);

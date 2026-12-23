@@ -45,7 +45,6 @@ select { padding-right: 36px; background-image: linear-gradient(45deg, #0000 50%
 .chip:has(:checked), .chip[aria-pressed=true] { background: var(--lagoon); color: #fff; border-color: var(--lagoon); }
 :is(.opt, .chip):has(:focus-visible) { outline: 3px solid var(--sun); outline-offset: 2px; }
 summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; }
-.trips { display: grid; } .trip { display: flex; align-items: center; border-bottom: 1px solid var(--line); } .trip a { flex: 1; padding: 14px 0; color: inherit; text-decoration: none; }
 
 .top { background: var(--lagoon); color: #fff; padding: calc(env(safe-area-inset-top) + 6px) 12px 6px; display: flex; align-items: center; gap: 6px; } .top h1 { font-size: 20px; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .top .link { color: #fff; }
@@ -77,3 +76,15 @@ dialog { border: 0; padding: 0; margin: auto auto 0; width: 100%; max-width: 640
 @keyframes walk { 50% { opacity: .25; } }
 .pin { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: #0b4f57; color: #fff; font: 800 14px Inter, sans-serif; border: 2px solid #fff; box-shadow: 0 1px 4px #0006; } .pin.g { background: #ffcb2e; color: #12292c; } .pin.h { background: #fff; color: #0b4f57; border-color: #0b4f57; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+.swap { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; color: var(--link); font-weight: 600; font-size: 14px; padding: 0 4px 0 12px; } .swap svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.step { display: grid; gap: 24px; }
+.tabbed { padding-bottom: calc(env(safe-area-inset-bottom) + 100px); }
+.tabs { position: fixed; inset: auto 0 0; z-index: 6; display: flex; background: var(--bg); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
+.tabs a { flex: 1; display: grid; justify-items: center; gap: 2px; padding: 8px 0; font-size: 13px; font-weight: 600; color: var(--muted); text-decoration: none; } .tabs [aria-current] { color: var(--link); }
+.tabs svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.cards { list-style: none; margin: 0; padding: 0; display: grid; gap: 20px; }
+.card { background: var(--soft); border-radius: 16px; overflow: hidden; } .card a { display: block; color: inherit; text-decoration: none; } .card a > div { padding: 16px 16px 4px; display: grid; gap: 2px; }
+.cover { display: block; width: 100%; height: 140px; object-fit: cover; } .cardacts { display: flex; justify-content: space-between; align-items: center; padding: 10px 16px 14px; } .cardacts .btn { background: var(--bg); }
+.empty { display: grid; gap: 12px; justify-items: center; text-align: center; padding: 48px 0; }
+.eat button { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; text-align: left; background: var(--soft); border-radius: 12px; padding: 10px 8px 10px 14px; }
+.place { padding: 14px 0; border-bottom: 1px solid var(--line); display: grid; gap: 6px; }
