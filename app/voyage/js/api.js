@@ -1,0 +1,266 @@
+// Sources ouvertes, sans clé : Photon (adresses), Overpass / OpenStreetMap (lieux), Wikidata (notoriété, photos), Wikipédia (textes).
+import { CATS, baseDuration, markGems, meters } from './engine.js';
+
+const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
+
+async function getJson(url, opts = {}, ms = 30000) {
+  const res = await fetch(url, { ...opts, signal: AbortSignal.timeout(ms) });
+  if (!res.ok) throw new Error(`${new URL(url).hostname} a répondu ${res.status}`);
+  return res.json();
+}
+
+/** Recherche d'adresse ou de lieu. `near` favorise les résultats proches. */
+export async function searchAddress(q, near = null) {
+  try { return await photon(q, near); } catch { return nominatim(q, near); }
+}
+
+async function nominatim(q, near) {
+  const d = 0.4;
+  const box = near ? `&viewbox=${near.lon - d},${near.lat + d},${near.lon + d},${near.lat - d}` : '';
+  const data = await getJson(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=jsonv2&addressdetails=1&limit=6&accept-language=fr${box}`, {}, 10000);
+  return data.map(({ lat, lon, name, display_name: full, addresstype: kind, address: a = {} }) => {
+    const street = [a.house_number, a.road].filter(Boolean).join(' ');
+    const label = name && name !== a.road ? name : street || full.split(',')[0];
+    const city = a.city || a.town || a.village || a.municipality || a.county || label;
+    return { lat: +lat, lon: +lon, name: label, city, area: ['city', 'town', 'village', 'municipality'].includes(kind), detail: [...new Set([a.suburb, city, a.country])].filter((x) => x && x !== label).join(', ') };
+  });
+}
+
+async function photon(q, near) {
+  const bias = near ? `&lat=${near.lat}&lon=${near.lon}` : '';
+  const data = await getJson(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=6&lang=fr${bias}`, {}, 5000);
+  return data.features.map(({ geometry, properties: p }) => {
+    const street = [p.housenumber, p.street].filter(Boolean).join(' ');
+    const name = p.name || street || p.city || '';
+    const city = p.city || (['city', 'town', 'village'].includes(p.osm_value) ? p.name : '') || p.county || p.state || '';
+    const detail = [...new Set([p.name ? street : '', p.district, p.city, p.country])].filter((x) => x && x !== name).join(', ');
+    return { lat: geometry.coordinates[1], lon: geometry.coordinates[0], name, city: city || name, detail, area: ['city', 'town', 'village'].includes(p.osm_value) || p.type === 'city' };
+  }).filter((r) => r.name);
+}
+
+export function overpassQuery({ lat, lon }, radius) {
+  const a = `(around:${radius},${lat.toFixed(5)},${lon.toFixed(5)})`;
+  return `[out:json][timeout:40];
+(
+nwr${a}[tourism~"^(attraction|museum|gallery|viewpoint|zoo|aquarium|theme_park)$"][name][wikidata];
+nwr${a}[historic~"^(monument|castle|palace|ruins|archaeological_site|city_gate|fort|tower|citywalls|aqueduct|manor)$"][name][wikidata];
+nwr${a}[leisure~"^(park|garden|nature_reserve)$"][name][wikidata];
+nwr${a}[amenity~"^(marketplace|arts_centre|theatre|library|place_of_worship)$"][name][wikidata];
+nwr${a}[place=square][name][wikidata];
+nwr${a}[man_made~"^(lighthouse|pier|tower|bridge)$"][name][wikidata];
+nwr${a}[natural=beach][name];
+);
+out tags center 3000;
+(
+nwr${a}[tourism~"^(museum|viewpoint)$"][name][!wikidata];
+nwr${a}[amenity=marketplace][name][!wikidata];
+nwr${a}[leisure=garden][name][!wikidata][access!~"private|no"];
+nwr${a}[tourism=artwork][artwork_type~"mural|graffiti"][name];
+);
+out tags center 800;`;
+}
+
+export function categorize(t) {
+  if (t.tourism === 'museum') return 'museum';
+  if (t.tourism === 'gallery') return 'gallery';
+  if (t.tourism === 'viewpoint') return 'viewpoint';
+  if (t.tourism === 'zoo' || t.tourism === 'aquarium') return 'zoo';
+  if (t.tourism === 'theme_park') return 'fun';
+  if (t.tourism === 'artwork') return 'street';
+  if (t.amenity === 'marketplace') return 'market';
+  if (t.amenity === 'place_of_worship') return 'church';
+  if (/castle|palace|fort|manor/.test(t.historic || '')) return 'castle';
+  if (/ruins|archaeological_site/.test(t.historic || '')) return 'ruins';
+  if (t.natural === 'beach') return 'beach';
+  if (/^(park|garden|nature_reserve)$/.test(t.leisure || '')) return 'park';
+  if (/arts_centre|theatre|library/.test(t.amenity || '')) return 'culture';
+  if (t.place === 'square') return 'square';
+  if (t.man_made === 'bridge') return 'bridge';
+  if (t.historic || t.man_made) return 'monument';
+  return 'attraction';
+}
+
+const plain = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const webUrl = (u) => (/^https?:\/\//i.test(u || '') ? u : '');
+
+/** Transforme la réponse Overpass en lieux uniques, visitables et compacts. */
+export function toPlaces(elements) {
+  const out = [];
+  const qids = new Set();
+  for (const e of elements) {
+    const t = e.tags || {};
+    const lat = e.lat ?? e.center?.lat;
+    const lon = e.lon ?? e.center?.lon;
+    if (lat == null || !t.name || /^(private|no)$/.test(t.access || '')) continue;
+    if (t.disused === 'yes' || t.abandoned === 'yes' || t.ruined === 'yes') continue;
+    const q = /^Q\d+$/.test(t.wikidata || '') ? t.wikidata : '';
+    if (q && qids.has(q)) continue;
+    const name = t['name:fr'] || t.name;
+    const key = plain(name);
+    if (out.some((p) => p.key === key && meters(p, { lat, lon }) < 400)) continue;
+    if (q) qids.add(q);
+    const cat = categorize(t);
+    out.push({
+      id: q || `${e.type[0]}${e.id}`, q, key, name, lat, lon, cat, dur: CATS[cat].dur, links: 0,
+      hours: t.opening_hours || '', web: webUrl(t.website || t['contact:website']), fee: t.fee === 'no' ? 'Gratuit' : t.fee === 'yes' ? 'Payant' : '',
+      pre: (t.wikipedia ? 3 : 0) + (t.tourism === 'attraction' || t.tourism === 'museum' ? 2 : 0) + (t.heritage ? 1 : 0)
+        + (t.opening_hours ? 1 : 0) + (t.website ? 1 : 0) + Math.min(3, Object.keys(t).filter((k) => k.startsWith('name:')).length / 4),
+    });
+  }
+  return out;
+}
+
+async function sparql(query, retry = true) {
+  try {
+    return await getJson('https://query.wikidata.org/sparql', {
+      method: 'POST', body: new URLSearchParams({ query, format: 'json' }), headers: { Accept: 'application/sparql-results+json' },
+    }, 25000);
+  } catch (e) {
+    if (!retry) throw e;
+    await new Promise((done) => { setTimeout(done, 1500); });
+    return sparql(query, false);
+  }
+}
+
+/** Complète les lieux connus d'OSM seul. Un lot à la fois : Wikidata refuse les rafales. Un échec n'efface jamais un lieu. */
+async function enrich(places) {
+  let ok = true;
+  const byQ = new Map(places.map((p) => [p.q, p]));
+  const ids = [...byQ.keys()];
+  for (let i = 0; i < ids.length; i += 200) {
+    const query = `SELECT ?i (SAMPLE(?s) AS ?n) ${INFO} WHERE {
+VALUES ?i { ${ids.slice(i, i + 200).map((q) => `wd:${q}`).join(' ')} }
+?i wikibase:sitelinks ?s.
+${INFO_WHERE}
+} GROUP BY ?i`;
+    try {
+      const data = await sparql(query);
+      for (const b of data.results.bindings) {
+        const p = byQ.get(b.i.value.split('/').pop());
+        if (p) Object.assign(p, infoOf(b, p.name));
+      }
+    } catch { ok = false; }
+  }
+  return ok;
+}
+
+// Nom, description, photo et article : mêmes champs pour toutes les requêtes Wikidata.
+const INFO = '(SAMPLE(?lf) AS ?l) (SAMPLE(?le) AS ?l2) (SAMPLE(?df) AS ?d) (SAMPLE(?im) AS ?img) (SAMPLE(?ar) AS ?art)';
+const INFO_WHERE = `OPTIONAL { ?i rdfs:label ?lf. FILTER(LANG(?lf)="fr") }
+OPTIONAL { ?i rdfs:label ?le. FILTER(LANG(?le)="en") }
+OPTIONAL { ?i schema:description ?df. FILTER(LANG(?df)="fr") }
+OPTIONAL { ?i wdt:P18 ?im. }
+OPTIONAL { ?ar schema:about ?i; schema:isPartOf <https://fr.wikipedia.org/>. }
+FILTER NOT EXISTS { ?i wdt:P576 [] } FILTER NOT EXISTS { ?i wdt:P3999 [] }
+FILTER NOT EXISTS { ?i wdt:P31 wd:Q19860854 } FILTER NOT EXISTS { ?i wdt:P5816 wd:Q56556915 }`; // détruit, fermé définitivement
+const infoOf = (b, name = '') => {
+  const n = b.l?.value || name || b.l2?.value || '';
+  return {
+    name: n && n[0].toUpperCase() + n.slice(1), links: +b.n.value, desc: b.d?.value || '', wiki: b.art?.value || '',
+    img: b.img ? `${b.img.value.replace(/^http:/, 'https:')}?width=500` : '',
+  };
+};
+
+// Types Wikidata retenus (et leurs sous-types directs).
+const TYPES = {
+  museum: 'Q33506 Q207694 Q17431399 Q16735822', gallery: 'Q1007870', castle: 'Q23413 Q16560 Q57831 Q751876',
+  church: 'Q16970 Q2977 Q120560 Q44613 Q160742 Q32815 Q34627 Q56242215 Q1088552 Q317557', square: 'Q174782', market: 'Q330284',
+  monument: 'Q4989906 Q12518 Q82117 Q483453 Q39715 Q143912', ruins: 'Q839954 Q109607', viewpoint: 'Q6017969', bridge: 'Q12280',
+  park: 'Q22698 Q1107656 Q167346 Q22746', beach: 'Q40080', fun: 'Q194195', zoo: 'Q43501 Q2281788', culture: 'Q24354 Q153562 Q7075', street: 'Q219423', attraction: 'Q570116',
+};
+const CAT_OF = new Map(Object.entries(TYPES).flatMap(([cat, v]) => v.split(' ').map((q) => [q, cat])));
+
+/** Pages Wikipédia proches, les plus citées d'abord, réduites aux types visitables et encore existants. */
+async function fromWiki({ lat, lon }, radius, lang) {
+  const data = await sparql(`SELECT ?i (GROUP_CONCAT(DISTINCT STRAFTER(STR(?t), "entity/"); separator=" ") AS ?types) (SAMPLE(?c) AS ?at) (SAMPLE(?s) AS ?n) ${INFO} WHERE {
+hint:Query hint:optimizer "None".
+SERVICE wikibase:mwapi { bd:serviceParam wikibase:endpoint "${lang}.wikipedia.org"; wikibase:api "Generator"; wikibase:limit 1000; mwapi:generator "search"; mwapi:gsrsearch "nearcoord:${radius}m,${lat.toFixed(5)},${lon.toFixed(5)}"; mwapi:gsrsort "incoming_links_desc"; mwapi:gsrlimit "max"; mwapi:prop "pageprops"; mwapi:ppprop "wikibase_item". ?i wikibase:apiOutputItem mwapi:item. }
+?i wdt:P31/wdt:P279? ?t. FILTER(?t IN (${[...CAT_OF.keys()].map((q) => `wd:${q}`).join(', ')}))
+?i wdt:P625 ?c; wikibase:sitelinks ?s.
+${INFO_WHERE}
+} GROUP BY ?i`);
+  return data.results.bindings.map((b) => {
+    const q = b.i.value.split('/').pop();
+    const cats = b.types.value.split(' ').map((t) => CAT_OF.get(t));
+    const cat = Object.keys(TYPES).find((k) => cats.includes(k)); // du plus précis au plus vague
+    const [x, y] = b.at.value.match(/-?[\d.]+/g).map(Number);
+    return { ...infoOf(b), id: q, q, lat: y, lon: x, cat, dur: CATS[cat].dur, hours: '', web: '', fee: '', pre: 0 };
+  });
+}
+
+/** Interroge le serveur principal, puis un miroir en parallèle s'il tarde. */
+async function fromOsm(hotel, radius) {
+  const data = overpassQuery(hotel, radius);
+  const ask = async (url, wait) => {
+    await new Promise((ok) => { setTimeout(ok, wait); });
+    const raw = await getJson(url, { method: 'POST', body: new URLSearchParams({ data }) }, 30000 - wait);
+    if (!raw.elements?.length && raw.remark) throw new Error(raw.remark); // délai dépassé côté serveur
+    return raw.elements;
+  };
+  return Promise.any(OVERPASS.map((u, i) => ask(u, i * 8000)));
+}
+
+/** Fusionne les deux sources : catégorie et notoriété de Wikidata, horaires et site d'OSM. */
+export function merge(wiki, osm) {
+  const byId = new Map(wiki.map((p) => [p.id, { ...p }]));
+  for (const p of osm) {
+    const w = byId.get(p.id);
+    if (!w) { byId.set(p.id, p); continue; }
+    const cat = w.cat === 'attraction' ? p.cat : w.cat;
+    byId.set(p.id, { ...w, name: w.name || p.name, cat, dur: CATS[cat].dur, hours: p.hours, web: p.web, fee: p.fee, pre: p.pre });
+  }
+  return [...byId.values()];
+}
+
+// Existe sur la carte, mais ne se visite pas (ou plus).
+const NOT_VISITABLE = /(?<!\p{L})(?:détruite?|démolie?|demeure royale|édifice législatif|disparue?|ambassade|ministère|résidence officielle|ancienne ville|ville antique|cité (?:gallo-)?romaine|siège d[eu]|université)(?!\p{L})/iu;
+const words = (n) => plain(n).split(' ').filter((w) => w.length > 2 && !/^(les|des|the|and|del|sur)$/.test(w));
+
+/** Retire les quasi-doublons : même endroit (moins de 250 m) et un nom inclus dans l'autre. */
+export function dedupe(pool) {
+  const out = [];
+  const core = (n) => { const w = words(n); const c = w.filter((x) => !/^(musee|palais|chateau)$/.test(x)); return c.length ? c : w; };
+  for (const p of [...pool].sort((a, b) => b.links - a.links)) {
+    const a = core(p.name);
+    if (!out.some((q) => {
+      if (meters(p, q) > 250) return false;
+      const b = core(q.name);
+      const [s, l] = a.length < b.length ? [a, b] : [b, a];
+      return s.length > 0 && s.every((w) => l.includes(w));
+    })) out.push(p);
+  }
+  return out;
+}
+
+/** Tous les lieux intéressants autour du logement. */
+export async function fetchPlaces(hotel, radius, onStep = () => {}) {
+  onStep('Recherche des lieux autour de ton logement');
+  const [fr, en, map] = await Promise.allSettled([fromWiki(hotel, radius, 'fr'), fromWiki(hotel, radius, 'en'), fromOsm(hotel, radius)]);
+  const failed = [fr, en].some((r) => r.status === 'rejected');
+  const osm = map.status === 'fulfilled';
+  const wiki = [fr, en].flatMap((r) => r.value ?? []);
+  if (!osm && fr.status === 'rejected' && en.status === 'rejected') throw fr.reason;
+  const all = merge(wiki, osm ? toPlaces(map.value) : []);
+  onStep(`${all.length} lieux trouvés, tri des plus intéressants`);
+  const known = all.filter((p) => p.links);
+  const partial = all.filter((p) => p.q && !p.links).sort((a, b) => b.pre - a.pre).slice(0, 400);
+  const unknown = all.filter((p) => !p.q).sort((a, b) => b.pre - a.pre).slice(0, 80);
+  const rated = await enrich(partial);
+  if (!rated) partial.forEach((p) => { p.links ||= Math.round(p.pre * 3); }); // notoriété indisponible : indices OSM
+  const pool = dedupe([...known, ...partial, ...unknown].filter((p) => p.name && !NOT_VISITABLE.test(p.desc || '')));
+  for (const p of pool) p.dur = baseDuration(p.cat, p.links);
+  markGems(pool);
+  // On garde les plus connus et les meilleures pépites : assez de choix, sans saturer le stockage du téléphone.
+  const richness = (p) => (p.img ? 2 : 0) + (p.wiki ? 1 : 0) + (p.desc ? 1 : 0) + CATS[p.cat].gem * 2 + p.pre / 10;
+  const top = pool.filter((p) => !p.gem).sort((a, b) => b.links - a.links).slice(0, 120);
+  const gems = pool.filter((p) => p.gem).sort((a, b) => richness(b) - richness(a)).slice(0, 180);
+  return { rated: rated && !failed, osm, places: [...top, ...gems].map(({ q, key, pre, ...p }) => p) };
+}
+
+/** Résumé Wikipédia d'un lieu, à la demande. */
+export async function fetchSummary(wiki) {
+  if (!wiki) return '';
+  const title = wiki.split('/wiki/')[1];
+  const d = await getJson(`https://fr.wikipedia.org/api/rest_v1/page/summary/${title}`, {}, 10000);
+  return d.extract || '';
+}

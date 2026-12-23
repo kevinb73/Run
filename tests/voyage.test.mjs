@@ -1,0 +1,140 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { hoursFor, visitState } from '../app/voyage/js/hours.js';
+import { planTrip, repaceDay, schedule, spareTime, suggestions, markGems, meters, travel, weekdayOf, baseDuration, PACES } from '../app/voyage/js/engine.js';
+import { toPlaces, categorize, merge, dedupe, fetchPlaces } from '../app/voyage/js/api.js';
+
+let seed = 7;
+const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+const cats = ['museum', 'monument', 'park', 'viewpoint', 'market', 'church', 'square'];
+const hours = ['', '', 'Tu-Su 10:00-18:00', 'Mo-Su 09:00-19:00', 'Mo-Fr 09:00-12:00'];
+const hotel = { lat: 38.713, lon: -9.139, city: 'Lisbonne' };
+const makePool = (n) => markGems(Array.from({ length: n }, (_, i) => {
+  const cat = cats[i % cats.length];
+  return { id: `p${i}`, name: `Lieu ${i}`, lat: hotel.lat + (rnd() - 0.5) * 0.06, lon: hotel.lon + (rnd() - 0.5) * 0.07, cat, dur: 40, links: i < 40 ? 100 - i * 2 : Math.floor(rnd() * 10), hours: hours[i % hours.length], img: i % 2 ? 'x' : '' };
+}));
+const base = (o = {}) => ({ id: 't', hotel, date: '2027-05-03', nbDays: 4, pace: 'chill', mix: 'mix', likes: [], banned: [], days: [], pool: makePool(150), ...o });
+const ids = (t) => t.days.flatMap((d) => d.stops.map((p) => p.id));
+
+test('horaires : formats courants, fermetures, et doute = inconnu', () => {
+  assert.deepEqual(hoursFor('Mo-Fr 09:00-18:00; Sa 10:00-14:00', 1), [[540, 1080]]);
+  assert.deepEqual(hoursFor('Mo-Fr 09:00-18:00', 0), []);
+  assert.deepEqual(hoursFor('10:00-18:00; Tu off', 2), []);
+  assert.deepEqual(hoursFor('Mo-Su 09:00-12:00, 14:00-18:00', 3), [[540, 720], [840, 1080]]);
+  assert.deepEqual(hoursFor('Fr-Mo 10:00-17:00; PH off', 0), [[600, 1020]]);
+  for (const s of ['sunrise-sunset', 'Apr-Oct: Mo-Su 09:00-18:00', 'Mo[1] 10:00-12:00', 'n’importe quoi', '']) assert.equal(hoursFor(s, 1), null, s);
+  assert.equal(visitState('Tu-Su 10:00-18:00', 1, 700, 60).allDay, true);
+  assert.equal(visitState('10:00-18:00', 1, 700, 60).state, 'open');
+});
+
+test('planning : rythmes respectés, sans doublon ni porte close', () => {
+  for (const pace of Object.keys(PACES)) for (const mix of ['classic', 'mix', 'local']) for (const nbDays of [1, 3, 7]) {
+    const t = planTrip(base({ pace, mix, nbDays }));
+    assert.equal(t.days.length, nbDays);
+    assert.equal(new Set(ids(t)).size, ids(t).length, 'aucun doublon');
+    t.days.forEach((d, i) => {
+      assert.ok(d.stops.length >= 1 && d.stops.length <= PACES[pace].max, `${pace} ${d.stops.length}`);
+      const s = schedule(d, hotel, pace, weekdayOf(t.date, i));
+      assert.equal(s.over, 0);
+      assert.ok(!s.items.some((x) => x.warn), 'aucune visite fermée');
+      assert.equal(s.items.filter((x) => x.type === 'lunch').length, 1, 'une pause déjeuner');
+    });
+  }
+});
+
+test('« hors des sentiers » propose plus de pépites que « incontournables »', () => {
+  const pool = makePool(150);
+  const gems = (mix) => planTrip(base({ pool, mix, pace: 'normal' })).days.flatMap((d) => d.stops).filter((p) => p.gem).length;
+  assert.ok(gems('local') > gems('mix') && gems('mix') > gems('classic'));
+});
+
+test('refaire : garde les ajouts, exclut les lieux retirés', () => {
+  const t = planTrip(base());
+  const out = t.days[0].stops[0];
+  const mine = { ...suggestions(t, 0)[5].p, pinned: true };
+  const t2 = planTrip({ ...t, banned: [out.id], days: t.days.map((d, i) => (i ? d : { ...d, stops: [...d.stops, mine] })) });
+  assert.ok(!ids(t2).includes(out.id));
+  assert.ok(ids(t2).includes(mine.id));
+});
+
+test('rythme d’une seule journée : les autres ne bougent pas', () => {
+  const t = planTrip(base({ pace: 'normal' }));
+  const t2 = repaceDay(t, 1, 'chill');
+  assert.ok(t2.days[1].stops.length <= 3);
+  assert.deepEqual(t2.days[0], t.days[0]);
+  assert.ok(repaceDay(t2, 1, 'dense').days[1].stops.length > 3);
+});
+
+test('arrivée tardive et départ matinal allègent les journées', () => {
+  const t = planTrip(base({ pace: 'normal', firstStart: 960, lastEnd: 660 }));
+  assert.ok(t.days[0].stops.length <= 2 && t.days[0].start === 960);
+  assert.ok(t.days[3].stops.length <= 1);
+  assert.equal(planTrip(base({ firstStart: 1200 })).days[0].stops.length, 0);
+});
+
+test('un peu de temps : tout tient dans la durée', () => {
+  const r = spareTime(planTrip(base()), hotel, 90);
+  assert.ok(r.length && r.every((x) => x.total <= 90));
+});
+
+test('petites villes : ni plantage ni invention', () => {
+  for (const n of [0, 1, 3]) assert.equal(ids(planTrip(base({ pool: makePool(n), date: '' }))).length, n);
+});
+
+test('lieux OSM : doublons fusionnés, privés ignorés', () => {
+  const el = (id, tags, lat = 1) => ({ type: 'node', id, lat, lon: 1, tags });
+  const out = toPlaces([el(1, { name: 'Château', historic: 'castle', wikidata: 'Q1' }), el(2, { name: 'chateau', tourism: 'attraction' }), el(3, { name: 'X', wikidata: 'Q1' }, 2),
+    el(4, { name: 'Privé', leisure: 'garden', access: 'private' }), el(5, { name: 'Y', website: 'javascript:alert(1)' }, 3)]);
+  assert.deepEqual(out.map((p) => p.name), ['Château', 'Y']);
+  assert.equal(out[1].web, '');
+  assert.equal(categorize({ tourism: 'viewpoint' }), 'viewpoint');
+  assert.equal(travel(hotel, hotel).min, 0);
+  assert.ok(Math.abs(meters({ lat: 48.8584, lon: 2.2945 }, { lat: 48.8606, lon: 2.3376 }) - 3160) < 50);
+});
+
+test('fusion Wikidata + OSM et quasi-doublons', () => {
+  const w = { id: 'Q1', cat: 'attraction', links: 12, name: '', lat: 1, lon: 1, hours: '' };
+  const [m, extra] = merge([w], [{ id: 'Q1', cat: 'castle', links: 0, name: 'Fort', lat: 1, lon: 1, hours: '10:00-18:00' }, { id: 'n2', name: 'Marché' }]);
+  assert.deepEqual([m.cat, m.links, m.hours, extra.id], ['castle', 12, '10:00-18:00', 'n2']);
+  const at = (name, links, lat = 45.898) => ({ name, links, lat, lon: 6.12 });
+  assert.deepEqual(dedupe([at("musée-château d'Annecy", 2), at("Château d'Annecy", 12), at('Pont Morens', 1), at("Château d'Annecy", 1, 45.91)]).map((p) => p.links), [12, 1, 1]);
+});
+
+test('sources : le planning survit à la panne d’OSM ou de Wikidata, sans perdre un lieu connu', async (t) => {
+  const v = (value) => ({ value: String(value) });
+  const wikiRow = (q, name, n) => ({ i: v(`http://www.wikidata.org/entity/${q}`), types: v('Q33506'), at: v(`Point(2.${n} 48.8)`), n: v(n), l: v(name) });
+  const osmEl = { type: 'node', id: 5, lat: 48.9, lon: 2.3, tags: { name: 'Belvédère', tourism: 'viewpoint', wikidata: 'Q9' } };
+  const run = (down) => {
+    t.mock.method(globalThis, 'fetch', async (url, opts) => {
+      const isOsm = !String(url).includes('wikidata');
+      if (down === (isOsm ? 'osm' : 'wiki')) return { ok: false, status: 504 };
+      if (isOsm) return { ok: true, json: async () => ({ elements: [osmEl, { ...osmEl, id: 6, lon: 2.171, lat: 48.8, tags: { name: 'Louvre', tourism: 'museum', wikidata: 'Q1', opening_hours: '09:00-18:00' } }] }) };
+      const around = String(opts.body.get('query')).includes('nearcoord');
+      if (!around && down === 'extra') return { ok: false, status: 429 };
+      return { ok: true, json: async () => ({ results: { bindings: around ? [wikiRow('Q1', 'musée du Louvre', 171)] : [{ i: v('http://www.wikidata.org/entity/Q9'), n: v(3) }] } }) };
+    });
+    return fetchPlaces({ lat: 48.86, lon: 2.36 }, 5000);
+  };
+  const all = await run('');
+  assert.deepEqual(all.places.map((p) => [p.name, p.links, p.hours]), [['Musée du Louvre', 171, '09:00-18:00'], ['Belvédère', 3, '']]);
+  assert.ok(all.osm && all.rated);
+  const extra = await run('extra');
+  assert.ok(!extra.rated && extra.places.length === 2, 'un complément raté ne supprime rien');
+  const noOsm = await run('osm');
+  assert.ok(!noOsm.osm && noOsm.places[0].name === 'Musée du Louvre');
+  const noWiki = await run('wiki');
+  assert.ok(!noWiki.rated && noWiki.places.length === 2);
+});
+
+test('temps sur place : compté dans la journée, modifiable, déjeuner inclus dans une longue visite', () => {
+  assert.ok(baseDuration('museum', 171) > baseDuration('museum', 5));
+  const near = (id, mine) => ({ id, name: id, lat: 38.714, lon: -9.139, cat: 'museum', dur: 90, links: 5, hours: '', mine, pinned: !!mine });
+  const day = { start: 630, end: 1050, stops: [near('a'), near('b')], pace: 'chill' };
+  const short = schedule(day, hotel, 'chill', 1);
+  const long = schedule({ ...day, stops: [near('a', 240), near('b')] }, hotel, 'chill', 1);
+  assert.equal(long.items[0].dur, 240, 'durée choisie appliquée telle quelle');
+  assert.ok(long.items[0].lunchIn && long.items[0].until - long.items[0].at === 240 + PACES.chill.lunch);
+  assert.ok(long.end > short.end && long.over > 0, 'la suite est décalée et le dépassement signalé');
+  const t = repaceDay(base({ nbDays: 1, pool: [], days: [{ ...day, stops: [near('a', 240), near('b')] }] }), 0, 'chill');
+  assert.deepEqual(ids(t), ['a'], 'alléger garde la longue visite choisie');
+});

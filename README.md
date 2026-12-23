@@ -16,6 +16,15 @@ sans abonnement. Données stockées localement sur le téléphone.
 - Séances décrites en **étapes structurées** (échauffement, répétitions, récupérations, allures cibles) : format prévu pour la conversion en séance Garmin.
 - Fonctionne hors ligne, export/import de sauvegarde JSON.
 
+## Flâne (app voyage)
+
+`app/voyage/` : application séparée, publiée à l'adresse `…/voyage/`. On saisit l'adresse du logement, elle génère un planning de visites
+selon le rythme (tranquille, équilibré, cadencé) et la part de lieux peu touristiques. Sans clé d'API ni serveur.
+
+- `js/engine.js` : choix des lieux, répartition par quartier, ordre de visite, horaires (fonctions pures, `tests/voyage.test.mjs`).
+- `js/hours.js` : horaires d'ouverture OSM ; en cas de doute, « inconnu ».
+- `js/api.js` : Photon/Nominatim (adresses), Wikidata + Wikipédia (notoriété, photos), OpenStreetMap (horaires, petits lieux). Une source en panne n'empêche pas de créer un planning.
+
 ## Installer sur iPhone
 
 1. Le dépôt est publié via GitHub Pages (workflow `.github/workflows/pages.yml`, branche `main`).
