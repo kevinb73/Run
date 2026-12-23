@@ -200,22 +200,27 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(self.c.put("/backup", headers=self.h, content="{}").status_code, 400)
         self.assertEqual(self.c.put("/backup", headers={"X-Api-Key": "x"}, content="{}").status_code, 401)
 
-    def test_weight_auth_and_dedup(self):
+    def test_weight_deposit_and_serve(self):
+        import mcp_coach
+        # Sans dépôt : poids vide, et lecture protégée par la clé.
+        self.assertEqual(self.c.get("/weight", headers=self.h).json(), {"latest": None, "history": []})
         self.assertEqual(self.c.get("/weight", headers={"X-Api-Key": "nope"}).status_code, 401)
-        # Simule la lecture Supabase : plusieurs pesées, dont deux le même jour (la 1re vue = la plus récente).
-        srv._fetch_pesees = lambda limit=180: [
-            {"date": "2026-12-20", "kg": 108.2},
-            {"date": "2026-12-20", "kg": 999.0},   # doublon du même jour : doit être ignoré
-            {"date": "2026-11-20", "kg": 110.6},
-        ]
-        r = self.c.get("/weight", headers=self.h).json()
-        self.assertEqual(r["latest"], {"date": "2026-12-20", "kg": 108.2})
-        self.assertEqual([p["date"] for p in r["history"]], ["2026-11-20", "2026-12-20"])  # trié, dédoublonné
-        # Panne de lecture → 502 propre, pas de 500.
-        def boom(limit=180):
-            raise OSError("supabase down")
-        srv._fetch_pesees = boom
-        self.assertEqual(self.c.get("/weight", headers=self.h).status_code, 502)
+        token = mcp_coach.convoc_token("test-key")
+        payload = {"latest": {"date": "2026-12-17", "kg": 111.4}, "history": [
+            {"date": "2026-11-20", "kg": 113.0},
+            {"date": "2026-12-17", "kg": 111.4},
+            {"date": "2026-12-17", "kg": 111.4},  # doublon du même jour
+        ]}
+        # Mauvais jeton d'écriture → 404 (porte invisible).
+        self.assertEqual(self.c.post("/weight/wrong", json=payload).status_code, 404)
+        r = self.c.post(f"/weight/{token}", json=payload)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["latest"], {"date": "2026-12-17", "kg": 111.4})
+        got = self.c.get("/weight", headers=self.h).json()
+        self.assertEqual(got["latest"], {"date": "2026-12-17", "kg": 111.4})
+        self.assertEqual([p["date"] for p in got["history"]], ["2026-11-20", "2026-12-17"])  # trié, dédoublonné
+        # Poids aberrant rejeté par la validation (422).
+        self.assertEqual(self.c.post(f"/weight/{token}", json={"latest": {"date": "2026-12-17", "kg": 5}}).status_code, 422)
 
     def test_cors(self):
         r = self.c.options("/workouts", headers={"Origin": "https://kevinb73.github.io", "Access-Control-Request-Method": "POST",
