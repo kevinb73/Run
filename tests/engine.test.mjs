@@ -688,6 +688,10 @@ test('arbitrage collé à une séance dure : détecté pour allègement (veille 
   const hit = arbitrageAdjacent(plan, {}, [{ date: veille, kind: 'referee', done: false }], TODAY).find((c) => c.session.id === hard.id);
   assert.ok(hit, 'séance dure le lendemain de l\'arbitrage détectée');
   assert.equal(hit.relation, 'lendemain');
+  assert.deepEqual(hit.kinds, ['referee'], 'le type de sport est remonté pour nommer l\'alerte');
+  // Futsal (et non arbitrage) le même jour → le type remonté est bien « futsal », pas « referee »
+  const futHit = arbitrageAdjacent(plan, {}, [{ date: veille, kind: 'futsal', done: false }], TODAY).find((c) => c.session.id === hard.id);
+  assert.deepEqual(futHit.kinds, ['futsal'], 'un futsal n\'est pas étiqueté arbitrage');
   // Arbitrage loin : rien
   assert.equal(arbitrageAdjacent(plan, {}, [{ date: addDaysT(hard.date, -5), kind: 'referee', done: false }], TODAY).some((c) => c.session.id === hard.id), false);
   // Séance marquée "garder" (arbKept) : plus proposée

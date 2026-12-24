@@ -108,12 +108,18 @@ export function missedKeySession(plan, log, today, extraSports = []) {
 }
 
 /**
- * Séances dures ou longues collées (la veille ou le lendemain) à un sport libre (arbitrage, futsal).
+ * Séances dures ou longues collées (la veille ou le lendemain) à un sport libre (arbitrage, futsal, HIIT).
  * Enchaîner les deux est trop exigeant : on propose d'alléger la course.
- * @returns [{ session, relation: 'veille'|'lendemain', sportDate }]
+ * `kinds` liste le(s) type(s) de sport ce jour-là, pour que l'alerte nomme le bon (futsal ≠ arbitrage).
+ * @returns [{ session, relation: 'veille'|'lendemain', sportDate, kinds }]
  */
 export function arbitrageAdjacent(plan, log, extraSports = [], today) {
-  const sportDates = new Set((extraSports ?? []).filter(Boolean).map((x) => x.date));
+  const byDate = new Map();
+  for (const x of (extraSports ?? []).filter(Boolean)) {
+    if (!byDate.has(x.date)) byDate.set(x.date, []);
+    if (x.kind) byDate.get(x.date).push(x.kind);
+  }
+  const sportDates = new Set(byDate.keys());
   if (!sportDates.size) return [];
   return plan.weeks.flatMap((w) => w.sessions)
     .filter((s) => !s.optional && s.date >= today && (HARD_TYPES.includes(s.type) || s.type === 'long')
@@ -121,7 +127,9 @@ export function arbitrageAdjacent(plan, log, extraSports = [], today) {
       && !sportDates.has(s.date))
     .map((s) => {
       const rel = sportDates.has(addDays(s.date, -1)) ? 'lendemain' : sportDates.has(addDays(s.date, 1)) ? 'veille' : null;
-      return rel ? { session: s, relation: rel, sportDate: rel === 'lendemain' ? addDays(s.date, -1) : addDays(s.date, 1) } : null;
+      if (!rel) return null;
+      const sportDate = rel === 'lendemain' ? addDays(s.date, -1) : addDays(s.date, 1);
+      return { session: s, relation: rel, sportDate, kinds: byDate.get(sportDate) ?? [] };
     })
     .filter(Boolean)
     .sort((a, b) => a.session.date.localeCompare(b.session.date));
