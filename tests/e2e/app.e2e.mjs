@@ -97,6 +97,22 @@ test('sport sans montre : durée enregistrée (arbitrage, futsal à la place d\'
   noErrors(p);
 });
 
+test('alerte « sport rapprochés » : nomme le vrai sport (futsal, pas arbitrage)', async () => {
+  const p = await newPage(env.browser);
+  await seed(p, { mutate: `
+    const all = st.plan.weeks.flatMap((w) => w.sessions);
+    const long = all.find((s) => s.type === 'long' && s.date >= '2026-11-15');
+    const d = new Date(long.date + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - 1);
+    const veille = d.toISOString().slice(0, 10);
+    st.extraSports = (st.extraSports || []).concat([{ date: veille, kind: 'futsal', done: true, sportMin: 80, feel: 'dur' }]);` });
+  const warn = p.locator('.card.warn', { hasText: 'rapprochés' });
+  await warn.waitFor({ timeout: 2000 });
+  const txt = await warn.innerText();
+  assert.match(txt, /futsal/i, 'l\'alerte nomme le futsal');
+  assert.doesNotMatch(txt, /arbitrage/i, 'un futsal n\'est pas étiqueté arbitrage');
+  noErrors(p);
+});
+
 test('Mes jours : recalcul de la suite, résumé mis à jour', async () => {
   const p = await newPage(env.browser);
   await seed(p, { route: '#/profile' });

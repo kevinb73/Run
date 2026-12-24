@@ -480,13 +480,20 @@ export function readinessBlock(t, next) {
     <p class="muted">${esc(bits.join(' · '))}</p><p>${esc(advice.text)}</p>${actions}</section>`;
 }
 
-/** Séance dure/longue collée à un arbitrage (veille ou lendemain) : proposer de l'alléger. */
+// Libellés d'un sport libre pour l'alerte « sport + séance rapprochés » : titre court + tournure de phrase.
+const SPORT_TITLE = { referee: 'Arbitrage', futsal: 'Futsal', hiit: 'HIIT' };
+const SPORT_PHRASE = { referee: 'un arbitrage', futsal: 'un match de futsal', hiit: 'une séance de HIIT' };
+
+/** Séance dure/longue collée à un sport exigeant (veille ou lendemain) : proposer de l'alléger. */
 export function arbitrageBlock(t) {
   const conflicts = arbitrageAdjacent(state.plan, state.log, state.extraSports, t);
   if (!conflicts.length) return '';
-  const { session: s, relation, sportDate } = conflicts[0];
-  return `<section class="card warn"><h2>Arbitrage + séance rapprochés</h2>
-    <p>Tu as un <strong>arbitrage le ${esc(dateLong(sportDate))}</strong>, et « <strong>${esc(s.title)}</strong> » tombe ${relation === 'veille' ? '<strong>la veille</strong>' : '<strong>le lendemain</strong>'} (${esc(dateShort(s.date))}). Enchaîner une séance exigeante avec un arbitrage, c'est beaucoup pour le moment — je te propose de l'alléger en footing tranquille.</p>
+  const { session: s, relation, sportDate, kinds } = conflicts[0];
+  const uniq = [...new Set((kinds ?? []).filter(Boolean))];
+  const title = (uniq.map((k) => SPORT_TITLE[k]).filter(Boolean).join(' + ')) || 'Sport';
+  const phrase = uniq.map((k) => SPORT_PHRASE[k]).filter(Boolean).join(' et ') || 'une séance de sport';
+  return `<section class="card warn"><h2>${esc(title)} + séance rapprochés</h2>
+    <p>Tu as <strong>${esc(phrase)} le ${esc(dateLong(sportDate))}</strong>, et « <strong>${esc(s.title)}</strong> » tombe ${relation === 'veille' ? '<strong>la veille</strong>' : '<strong>le lendemain</strong>'} (${esc(dateShort(s.date))}). Enchaîner une séance exigeante avec ${esc(phrase)}, c'est beaucoup pour le moment — je te propose de l'alléger en footing tranquille.</p>
     <div class="actions"><button class="btn ghost" data-arb-keep="${s.id}">Garder</button><button class="btn primary" data-arb-ease="${s.id}">Alléger</button></div>
   </section>`;
 }
