@@ -189,6 +189,36 @@ ${INFO_WHERE}
   });
 }
 
+// Excursions : types qui justifient à eux seuls le déplacement, du plus précis au plus vague.
+const FAR = [['expo', 'Q464980 Q15206795'], ['fun', `${TYPES.fun} Q2416723`], ...['zoo', 'castle', 'ruins', 'museum', 'church', 'monument', 'park', 'attraction'].map((c) => [c, TYPES[c]])];
+
+/** Lieux connus entre le périmètre de visite et 45 km : châteaux, parcs à thème, studios… */
+export async function fetchFar({ lat, lon }, radius) {
+  const at = `${lat.toFixed(5)},${lon.toFixed(5)}`;
+  const ask = (lang) => sparql(`SELECT ?i (GROUP_CONCAT(DISTINCT STRAFTER(STR(?t), "entity/"); separator=" ") AS ?types) (SAMPLE(?c) AS ?at) (SAMPLE(?s) AS ?n) (SAMPLE(?w) AS ?web) ${INFO} WHERE {
+hint:Query hint:optimizer "None".
+SERVICE wikibase:mwapi { bd:serviceParam wikibase:endpoint "${lang}.wikipedia.org"; wikibase:api "Generator"; wikibase:limit 1500; mwapi:generator "search"; mwapi:gsrsearch "nearcoord:45km,${at} -nearcoord:${radius}m,${at}"; mwapi:gsrsort "incoming_links_desc"; mwapi:gsrlimit "max"; mwapi:prop "pageprops"; mwapi:ppprop "wikibase_item". ?i wikibase:apiOutputItem mwapi:item. }
+?i wdt:P31/wdt:P279? ?t. FILTER(?t IN (${FAR.flatMap(([, q]) => q.split(' ')).map((q) => `wd:${q}`).join(', ')}))
+?i wdt:P625 ?c; wikibase:sitelinks ?s. FILTER(?s >= 8)
+OPTIONAL { ?i wdt:P856 ?w. }
+${INFO_WHERE}
+} GROUP BY ?i`);
+  const res = await Promise.allSettled([ask('fr'), ask('en')]);
+  if (res.every((r) => r.status === 'rejected')) throw res[0].reason;
+  const byId = new Map();
+  for (const b of res.flatMap((r) => r.value?.results.bindings ?? [])) {
+    const id = b.i.value.split('/').pop();
+    const types = b.types.value.split(' ');
+    const [cat] = FAR.find(([, q]) => q.split(' ').some((x) => types.includes(x)));
+    const [x, y] = b.at.value.match(/-?[\d.]+/g).map(Number);
+    const p = { ...infoOf(b), id, lat: y, lon: x, cat, hours: '', web: webUrl(b.web?.value), fee: '', gem: false };
+    if (!p.name || (cat !== 'ruins' && NOT_VISITABLE.test(p.desc)) || meters({ lat, lon }, p) > 50000) continue; // coordonnées parfois fausses dans la base
+    p.dur = cat === 'expo' && /studio/i.test(p.name) ? 210 : Math.max(90, baseDuration(cat, p.links));
+    byId.set(id, p);
+  }
+  return [...byId.values()].sort((a, b) => b.links - a.links).slice(0, 60);
+}
+
 const fromOsm = (hotel, radius) => overpass(overpassQuery(hotel, radius));
 
 /** Interroge le serveur principal, puis un miroir en parallèle s'il tarde. */

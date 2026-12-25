@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { hoursFor, visitState } from '../app/voyage/js/hours.js';
-import { planTrip, repaceDay, schedule, spareTime, suggestions, markGems, meters, travel, weekdayOf, baseDuration, flightWindow, countDays, orderStops, insertStop, isFoodMarket, rateLodging, transitRides, PACES } from '../app/voyage/js/engine.js';
+import { planTrip, repaceDay, schedule, spareTime, suggestions, markGems, meters, travel, weekdayOf, baseDuration, flightWindow, countDays, orderStops, insertStop, isFoodMarket, rateLodging, transitRides, excursions, excursionDay, putExcursion, isExcursion, PACES } from '../app/voyage/js/engine.js';
 import { readFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dayRows, pdfName } from '../app/voyage/js/pdf.js';
 import { toFood, rankFood, breaks, foodLabel } from '../app/voyage/js/food.js';
-import { toPlaces, categorize, merge, dedupe, fetchPlaces, fetchStation } from '../app/voyage/js/api.js';
+import { toPlaces, categorize, merge, dedupe, fetchPlaces, fetchStation, fetchFar } from '../app/voyage/js/api.js';
 
 let seed = 7;
 const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
@@ -271,4 +271,45 @@ test('station : la plus proche, nom nettoyé, absence assumée', async (t) => {
   assert.match(query, /P5817 wd:Q55654238/, 'uniquement les stations en service');
   rows = [];
   assert.deepEqual(await fetchStation(hotel), { none: true });
+});
+
+const studio = { id: 'hp', name: 'Studio', lat: hotel.lat + 0.2, lon: hotel.lon - 0.2, cat: 'expo', dur: 210, links: 12, hours: '' };
+
+test('excursion : une journée entière, gardée à sa date, échangeable et annulable', () => {
+  assert.ok(isExcursion(studio, hotel));
+  const t = planTrip(base({ firstStart: 1000, lastEnd: 600 }));
+  const d = excursionDay(t, studio);
+  assert.ok(d === 1 || d === 2, 'ni le jour d’arrivée ni celui du départ');
+  const with1 = putExcursion(t, 1, studio);
+  assert.deepEqual(with1.days[1].stops.map((p) => p.id), ['hp']);
+  assert.ok(with1.days[1].start >= 540 && with1.days[1].start < PACES.chill.start, 'départ avancé');
+  const again = planTrip({ ...with1, mix: 'local' });
+  assert.deepEqual(again.days.map((x) => x.stops.some((p) => p.far)), [false, true, false, false], 'le jour ne bouge pas');
+  assert.deepEqual(again.days[1].stops.map((p) => p.id), ['hp']);
+  const moved = putExcursion(with1, 2, with1.days[1].stops[0]);
+  assert.deepEqual(moved.days[2].stops.map((p) => p.id), ['hp']);
+  assert.ok(moved.days[1].stops.length && !ids(moved).slice(0, -1).some((id, k, all) => all.indexOf(id) !== k), 'l’autre jour récupère un programme');
+  assert.equal(repaceDay(with1, 1, 'dense').days[1].stops.length, 1);
+  assert.equal(planTrip({ ...with1, nbDays: 1 }).days[0].stops[0].id, 'hp', 'séjour raccourci');
+});
+
+test('excursions proposées : loisirs remontés, un seul par site, rien de prévu ni d’écarté', () => {
+  const at = (id, cat, links, dLat) => ({ id, name: id, cat, links, dur: 90, lat: hotel.lat + dLat, lon: hotel.lon });
+  const far = [at('chateau', 'castle', 85, 0.2), at('parc du chateau', 'park', 30, 0.205), at('petit musée', 'museum', 15, 0.12), { ...studio }];
+  const t = planTrip(base({ far }));
+  assert.deepEqual(excursions(t).map((p) => p.id), ['chateau', 'hp', 'petit musée']);
+  assert.deepEqual(excursions(putExcursion({ ...t, banned: ['chateau'] }, 1, studio)).map((p) => p.id), ['petit musée']);
+});
+
+test('excursions : exposition reconnue, coordonnées fausses écartées, une langue en panne tolérée', async (t) => {
+  const v = (value) => ({ value });
+  const row = (id, types, at, l) => ({ i: v(`http://x/${id}`), types: v(types), at: v(at), n: v('12'), l: v(l) });
+  t.mock.method(globalThis, 'fetch', async (url, o) => {
+    const q = o.body.get('query');
+    assert.match(q, /-nearcoord:5000m/);
+    if (q.includes('en.wikipedia.org"; wikibase:api')) return { ok: false, status: 429 };
+    return { ok: true, json: async () => ({ results: { bindings: [row('Q1', 'Q464980 Q15206795', 'Point(-9.3 38.9)', 'Studio Tour'), row('Q2', 'Q22698', 'Point(80 38.9)', 'Parc')] } }) };
+  });
+  const far = await fetchFar(hotel, 5000);
+  assert.deepEqual(far.map((p) => [p.id, p.cat, p.dur]), [['Q1', 'expo', 210]]);
 });
