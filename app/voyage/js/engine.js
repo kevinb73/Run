@@ -489,6 +489,44 @@ export function suggestions(trip, i, { near = null, gemsOnly = false, limit = 20
     .sort((a, b) => b.s - a.s).slice(0, limit);
 }
 
+/* ---------- Durée conseillée ---------- */
+
+/**
+ * Jours pleins conseillés pour chaque rythme : on simule des séjours de plus en plus longs, jusqu'à voir environ 70 % des lieux majeurs
+ * (pondérés par leur notoriété). Au-delà, chaque jour ajouté apporte de moins en moins. Moyenne de cinq seuils voisins : un lieu en plus
+ * ou en moins dans les données ne doit pas changer le conseil d'un jour.
+ */
+export function idealDays(hotel, pool) {
+  const known = pool.filter((p) => p.cat !== 'bridge' && p.cat !== 'custom' && !p.far && meters(hotel, p) <= 5500).sort((a, b) => b.links - a.links);
+  if (known.length < 5) return null; // trop peu de repères pour un conseil honnête
+  const limit = Math.max(10, known[2].links * 0.3);
+  const major = known.slice(0, Math.min(24, Math.max(5, known.filter((p) => p.links >= limit).length))).map((p) => ({ ...p, gem: false }));
+  const weight = (list) => list.reduce((s, p) => s + 1 + p.links, 0);
+  return Object.fromEntries(Object.keys(PACES).map((pace) => {
+    const seen = [0]; // part des lieux majeurs vue en n jours
+    while (seen.length < 11 && seen.at(-1) < 0.8) {
+      const t = planTrip({ hotel, date: null, nbDays: seen.length, pace, mix: 'classic', likes: [], banned: [], days: [], pool: major });
+      seen.push(Math.max(seen.at(-1), weight(t.days.flatMap((d) => d.stops)) / weight(major)));
+    }
+    const reach = (goal) => { // nombre de jours, fraction comprise, pour atteindre cette part
+      const n = seen.findIndex((x) => x >= goal);
+      return n < 0 ? seen.length - 1 : n - 1 + (goal - seen[n - 1]) / (seen[n] - seen[n - 1]);
+    };
+    // + une demi-journée pour se perdre dans les rues : un séjour n'est pas une liste à cocher
+    const less = pace === 'chill' ? 0.1 : 0; // en rythme tranquille, on accepte d'en voir un peu moins
+    const mean = [0.6, 0.65, 0.7, 0.75, 0.8].reduce((s, g) => s + reach(g - less), 0) / 5;
+    const least = pace === 'chill' || (pace === 'normal' && known.length >= 20) ? 2 : 1;
+    return [pace, Math.max(Math.round(mean + 0.5), least)];
+  }));
+}
+
+/** Jours réellement disponibles : l'arrivée et le départ comptent au prorata du temps laissé par les vols. */
+export function fullDays(trip, pace) {
+  const P = PACES[pace];
+  const sum = Array.from({ length: trip.nbDays }, (_, i) => dayWindow(trip, i, pace)).reduce((s, d) => s + Math.max(0, d.end - d.start) / (P.end - P.start), 0);
+  return Math.round(sum * 2) / 2;
+}
+
 /* ---------- Emplacement du logement ---------- */
 
 /** Les 15 lieux majeurs, à 5 km du centre au plus : même périmètre partout, pour des notes comparables. */

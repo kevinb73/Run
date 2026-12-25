@@ -172,7 +172,17 @@ const TYPES = {
 const CAT_OF = new Map(Object.entries(TYPES).flatMap(([cat, v]) => v.split(' ').map((q) => [q, cat])));
 
 /** Pages Wikipédia proches, les plus citées d'abord, réduites aux types visitables et encore existants. */
-async function fromWiki({ lat, lon }, radius, lang) {
+const asked = new Map(); // la recherche faite pour conseiller une durée resservira à créer le voyage
+function fromWiki(spot, radius, lang) {
+  const key = `${spot.lat.toFixed(4)},${spot.lon.toFixed(4)},${radius},${lang}`;
+  if (!asked.has(key)) {
+    const job = askWiki(spot, radius, lang);
+    job.catch(() => asked.delete(key));
+    asked.set(key, job);
+  }
+  return asked.get(key).then((list) => list.map((p) => ({ ...p })));
+}
+async function askWiki({ lat, lon }, radius, lang) {
   const data = await sparql(`SELECT ?i (GROUP_CONCAT(DISTINCT STRAFTER(STR(?t), "entity/"); separator=" ") AS ?types) (SAMPLE(?c) AS ?at) (SAMPLE(?s) AS ?n) ${INFO} WHERE {
 hint:Query hint:optimizer "None".
 SERVICE wikibase:mwapi { bd:serviceParam wikibase:endpoint "${lang}.wikipedia.org"; wikibase:api "Generator"; wikibase:limit 1000; mwapi:generator "search"; mwapi:gsrsearch "nearcoord:${radius}m,${lat.toFixed(5)},${lon.toFixed(5)}"; mwapi:gsrsort "incoming_links_desc"; mwapi:gsrlimit "max"; mwapi:prop "pageprops"; mwapi:ppprop "wikibase_item". ?i wikibase:apiOutputItem mwapi:item. }
@@ -262,6 +272,13 @@ export function dedupe(pool) {
     })) out.push(p);
   }
   return out;
+}
+
+/** Lieux connus d'une ville, en une seule requête : assez pour estimer la durée d'un séjour. */
+export async function fetchKnown(spot, radius = 5000) {
+  const pool = dedupe((await fromWiki(spot, radius, 'fr')).filter((p) => p.name && !NOT_VISITABLE.test(p.desc || '')));
+  for (const p of pool) p.dur = baseDuration(p.cat, p.links);
+  return pool;
 }
 
 /** Tous les lieux intéressants autour du logement. */

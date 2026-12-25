@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { hoursFor, visitState } from '../app/voyage/js/hours.js';
-import { planTrip, repaceDay, schedule, spareTime, suggestions, markGems, meters, travel, weekdayOf, baseDuration, flightWindow, countDays, orderStops, insertStop, isFoodMarket, rateLodging, transitRides, excursions, excursionDay, putExcursion, isExcursion, earliest, setVisitTime, PACES } from '../app/voyage/js/engine.js';
+import { planTrip, repaceDay, schedule, spareTime, suggestions, markGems, meters, travel, weekdayOf, baseDuration, flightWindow, countDays, orderStops, insertStop, isFoodMarket, rateLodging, transitRides, excursions, excursionDay, putExcursion, isExcursion, earliest, setVisitTime, idealDays, fullDays, PACES } from '../app/voyage/js/engine.js';
 import { readFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dayRows, pdfName } from '../app/voyage/js/pdf.js';
 import { toFood, rankFood, breaks, foodLabel } from '../app/voyage/js/food.js';
-import { toPlaces, categorize, merge, dedupe, fetchPlaces, fetchStation, fetchFar } from '../app/voyage/js/api.js';
+import { toPlaces, categorize, merge, dedupe, fetchPlaces, fetchStation, fetchFar, fetchKnown } from '../app/voyage/js/api.js';
 
 let seed = 7;
 const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
@@ -352,4 +352,35 @@ test('heure fixée : tenue en changeant de rythme, remise à zéro si tout est r
   assert.ok(lighter.at === 840 && !lighter.late);
   assert.ok(planTrip({ ...fixed, pool: makePool(60) }).days[0].stops.every((p) => p.at == null), 'planning refait : heures remises à zéro');
   assert.equal(planOf(setVisitTime(manualTrip([near('m', 1, { hours: 'Mo-Su 10:00-18:00' })]), 0, 0, 570)).items[0].at, 570, 'le choix de l’utilisateur prime sur les horaires connus');
+});
+
+test('durée conseillée : plus longue en rythme tranquille et dans une grande ville, muette sans repères', () => {
+  const city = (n) => Array.from({ length: n }, (_, k) => ({ id: `v${k}`, name: `v${k}`, cat: k % 3 ? 'monument' : 'museum', dur: k % 3 ? 45 : 120, links: 80 - k, hours: '', lat: hotel.lat + Math.cos(k) * 0.01, lon: hotel.lon + Math.sin(k) * 0.01 }));
+  const big = idealDays(hotel, city(40));
+  const small = idealDays(hotel, city(6));
+  assert.ok(big.chill > big.normal && big.normal >= big.dense, JSON.stringify(big));
+  assert.ok(big.chill <= 8 && big.normal >= 3 && big.normal <= 5, JSON.stringify(big));
+  assert.ok(small.chill < big.chill && small.chill >= 2);
+  assert.equal(idealDays(hotel, city(4)), null);
+});
+
+test('jours pleins : arrivée et départ au prorata', () => {
+  assert.equal(fullDays({ nbDays: 4 }, 'chill'), 4);
+  assert.equal(fullDays({ nbDays: 4, firstStart: 840, lastEnd: 400 }, 'chill'), 2.5);
+});
+
+test('durée conseillée : une seule requête, réutilisée pour créer le voyage', async (t) => {
+  const v = (value) => ({ value });
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (String(url).includes('wikidata')) calls++; else return { ok: false, status: 500 };
+    return { ok: true, json: async () => ({ results: { bindings: [{ i: v('http://x/Q9'), types: v('Q33506'), at: v('Point(10 50)'), n: v('45'), l: v('Musée') }] } }) };
+  });
+  const spot = { lat: 50, lon: 10 };
+  const known = await fetchKnown(spot);
+  assert.equal(known[0].dur, 120);
+  await fetchKnown(spot);
+  assert.equal(calls, 1);
+  known[0].name = 'modifié';
+  assert.equal((await fetchKnown(spot))[0].name, 'Musée', 'copie indépendante');
 });
