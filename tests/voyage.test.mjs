@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { hoursFor, visitState } from '../app/voyage/js/hours.js';
-import { planTrip, repaceDay, schedule, spareTime, suggestions, markGems, meters, travel, weekdayOf, baseDuration, flightWindow, countDays, orderStops, insertStop, isFoodMarket, rateLodging, transitRides, excursions, excursionDay, putExcursion, isExcursion, earliest, setVisitTime, idealDays, fullDays, PACES } from '../app/voyage/js/engine.js';
+import { planTrip, repaceDay, schedule, spareTime, suggestions, markGems, meters, travel, weekdayOf, baseDuration, flightWindow, countDays, orderStops, insertStop, isFoodMarket, rateLodging, transitRides, excursions, excursionDay, putExcursion, isExcursion, earliest, setVisitTime, idealDays, fullDays, inCity, PACES } from '../app/voyage/js/engine.js';
 import { readFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dayRows, pdfName } from '../app/voyage/js/pdf.js';
@@ -106,13 +106,13 @@ test('fusion Wikidata + OSM et quasi-doublons', () => {
 
 test('sources : le planning survit à la panne d’OSM ou de Wikidata, sans perdre un lieu connu', async (t) => {
   const v = (value) => ({ value: String(value) });
-  const wikiRow = (q, name, n) => ({ i: v(`http://www.wikidata.org/entity/${q}`), types: v('Q33506'), at: v(`Point(2.${n} 48.8)`), n: v(n), l: v(name) });
-  const osmEl = { type: 'node', id: 5, lat: 48.9, lon: 2.3, tags: { name: 'Belvédère', tourism: 'viewpoint', wikidata: 'Q9' } };
+  const wikiRow = (q, name, n) => ({ i: v(`http://www.wikidata.org/entity/${q}`), types: v('Q33506'), at: v(`Point(2.${n + 200} 48.85)`), n: v(n), l: v(name) });
+  const osmEl = { type: 'node', id: 5, lat: 48.87, lon: 2.34, tags: { name: 'Belvédère', tourism: 'viewpoint', wikidata: 'Q9' } };
   const run = (down) => {
     t.mock.method(globalThis, 'fetch', async (url, opts) => {
       const isOsm = !String(url).includes('wikidata');
       if (down === (isOsm ? 'osm' : 'wiki')) return { ok: false, status: 504 };
-      if (isOsm) return { ok: true, json: async () => ({ elements: [osmEl, { ...osmEl, id: 6, lon: 2.171, lat: 48.8, tags: { name: 'Louvre', tourism: 'museum', wikidata: 'Q1', opening_hours: '09:00-18:00' } }] }) };
+      if (isOsm) return { ok: true, json: async () => ({ elements: [osmEl, { ...osmEl, id: 6, lon: 2.371, lat: 48.85, tags: { name: 'Louvre', tourism: 'museum', wikidata: 'Q1', opening_hours: '09:00-18:00' } }] }) };
       const around = String(opts.body.get('query')).includes('nearcoord');
       if (!around && down === 'extra') return { ok: false, status: 429 };
       return { ok: true, json: async () => ({ results: { bindings: around ? [wikiRow('Q1', 'musée du Louvre', 171)] : [{ i: v('http://www.wikidata.org/entity/Q9'), n: v(3) }] } }) };
@@ -253,7 +253,7 @@ test('note du logement : baisse en s’éloignant, même échelle partout, muett
   const wide = pool.map((p) => ({ ...p, lat: hotel.lat + (p.lat - hotel.lat) * 5, lon: hotel.lon + (p.lon - hotel.lon) * 5 }));
   const w = rateLodging(hotel, wide);
   assert.ok(w.note < notes[0] && w.max < 10 && w.max >= w.note, 'ville étendue : le centre n’a pas 10 d’office');
-  assert.equal(rateLodging(hotel, [...pool, { ...pool[0], links: 999, lat: hotel.lat + 0.08 }], hotel).note, notes[0], 'hors périmètre ignoré');
+  assert.equal(rateLodging(hotel, [...pool, { ...pool[0], links: 999, lat: hotel.lat + 0.12 }], hotel).note, notes[0], 'hors périmètre ignoré');
   assert.equal(at(0).need, 'none');
   assert.equal(at(6).need, 'lots');
   assert.equal(rateLodging(hotel, pool.slice(0, 4)), null);
@@ -380,7 +380,34 @@ test('durée conseillée : une seule requête, réutilisée pour créer le voyag
   const known = await fetchKnown(spot);
   assert.equal(known[0].dur, 120);
   await fetchKnown(spot);
-  assert.equal(calls, 1);
+  assert.equal(calls, 2, 'une proche, une large');
   known[0].name = 'modifié';
   assert.equal((await fetchKnown(spot))[0].name, 'Musée', 'copie indépendante');
+});
+
+test('étendue de la ville : les grands lieux jusqu’à 10 km, pas la banlieue', () => {
+  const at = (id, km, links) => ({ id, cat: 'museum', links, lat: hotel.lat + km / 111.2, lon: hotel.lon });
+  const ids = (pool) => inCity(pool, hotel).map((p) => p.id).join(' ');
+  assert.equal(ids([at('a', 1, 90), at('b', 2, 80), at('c', 3, 70), at('petit', 4, 1), at('met', 8.5, 88), at('banlieue', 8, 10), at('loin', 14, 99)]), 'a b c petit met');
+  assert.equal(ids([at('a', 1, 9), at('b', 2, 5), at('village', 8, 6)]), 'a b', 'petite ville : seuil plancher');
+});
+
+test('lieux du monde entier : temples et palais-musées gardés, résidences officielles écartées', async (t) => {
+  const v = (value) => ({ value: String(value) });
+  const row = (id, type, desc) => ({ i: v(`x/${id}`), types: v(type), at: v('Point(10 50)'), n: v(60), l: v(id), d: v(desc) });
+  t.mock.method(globalThis, 'fetch', async () => ({ ok: true, json: async () => ({ results: { bindings: [
+    row('Topkapi', 'Q16560 Q33506', 'résidence officielle du sultan'), row('Senso-ji', 'Q5393308', 'temple'), row('Empire State', 'Q11303', 'gratte-ciel'), row('Premier ministre', 'Q16560', 'résidence officielle')] } }) }));
+  const pool = await fetchKnown({ lat: 50, lon: 10.0001 });
+  assert.deepEqual(pool.map((p) => `${p.name} ${p.cat}`).sort(), ['Empire State monument', 'Senso-ji church', 'Topkapi museum']);
+});
+
+test('incontournables : un grand site lointain passe avant des lieux mineurs tout proches, les choix manuels restent', () => {
+  const at = (id, km, links, cat = 'monument', dur = 30) => ({ id, name: id, cat, dur, links, hours: '', gem: false, lat: hotel.lat + km / 111.2, lon: hotel.lon });
+  const pool = [...Array.from({ length: 12 }, (_, k) => at(`petit${k}`, 0.2 + k * 0.05, 14)), at('Met', 8.2, 92, 'museum', 120), at('Central Park', 8.0, 88, 'park', 90)];
+  const trip = { hotel, date: null, nbDays: 2, pace: 'chill', mix: 'classic', likes: [], banned: [], days: [], pool };
+  const days = planTrip(trip).days.map((d) => d.stops.map((p) => p.id));
+  assert.ok(['Met', 'Central Park'].every((id) => days.flat().includes(id)), JSON.stringify(days));
+  const mine = { ...pool[0], pinned: true };
+  const again = planTrip({ ...trip, days: [{ stops: [mine] }] });
+  assert.ok(again.days.some((d) => d.stops.some((p) => p.id === 'petit0')));
 });

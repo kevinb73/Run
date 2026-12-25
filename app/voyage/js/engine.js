@@ -17,6 +17,8 @@ export const CATS = {
   fun: { label: "Parc d'attractions", dur: 300, w: 0.7, gem: 0.5, like: 'nature' },
   zoo: { label: 'Zoo ou aquarium', dur: 180, w: 0.75, gem: 0.6, like: 'nature' },
   market: { label: 'Marché', dur: 45, w: 1.1, gem: 1.4, like: 'marches' },
+  mount: { label: 'Colline ou sommet', dur: 120, w: 1.05, gem: 1, like: 'vues' },
+  avenue: { label: 'Rue à flâner', dur: 30, w: 0.8, gem: 0.8, like: 'histoire' },
   street: { label: 'Art de rue', dur: 15, w: 0.9, gem: 1.2, like: 'artderue' },
   culture: { label: 'Lieu culturel', dur: 30, w: 0.7, gem: 0.9, like: 'musees' },
   expo: { label: 'Exposition ou studio', dur: 90, w: 1, gem: 1, like: 'musees' },
@@ -65,6 +67,8 @@ export function baseDuration(cat, links) {
   if (cat === 'castle') return links >= 80 ? 180 : links >= 25 ? 100 : 75;
   if (cat === 'ruins') return links >= 60 ? 150 : 45;
   if (cat === 'church') return links >= 60 ? 60 : 25;
+  if (cat === 'monument') return links >= 90 ? 90 : 30; // tour Eiffel, Empire State : on y monte
+  if (cat === 'park') return links >= 60 ? 90 : 45;
   return CATS[cat].dur;
 }
 
@@ -312,6 +316,55 @@ function fill(day, hotel, pace, wd, candidates, likes, mix) {
   return day;
 }
 
+/** Valeur d'une visite pour arbitrer entre deux lieux : proportionnelle à sa notoriété, un géant vaut plusieurs petits. */
+const worth = (p, likes) => (1 + p.links) * CATS[p.cat].w * liked(p, likes);
+
+/**
+ * Recase les incontournables écartés faute de place : chacun est essayé dans chaque journée, quitte à y remplacer des lieux
+ * nettement moins connus. Ne touche ni aux choix faits à la main, ni aux pépites si on en a demandé.
+ */
+function rescue(days, open, trip) {
+  const { hotel, pace, likes, mix } = trip;
+  const keep = (p) => p.pinned || (p.gem && mix !== 'classic');
+  const total = open.reduce((n, i) => n + maxStops(days[i], pace), 0);
+  for (let round = 0; round < 2; round++) {
+    let moved = false;
+    const planned = used(days);
+    const musts = available({ ...trip, days: [] }).filter((p) => !p.gem && p.cat !== 'bridge').sort((a, b) => worth(b, likes) - worth(a, likes)).slice(0, total);
+    for (const [rank, p] of musts.entries()) {
+      if (planned.has(p.id)) continue;
+      let best = null;
+      for (const i of open) {
+        const day = days[i];
+        const wd = weekdayOf(trip.date, i);
+        let rest = [...day.stops];
+        let lost = 0;
+        for (;;) {
+          const stops = orderStops(hotel, [...rest, p], wd, day, pace);
+          const s = schedule({ ...day, stops }, hotel, pace, wd, rank >= open.length * 2); // la pause gourmande ne cède que pour les plus grands
+          if (stops.length <= maxStops(day, pace) && !s.over && !s.items.some((x) => x.warn && !x.p.pinned)) {
+            const gain = worth(p, likes) - lost;
+            if (gain > 0 && (!best || gain > best.gain)) best = { i, stops, gain };
+            break;
+          }
+          const free = rest.filter((x) => !keep(x));
+          if (!free.length) break;
+          const out = free.reduce((a, b) => (worth(a, likes) <= worth(b, likes) ? a : b));
+          lost += worth(out, likes) * 1.1; // on ne bouscule une journée que pour un vrai gain
+          if (lost >= worth(p, likes)) break;
+          rest = rest.filter((x) => x !== out);
+        }
+      }
+      if (!best) continue;
+      days[best.i].stops.forEach((x) => planned.delete(x.id));
+      best.stops.forEach((x) => planned.add(x.id));
+      days[best.i].stops = best.stops;
+      moved = true;
+    }
+    if (!moved) return;
+  }
+}
+
 // Marges de voyage, en minutes : sortie de l'avion et bagages, puis avance à l'aéroport au retour.
 export const AIRPORT = { out: 45, before: 120 };
 
@@ -364,7 +417,7 @@ export function planTrip(trip) {
   const slots = Math.max(0, caps.reduce((a, b) => a + b, 0) - kept.length);
   const free = available({ ...trip, days: [{ stops: kept }] });
   const nbGems = Math.round(slots * MIXES[mix].gems);
-  const top = pick(free.filter((p) => !p.gem), slots - nbGems, (p) => classicScore(p, likes) / (1 + meters(hotel, p) / 12000), kept, trip.nbDays);
+  const top = pick(free.filter((p) => !p.gem), slots - nbGems, (p) => classicScore(p, likes) / (1 + meters(hotel, p) / 30000), kept, trip.nbDays);
   const anchors = [hotel, ...top, ...kept];
   const gems = pick(free.filter((p) => p.gem), slots - top.length,
     (p) => gemScore(p, likes) / (1 + Math.min(...anchors.map((a) => meters(a, p))) / 1200), [...kept, ...top], trip.nbDays);
@@ -384,6 +437,7 @@ export function planTrip(trip) {
     }
   }
   open.forEach((i, k) => { days[i].stops = groups[k]; trim(days[i], hotel, pace, weekdayOf(trip.date, i), likes); });
+  rescue(days, open, trip);
   for (const [i, p] of away) days[i] = awayDay(trip, i, p, pace);
   const next = { ...trip, days };
   open.forEach((i) => fill(days[i], hotel, pace, weekdayOf(trip.date, i), available(next), likes, mix));
@@ -489,6 +543,22 @@ export function suggestions(trip, i, { near = null, gemsOnly = false, limit = 20
     .sort((a, b) => b.s - a.s).slice(0, limit);
 }
 
+/* ---------- Étendue de la ville ---------- */
+
+export const CORE = 5500;
+export const WIDE = 10500; // au-delà, le trajet approche l'heure : c'est une excursion
+
+/**
+ * Lieux de la ville, quelle que soit sa taille : tout jusqu'à 5 km du centre, puis seulement les plus connus jusqu'à 10 km.
+ * New York s'étend ainsi jusqu'à Central Park, alors que Séville n'est pas noyée sous sa banlieue.
+ */
+export function inCity(pool, center) {
+  const near = pool.filter((p) => meters(center, p) <= WIDE);
+  const top = near.filter((p) => p.cat !== 'bridge').map((p) => p.links).sort((a, b) => b - a);
+  const limit = Math.max(12, (top[2] ?? 0) * 0.2);
+  return near.filter((p) => p.links >= limit || meters(center, p) <= CORE);
+}
+
 /* ---------- Durée conseillée ---------- */
 
 /**
@@ -497,7 +567,7 @@ export function suggestions(trip, i, { near = null, gemsOnly = false, limit = 20
  * ou en moins dans les données ne doit pas changer le conseil d'un jour.
  */
 export function idealDays(hotel, pool) {
-  const known = pool.filter((p) => p.cat !== 'bridge' && p.cat !== 'custom' && !p.far && meters(hotel, p) <= 5500).sort((a, b) => b.links - a.links);
+  const known = inCity(pool, hotel).filter((p) => p.cat !== 'bridge' && p.cat !== 'custom' && !p.far).sort((a, b) => b.links - a.links);
   if (known.length < 5) return null; // trop peu de repères pour un conseil honnête
   const limit = Math.max(10, known[2].links * 0.3);
   const major = known.slice(0, Math.min(24, Math.max(5, known.filter((p) => p.links >= limit).length))).map((p) => ({ ...p, gem: false }));
@@ -512,11 +582,11 @@ export function idealDays(hotel, pool) {
       const n = seen.findIndex((x) => x >= goal);
       return n < 0 ? seen.length - 1 : n - 1 + (goal - seen[n - 1]) / (seen[n] - seen[n - 1]);
     };
-    // + une demi-journée pour se perdre dans les rues : un séjour n'est pas une liste à cocher
+    // + une bonne demi-journée pour se perdre dans les rues : un séjour n'est pas une liste à cocher
     const less = pace === 'chill' ? 0.1 : 0; // en rythme tranquille, on accepte d'en voir un peu moins
     const mean = [0.6, 0.65, 0.7, 0.75, 0.8].reduce((s, g) => s + reach(g - less), 0) / 5;
     const least = pace === 'chill' || (pace === 'normal' && known.length >= 20) ? 2 : 1;
-    return [pace, Math.max(Math.round(mean + 0.5), least)];
+    return [pace, Math.max(Math.round(mean + 0.75), least)];
   }));
 }
 
@@ -529,9 +599,9 @@ export function fullDays(trip, pace) {
 
 /* ---------- Emplacement du logement ---------- */
 
-/** Les 15 lieux majeurs, à 5 km du centre au plus : même périmètre partout, pour des notes comparables. */
+/** Les 15 lieux majeurs de la ville : même règle partout, pour des notes comparables. */
 export function topSights(pool, center = null) {
-  return pool.filter((p) => p.cat !== 'bridge' && p.cat !== 'custom' && (!center || meters(center, p) <= 5500))
+  return (center ? inCity(pool, center) : pool).filter((p) => p.cat !== 'bridge' && p.cat !== 'custom')
     .sort((a, b) => b.links - a.links).slice(0, 15);
 }
 
