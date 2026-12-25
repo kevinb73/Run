@@ -238,7 +238,7 @@ function home() {
     <fieldset class="field"><legend>À quel rythme ?</legend><div class="opts">${radios('pace', PACES, 'chill')}</div></fieldset><p class="note" id="paceTip" role="status" hidden></p></div>
     <div class="panel"><fieldset class="field"><legend>Quel genre de visites ?</legend><div class="opts">${radios('mix', MIXES, 'mix')}</div></fieldset>
     <fieldset class="field"><legend>Ce que tu préfères (facultatif)</legend><div class="chips">${Object.entries(LIKES).map(([k, l]) => `<label class="chip"><input type="checkbox" name="like" value="${k}">${l}</label>`).join('')}</div></fieldset>
-    <details><summary>Plus de réglages</summary><div class="field"><label for="radius">Distance maximale</label><select id="radius"><option value="2500">Tout à pied (2,5 km)</option><option value="5000" selected>Toute la ville (5 km)</option><option value="10000">Et les environs (10 km)</option></select></div></details></div></div>
+    <details><summary>Plus de réglages</summary><div class="field"><label for="radius">Distance maximale</label><select id="radius"><option value="2500">Tout à pied (2,5 km)</option><option value="5000" selected>Toute la ville (s'adapte à sa taille)</option><option value="10000">Et les environs (tout jusqu'à 10 km)</option></select></div></details></div></div>
     <p id="err" class="bad" role="alert" hidden></p>
     <button class="btn main wide" id="go">Continuer</button>
     <button type="button" class="btn wide" id="prev2" hidden>Retour</button>
@@ -486,7 +486,7 @@ function render() {
   const away = pts.find((p) => p.far);
   const ideas = t.days.some((d) => d.stops.some((p) => p.far)) ? [] : excursions(t).filter((p) => isExcursion(p, t.hotel)).slice(0, 3);
   const route = away ? `https://www.google.com/maps/dir/?api=1&origin=${t.hotel.lat},${t.hotel.lon}&destination=${away.lat},${away.lon}&travelmode=transit` : pts.length ? `https://www.google.com/maps/dir/?api=1&origin=${t.hotel.lat},${t.hotel.lon}&destination=${t.hotel.lat},${t.hotel.lon}&travelmode=walking&waypoints=${encodeURIComponent(pts.map((p) => `${p.lat},${p.lon}`).join('|'))}` : '';
-  const unknown = plan.items.filter((x) => x.type === 'stop' && !x.known && x.p.cat !== 'custom' && !['viewpoint', 'square', 'street', 'beach', 'monument'].includes(x.p.cat)).length;
+  const unknown = plan.items.filter((x) => x.type === 'stop' && !x.known && x.p.cat !== 'custom' && !['viewpoint', 'square', 'street', 'beach', 'monument', 'avenue', 'mount'].includes(x.p.cat)).length;
   $('.trippage').innerHTML = `<div class="dayhead"><h2>${t.date ? esc(dayDate(t.date, i, { weekday: 'long', day: 'numeric', month: 'long' })) : `Jour ${i + 1}`}</h2>
       <p class="muted">${pts.length ? `${pts.length} visite${pts.length > 1 ? 's' : ''}, ${dur(plan.onSite)} sur place, ${km(plan.walked)} à pied, retour vers ${clock(plan.end)}` : flightDay ? 'Pas de visite prévue : pas assez de temps avec ton vol.' : 'Journée libre'}</p>
       <div class="seg" role="group" aria-label="Rythme de la journée">${Object.entries(PACES).map(([k, p]) => `<button data-pace="${k}" aria-pressed="${k === day.pace}">${p.label}</button>`).join('')}</div>

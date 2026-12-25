@@ -1,5 +1,5 @@
 // Sources ouvertes, sans clé : Photon (adresses), Overpass / OpenStreetMap (lieux), Wikidata (notoriété, photos), Wikipédia (textes).
-import { CATS, baseDuration, markGems, meters } from './engine.js';
+import { CATS, baseDuration, inCity, markGems, meters } from './engine.js';
 import { toFood } from './food.js';
 
 const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
@@ -41,6 +41,7 @@ async function photon(q, near) {
 
 export function overpassQuery({ lat, lon }, radius) {
   const a = `(around:${radius},${lat.toFixed(5)},${lon.toFixed(5)})`;
+  const wide = `(around:${reach(radius)},${lat.toFixed(5)},${lon.toFixed(5)})`; // horaires des grands sites plus éloignés
   return `[out:json][timeout:40];
 (
 nwr${a}[tourism~"^(attraction|museum|gallery|viewpoint|zoo|aquarium|theme_park)$"][name][wikidata];
@@ -58,7 +59,9 @@ nwr${a}[amenity=marketplace][name][!wikidata];
 nwr${a}[leisure=garden][name][!wikidata][access!~"private|no"];
 nwr${a}[tourism=artwork][artwork_type~"mural|graffiti"][name];
 );
-out tags center 800;`;
+out tags center 800;${reach(radius) > radius ? `
+nwr${wide}[tourism~"^(attraction|museum|zoo|aquarium)$"][name][wikidata][opening_hours];
+out tags center 600;` : ''}`;
 }
 
 export function categorize(t) {
@@ -152,8 +155,8 @@ OPTIONAL { ?i rdfs:label ?le. FILTER(LANG(?le)="en") }
 OPTIONAL { ?i schema:description ?df. FILTER(LANG(?df)="fr") }
 OPTIONAL { ?i wdt:P18 ?im. }
 OPTIONAL { ?ar schema:about ?i; schema:isPartOf <https://fr.wikipedia.org/>. }
-FILTER NOT EXISTS { ?i wdt:P576 [] } FILTER NOT EXISTS { ?i wdt:P3999 [] }
-FILTER NOT EXISTS { ?i wdt:P31 wd:Q19860854 } FILTER NOT EXISTS { ?i wdt:P5816 wd:Q56556915 }`; // détruit, fermé définitivement
+FILTER NOT EXISTS { ?i wdt:P576 ?end. FILTER NOT EXISTS { ?i wdt:P571 ?born. FILTER(?born >= ?end) } } FILTER NOT EXISTS { ?i wdt:P3999 [] }
+FILTER NOT EXISTS { ?i wdt:P31 wd:Q19860854 } FILTER NOT EXISTS { ?i wdt:P5816 wd:Q56556915 }`; // détruit (et pas reconstruit, comme Sainte-Sophie), fermé définitivement
 const infoOf = (b, name = '') => {
   const n = b.l?.value || name || b.l2?.value || '';
   return {
@@ -164,12 +167,15 @@ const infoOf = (b, name = '') => {
 
 // Types Wikidata retenus (et leurs sous-types directs).
 const TYPES = {
-  museum: 'Q33506 Q207694 Q17431399 Q16735822', gallery: 'Q1007870', castle: 'Q23413 Q16560 Q57831 Q751876',
-  church: 'Q16970 Q2977 Q120560 Q44613 Q160742 Q32815 Q34627 Q56242215 Q1088552 Q317557', square: 'Q174782', market: 'Q330284',
-  monument: 'Q4989906 Q12518 Q82117 Q483453 Q39715 Q143912', ruins: 'Q839954 Q109607', viewpoint: 'Q6017969', bridge: 'Q12280',
-  park: 'Q22698 Q1107656 Q167346 Q22746', beach: 'Q40080', fun: 'Q194195', zoo: 'Q43501 Q2281788', culture: 'Q24354 Q153562 Q7075', street: 'Q219423', attraction: 'Q570116',
+  museum: 'Q33506 Q207694 Q17431399 Q16735822 Q2087181', gallery: 'Q1007870', castle: 'Q23413 Q16560 Q57831 Q751876 Q53536964 Q1785071',
+  church: 'Q16970 Q2977 Q120560 Q44613 Q160742 Q32815 Q34627 Q56242215 Q1088552 Q317557 Q5393308 Q845945 Q427287 Q842402 Q199451 Q132834 Q697295', square: 'Q174782', market: 'Q330284 Q219760 Q385870',
+  monument: 'Q4989906 Q12518 Q82117 Q483453 Q39715 Q143912 Q1930585 Q57346 Q474 Q13218676', ruins: 'Q839954 Q109607', viewpoint: 'Q6017969', bridge: 'Q12280',
+  park: 'Q22698 Q1107656 Q167346 Q22746', beach: 'Q40080', fun: 'Q194195', zoo: 'Q43501 Q2281788', culture: 'Q24354 Q153562 Q7075 Q3469910', street: 'Q219423', attraction: 'Q570116',
 };
-const CAT_OF = new Map(Object.entries(TYPES).flatMap(([cat, v]) => v.split(' ').map((q) => [q, cat])));
+// Types trop courants pour être tous proposés : gratte-ciel, sommets, rues… seulement les très célèbres.
+const FAMOUS = [['monument', 48, 'Q11303 Q1021645 Q18142 Q7886778'], ['mount', 25, 'Q8502 Q54050'], ['avenue', 52, 'Q79007 Q7543083 Q21000333']];
+const CAT_OF = new Map([...Object.entries(TYPES), ...FAMOUS.map(([cat, , v]) => [cat, v])].flatMap(([cat, v]) => v.split(' ').map((q) => [q, cat])));
+const wd = (v) => v.split(' ').map((q) => `wd:${q}`).join(', ');
 
 /** Pages Wikipédia proches, les plus citées d'abord, réduites aux types visitables et encore existants. */
 const asked = new Map(); // la recherche faite pour conseiller une durée resservira à créer le voyage
@@ -186,21 +192,22 @@ async function askWiki({ lat, lon }, radius, lang) {
   const data = await sparql(`SELECT ?i (GROUP_CONCAT(DISTINCT STRAFTER(STR(?t), "entity/"); separator=" ") AS ?types) (SAMPLE(?c) AS ?at) (SAMPLE(?s) AS ?n) ${INFO} WHERE {
 hint:Query hint:optimizer "None".
 SERVICE wikibase:mwapi { bd:serviceParam wikibase:endpoint "${lang}.wikipedia.org"; wikibase:api "Generator"; wikibase:limit 1000; mwapi:generator "search"; mwapi:gsrsearch "nearcoord:${radius}m,${lat.toFixed(5)},${lon.toFixed(5)}"; mwapi:gsrsort "incoming_links_desc"; mwapi:gsrlimit "max"; mwapi:prop "pageprops"; mwapi:ppprop "wikibase_item". ?i wikibase:apiOutputItem mwapi:item. }
-?i wdt:P31/wdt:P279? ?t. FILTER(?t IN (${[...CAT_OF.keys()].map((q) => `wd:${q}`).join(', ')}))
-?i wdt:P625 ?c; wikibase:sitelinks ?s.
+?i wikibase:sitelinks ?s; wdt:P31/wdt:P279? ?t.
+FILTER(?t IN (${wd(Object.values(TYPES).join(' '))})${FAMOUS.map(([, n, v]) => ` || (?s >= ${n} && ?t IN (${wd(v)}))`).join('')})
+?i wdt:P625 ?c. FILTER NOT EXISTS { ?i wdt:P31 wd:Q122228860 }
 ${INFO_WHERE}
 } GROUP BY ?i`);
   return data.results.bindings.map((b) => {
     const q = b.i.value.split('/').pop();
     const cats = b.types.value.split(' ').map((t) => CAT_OF.get(t));
-    const cat = Object.keys(TYPES).find((k) => cats.includes(k)); // du plus précis au plus vague
+    const cat = [...Object.keys(TYPES), 'mount', 'avenue'].find((k) => cats.includes(k)); // du plus précis au plus vague
     const [x, y] = b.at.value.match(/-?[\d.]+/g).map(Number);
     return { ...infoOf(b), id: q, q, lat: y, lon: x, cat, dur: CATS[cat].dur, hours: '', web: '', fee: '', pre: 0 };
   });
 }
 
 // Excursions : types qui justifient à eux seuls le déplacement, du plus précis au plus vague.
-const FAR = [['expo', 'Q464980 Q15206795'], ['fun', `${TYPES.fun} Q2416723`], ...['zoo', 'castle', 'ruins', 'museum', 'church', 'monument', 'park', 'attraction'].map((c) => [c, TYPES[c]])];
+const FAR = [['expo', 'Q464980 Q15206795'], ['fun', `${TYPES.fun} Q2416723`], ...['zoo', 'castle', 'ruins', 'museum', 'church', 'monument', 'park', 'beach', 'attraction'].map((c) => [c, TYPES[c]])];
 
 /** Lieux connus entre le périmètre de visite et 45 km : châteaux, parcs à thème, studios… */
 export async function fetchFar({ lat, lon }, radius) {
@@ -222,7 +229,7 @@ ${INFO_WHERE}
     const [cat] = FAR.find(([, q]) => q.split(' ').some((x) => types.includes(x)));
     const [x, y] = b.at.value.match(/-?[\d.]+/g).map(Number);
     const p = { ...infoOf(b), id, lat: y, lon: x, cat, hours: '', web: webUrl(b.web?.value), fee: '', gem: false };
-    if (!p.name || (cat !== 'ruins' && NOT_VISITABLE.test(p.desc)) || meters({ lat, lon }, p) > 50000) continue; // coordonnées parfois fausses dans la base
+    if (!p.name || (cat !== 'ruins' && !visitable(p)) || meters({ lat, lon }, p) > 50000) continue; // coordonnées parfois fausses dans la base
     p.dur = cat === 'expo' && /studio/i.test(p.name) ? 210 : Math.max(90, baseDuration(cat, p.links));
     byId.set(id, p);
   }
@@ -255,7 +262,9 @@ export function merge(wiki, osm) {
 }
 
 // Existe sur la carte, mais ne se visite pas (ou plus).
-const NOT_VISITABLE = /(?<!\p{L})(?:détruite?|démolie?|demeure royale|édifice législatif|disparue?|ambassade|ministère|résidence officielle|ancienne ville|ville antique|cité (?:gallo-)?romaine|siège d[eu]|université)(?!\p{L})/iu;
+const NOT_VISITABLE = /(?<!\p{L})(?:détruite?|démolie?|demeure royale|édifice législatif|disparue?|ambassade|ministère|résidence officielle|ancienne ville|ville antique|cité (?:gallo-)?romaine|siège d[eu]|université|île artificielle)(?!\p{L})/iu;
+/** « Résidence officielle » d'un sultan ou « siège » d'un archevêque : un musée ou une cathédrale se visitent quand même. */
+const visitable = (p) => !NOT_VISITABLE.test((p.desc || '').replace(p.cat === 'museum' ? /résidence officielle|demeure royale/gi : p.cat === 'church' ? /siège d[eu]/gi : /$^/, ''));
 const words = (n) => plain(n).split(' ').filter((w) => w.length > 2 && !/^(les|des|the|and|del|sur)$/.test(w));
 
 /** Retire les quasi-doublons : même endroit (moins de 250 m) et un nom inclus dans l'autre. */
@@ -265,6 +274,7 @@ export function dedupe(pool) {
   for (const p of [...pool].sort((a, b) => b.links - a.links)) {
     const a = core(p.name);
     if (!out.some((q) => {
+      if (p.cat === 'mount' && meters(p, q) < 400) return true; // le Corcovado, c'est la visite du Christ
       if (meters(p, q) > 250) return false;
       const b = core(q.name);
       const [s, l] = a.length < b.length ? [a, b] : [b, a];
@@ -274,30 +284,41 @@ export function dedupe(pool) {
   return out;
 }
 
-/** Lieux connus d'une ville, en une seule requête : assez pour estimer la durée d'un séjour. */
+/** Sites atteints seulement par un bateau : traversée, contrôles et visite comptés ensemble. */
+const ON_ISLAND = { Q9202: 210 }; // statue de la Liberté
+
+/** « Toute la ville » (5 km) va chercher les grands lieux jusqu'à 10 km ; les autres choix sont pris au pied de la lettre. */
+const reach = (radius) => (radius === 5000 ? 10000 : radius);
+/** Une requête proche et une large : la large seule, limitée en nombre, oublierait les petits lieux du centre. */
+const around = (spot, radius, langs) => langs.flatMap((lang) => [...new Set([radius, reach(radius)])].map((r) => fromWiki(spot, r, lang)));
+const unique = (list) => [...new Map(list.map((p) => [p.id, p])).values()];
+
+/** Lieux connus d'une ville : assez pour estimer la durée d'un séjour. */
 export async function fetchKnown(spot, radius = 5000) {
-  const pool = dedupe((await fromWiki(spot, radius, 'fr')).filter((p) => p.name && !NOT_VISITABLE.test(p.desc || '')));
-  for (const p of pool) p.dur = baseDuration(p.cat, p.links);
+  const found = unique((await Promise.all(around(spot, radius, ['fr']))).flat()).filter((p) => p.name && visitable(p));
+  const pool = dedupe(reach(radius) > radius ? inCity(found, spot) : found);
+  for (const p of pool) p.dur = ON_ISLAND[p.id] ?? baseDuration(p.cat, p.links);
   return pool;
 }
 
 /** Tous les lieux intéressants autour du logement. */
 export async function fetchPlaces(hotel, radius, onStep = () => {}) {
   onStep('Recherche des lieux autour de ton logement');
-  const [fr, en, map] = await Promise.allSettled([fromWiki(hotel, radius, 'fr'), fromWiki(hotel, radius, 'en'), fromOsm(hotel, radius)]);
-  const failed = [fr, en].some((r) => r.status === 'rejected');
+  const [map, ...wikis] = await Promise.allSettled([fromOsm(hotel, radius), ...around(hotel, radius, ['fr', 'en'])]);
+  const failed = wikis.some((r) => r.status === 'rejected');
   const osm = map.status === 'fulfilled';
-  const wiki = [fr, en].flatMap((r) => r.value ?? []);
-  if (!osm && fr.status === 'rejected' && en.status === 'rejected') throw fr.reason;
-  const all = merge(wiki, osm ? toPlaces(map.value) : []);
+  const wiki = unique(wikis.flatMap((r) => r.value ?? []));
+  if (!osm && wikis.every((r) => r.status === 'rejected')) throw wikis[0].reason;
+  const merged = merge(wiki, osm ? toPlaces(map.value) : []);
+  const all = reach(radius) > radius ? inCity(merged, hotel) : merged;
   onStep(`${all.length} lieux trouvés, tri des plus intéressants`);
   const known = all.filter((p) => p.links);
   const partial = all.filter((p) => p.q && !p.links).sort((a, b) => b.pre - a.pre).slice(0, 400);
   const unknown = all.filter((p) => !p.q).sort((a, b) => b.pre - a.pre).slice(0, 80);
   const rated = await enrich(partial);
   if (!rated) partial.forEach((p) => { p.links ||= Math.round(p.pre * 3); }); // notoriété indisponible : indices OSM
-  const pool = dedupe([...known, ...partial, ...unknown].filter((p) => p.name && !NOT_VISITABLE.test(p.desc || '')));
-  for (const p of pool) p.dur = baseDuration(p.cat, p.links);
+  const pool = dedupe([...known, ...partial, ...unknown].filter((p) => p.name && visitable(p)));
+  for (const p of pool) p.dur = ON_ISLAND[p.id] ?? baseDuration(p.cat, p.links);
   markGems(pool);
   // On garde les plus connus et les meilleures pépites : assez de choix, sans saturer le stockage du téléphone.
   const richness = (p) => (p.img ? 2 : 0) + (p.wiki ? 1 : 0) + (p.desc ? 1 : 0) + CATS[p.cat].gem * 2 + p.pre / 10;
