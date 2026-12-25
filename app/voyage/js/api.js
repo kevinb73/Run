@@ -1,6 +1,7 @@
 // Sources ouvertes, sans clé : Photon (adresses), Overpass / OpenStreetMap (lieux), Wikidata (notoriété, photos), Wikipédia (textes).
 import { CATS, baseDuration, inCity, markGems, meters } from './engine.js';
 import { toFood } from './food.js';
+import { kindOf } from './kinds.js';
 
 const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
 
@@ -179,15 +180,16 @@ const wd = (v) => v.split(' ').map((q) => `wd:${q}`).join(', ');
 
 /** Pages Wikipédia proches, les plus citées d'abord, réduites aux types visitables et encore existants. */
 const asked = new Map(); // la recherche faite pour conseiller une durée resservira à créer le voyage
-function fromWiki(spot, radius, lang) {
-  const key = `${spot.lat.toFixed(4)},${spot.lon.toFixed(4)},${radius},${lang}`;
+function once(ask, spot, radius, lang) {
+  const key = `${ask.name},${spot.lat.toFixed(4)},${spot.lon.toFixed(4)},${radius},${lang}`;
   if (!asked.has(key)) {
-    const job = askWiki(spot, radius, lang);
+    const job = ask(spot, radius, lang);
     job.catch(() => asked.delete(key));
     asked.set(key, job);
   }
   return asked.get(key).then((list) => list.map((p) => ({ ...p })));
 }
+const fromWiki = (spot, radius, lang) => once(askWiki, spot, radius, lang);
 async function askWiki({ lat, lon }, radius, lang) {
   const data = await sparql(`SELECT ?i (GROUP_CONCAT(DISTINCT STRAFTER(STR(?t), "entity/"); separator=" ") AS ?types) (SAMPLE(?c) AS ?at) (SAMPLE(?s) AS ?n) ${INFO} WHERE {
 hint:Query hint:optimizer "None".
@@ -204,6 +206,33 @@ ${INFO_WHERE}
     const [x, y] = b.at.value.match(/-?[\d.]+/g).map(Number);
     return { ...infoOf(b), id: q, q, lat: y, lon: x, cat, dur: CATS[cat].dur, hours: '', web: '', fee: '', pre: 0 };
   });
+}
+
+/**
+ * Tous les lieux célèbres (au moins 22 langues de Wikipédia), sans filtre de type : `kindOf` écarte ensuite ce qui ne se visite pas.
+ * C'est le filet qui rattrape les incontournables dont le type n'était pas prévu.
+ */
+async function askFamous({ lat, lon }, radius, lang) {
+  const data = await sparql(`SELECT ?i (GROUP_CONCAT(DISTINCT ?tl; separator="|") AS ?types) (SAMPLE(?c) AS ?at) (SAMPLE(?s) AS ?n) (COUNT(DISTINCT ?v) AS ?guide) ${INFO} WHERE {
+hint:Query hint:optimizer "None".
+SERVICE wikibase:mwapi { bd:serviceParam wikibase:endpoint "${lang}.wikipedia.org"; wikibase:api "Generator"; wikibase:limit 1500; mwapi:generator "search"; mwapi:gsrsearch "nearcoord:${radius}m,${lat.toFixed(5)},${lon.toFixed(5)}"; mwapi:gsrsort "incoming_links_desc"; mwapi:gsrlimit "max"; mwapi:prop "pageprops"; mwapi:ppprop "wikibase_item". ?i wikibase:apiOutputItem mwapi:item. }
+?i wikibase:sitelinks ?s. FILTER(?s >= 22) ?i wdt:P625 ?c; wdt:P31 ?t. ?t rdfs:label ?tl. FILTER(LANG(?tl)="en")
+OPTIONAL { ?v schema:about ?i; schema:isPartOf ?w. VALUES ?w { <https://en.wikivoyage.org/> <https://fr.wikivoyage.org/> } }
+${INFO_WHERE.replace(/FILTER NOT EXISTS \{ \?i wdt:P576[^\n]*/, '')}
+} GROUP BY ?i`);
+  return data.results.bindings.flatMap((b) => {
+    const cat = kindOf(b.types.value.split('|'), +b.n.value, +b.guide?.value > 0);
+    const id = b.i.value.split('/').pop();
+    const [x, y] = b.at.value.match(/-?[\d.]+/g).map(Number);
+    return cat ? [{ ...infoOf(b), id, q: id, lat: y, lon: x, cat: cat === 'art' ? 'monument' : cat, art: cat === 'art', hours: '', web: '', fee: '', pre: 0 }] : [];
+  });
+}
+
+/** Ajoute les lieux célèbres manquants, sauf les œuvres abritées par un musée ou une église déjà présents. */
+function withFamous(list, famous) {
+  const ids = new Set(list.map((p) => p.id));
+  const all = [...list, ...famous.filter((p) => !ids.has(p.id))];
+  return all.filter((p) => !p.art || !all.some((h) => ['museum', 'church', 'castle'].includes(h.cat) && meters(h, p) < 200)).map(({ art, ...p }) => p);
 }
 
 // Excursions : types qui justifient à eux seuls le déplacement, du plus précis au plus vague.
@@ -274,9 +303,11 @@ export function dedupe(pool) {
   for (const p of [...pool].sort((a, b) => b.links - a.links)) {
     const a = core(p.name);
     if (!out.some((q) => {
-      if (p.cat === 'mount' && meters(p, q) < 400) return true; // le Corcovado, c'est la visite du Christ
+      if (p.cat === 'mount' && q.cat !== 'hood' && meters(p, q) < 400) return true; // le Corcovado, c'est la visite du Christ
+      if (p.cat === 'hood' && q.cat !== 'hood' && q.links > p.links * 2 && meters(p, q) < 250) return true; // Liberty Island, c'est la statue
       if (meters(p, q) > 250) return false;
       const b = core(q.name);
+      if (p.links >= 25 && a.length !== b.length) return false; // deux lieux célèbres : National Gallery et National Portrait Gallery
       const [s, l] = a.length < b.length ? [a, b] : [b, a];
       return s.length > 0 && s.every((w) => l.includes(w));
     })) out.push(p);
@@ -295,22 +326,23 @@ const unique = (list) => [...new Map(list.map((p) => [p.id, p])).values()];
 
 /** Lieux connus d'une ville : assez pour estimer la durée d'un séjour. */
 export async function fetchKnown(spot, radius = 5000) {
-  const found = unique((await Promise.all(around(spot, radius, ['fr']))).flat()).filter((p) => p.name && visitable(p));
+  const [famous, ...lists] = await Promise.all([once(askFamous, spot, reach(radius), 'en').catch(() => []), ...around(spot, radius, ['fr'])]);
+  const found = withFamous(unique(lists.flat()), famous).filter((p) => p.name && visitable(p));
   const pool = dedupe(reach(radius) > radius ? inCity(found, spot) : found);
   for (const p of pool) p.dur = ON_ISLAND[p.id] ?? baseDuration(p.cat, p.links);
   return pool;
 }
 
 /** Tous les lieux intéressants autour du logement. */
-export async function fetchPlaces(hotel, radius, onStep = () => {}) {
+export async function fetchPlaces(hotel, radius, onStep = () => {}, home = null) {
   onStep('Recherche des lieux autour de ton logement');
-  const [map, ...wikis] = await Promise.allSettled([fromOsm(hotel, radius), ...around(hotel, radius, ['fr', 'en'])]);
-  const failed = wikis.some((r) => r.status === 'rejected');
+  const [map, famous, ...wikis] = await Promise.allSettled([fromOsm(hotel, radius), once(askFamous, hotel, reach(radius), 'en'), ...around(hotel, radius, ['fr', 'en'])]);
+  const failed = [famous, ...wikis].some((r) => r.status === 'rejected');
   const osm = map.status === 'fulfilled';
-  const wiki = unique(wikis.flatMap((r) => r.value ?? []));
+  const wiki = withFamous(unique(wikis.flatMap((r) => r.value ?? [])), famous.value ?? []);
   if (!osm && wikis.every((r) => r.status === 'rejected')) throw wikis[0].reason;
   const merged = merge(wiki, osm ? toPlaces(map.value) : []);
-  const all = reach(radius) > radius ? inCity(merged, hotel) : merged;
+  const all = reach(radius) > radius ? inCity(merged, hotel, home) : merged;
   onStep(`${all.length} lieux trouvés, tri des plus intéressants`);
   const known = all.filter((p) => p.links);
   const partial = all.filter((p) => p.q && !p.links).sort((a, b) => b.pre - a.pre).slice(0, 400);
@@ -322,7 +354,7 @@ export async function fetchPlaces(hotel, radius, onStep = () => {}) {
   markGems(pool);
   // On garde les plus connus et les meilleures pépites : assez de choix, sans saturer le stockage du téléphone.
   const richness = (p) => (p.img ? 2 : 0) + (p.wiki ? 1 : 0) + (p.desc ? 1 : 0) + CATS[p.cat].gem * 2 + p.pre / 10;
-  const top = pool.filter((p) => !p.gem).sort((a, b) => b.links - a.links).slice(0, 120);
+  const top = pool.filter((p) => !p.gem).sort((a, b) => b.links - a.links).slice(0, 150);
   const gems = pool.filter((p) => p.gem).sort((a, b) => richness(b) - richness(a)).slice(0, 180);
   return { rated: rated && !failed, osm, places: [...top, ...gems].map(({ q, key, pre, ...p }) => p) };
 }

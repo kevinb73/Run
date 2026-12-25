@@ -6,6 +6,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dayRows, pdfName } from '../app/voyage/js/pdf.js';
 import { toFood, rankFood, breaks, foodLabel } from '../app/voyage/js/food.js';
+import { kindOf } from '../app/voyage/js/kinds.js';
 import { toPlaces, categorize, merge, dedupe, fetchPlaces, fetchStation, fetchFar, fetchKnown } from '../app/voyage/js/api.js';
 
 let seed = 7;
@@ -380,7 +381,7 @@ test('durée conseillée : une seule requête, réutilisée pour créer le voyag
   const known = await fetchKnown(spot);
   assert.equal(known[0].dur, 120);
   await fetchKnown(spot);
-  assert.equal(calls, 2, 'une proche, une large');
+  assert.equal(calls, 3, 'proche, large, célèbres');
   known[0].name = 'modifié';
   assert.equal((await fetchKnown(spot))[0].name, 'Musée', 'copie indépendante');
 });
@@ -388,7 +389,7 @@ test('durée conseillée : une seule requête, réutilisée pour créer le voyag
 test('étendue de la ville : les grands lieux jusqu’à 10 km, pas la banlieue', () => {
   const at = (id, km, links) => ({ id, cat: 'museum', links, lat: hotel.lat + km / 111.2, lon: hotel.lon });
   const ids = (pool) => inCity(pool, hotel).map((p) => p.id).join(' ');
-  assert.equal(ids([at('a', 1, 90), at('b', 2, 80), at('c', 3, 70), at('petit', 4, 1), at('met', 8.5, 88), at('banlieue', 8, 10), at('loin', 14, 99)]), 'a b c petit met');
+  assert.equal(ids([at('a', 1, 90), at('b', 2, 80), at('c', 3, 70), at('petit', 4, 1), at('met', 8.5, 88), at('banlieue', 7, 10), at('loin', 14, 99)]), 'a b c petit met');
   assert.equal(ids([at('a', 1, 9), at('b', 2, 5), at('village', 8, 6)]), 'a b', 'petite ville : seuil plancher');
 });
 
@@ -410,4 +411,25 @@ test('incontournables : un grand site lointain passe avant des lieux mineurs tou
   const mine = { ...pool[0], pinned: true };
   const again = planTrip({ ...trip, days: [{ stops: [mine] }] });
   assert.ok(again.days.some((d) => d.stops.some((p) => p.id === 'petit0')));
+});
+
+test('tri inversé : un lieu célèbre est gardé sauf s’il ne se visite clairement pas', () => {
+  const k = (types, links = 60, guide = false) => kindOf(types.split('|'), links, guide);
+  assert.deepEqual(['Anglican or Episcopal cathedral|cathedral library', 'wax museum', 'cemetery', 'deck arch bridge', 'national gallery|United States federal agency', 'building complex', 'type jamais vu'].map((t) => k(t)),
+    ['church', 'museum', 'monument', 'bridge', 'museum', 'monument', 'attraction']);
+  for (const t of ['public university', 'association football venue', 'battle', 'commune of France', 'dead-end railway station', 'Olympic Games edition', 'destroyed building or structure|palace', 'archdiocese', 'stock market', 'upper house', 'vertical campus building|skyscraper']) assert.equal(k(t), null, t);
+  assert.deepEqual([k('neighborhood', 30, true), k('neighborhood', 30), k('skyscraper', 40), k('street', 45)], ['hood', null, null, null]);
+});
+
+test('étendue : les petits lieux restent proposés autour d’un grand site ou du logement', () => {
+  const at = (id, km, links) => ({ id, cat: 'museum', links, lat: hotel.lat + km / 111.2, lon: hotel.lon });
+  const pool = [at('a', 1, 90), at('b', 2, 80), at('c', 3, 70), at('met', 8.5, 88), at('voisin', 8.9, 3), at('isole', 6.8, 3)];
+  const ids = (home) => inCity(pool, hotel, home).map((p) => p.id).join(' ');
+  assert.equal(ids(null), 'a b c met voisin');
+  assert.equal(ids(at('x', 6.5, 0)), 'a b c met voisin isole');
+});
+
+test('quasi-doublons : deux lieux célèbres voisins au nom proche restent distincts', () => {
+  const at = (name, links) => ({ name, links, cat: 'museum', lat: 51.5, lon: -0.12 });
+  assert.equal(dedupe([at('National Gallery', 71), at('National Portrait Gallery', 48)]).length, 2);
 });

@@ -307,7 +307,7 @@ async function create(trip) {
   view.innerHTML = `<div class="loading" role="status">${SCENE}<div class="bubble"></div><div class="glass"><h2 id="step"></h2><p>Jusqu'à une minute dans une très grande ville.</p><button class="btn" id="cancel">Annuler</button></div></div>`;
   $('#cancel').onclick = () => { making++; home(); };
   try {
-    const { places, rated, osm } = await fetchPlaces(trip.city || trip.hotel, trip.radius, (s) => { if ($('#step')) $('#step').textContent = s; });
+    const { places, rated, osm } = await fetchPlaces(trip.city || trip.hotel, trip.radius, (s) => { if ($('#step')) $('#step').textContent = s; }, trip.hotel);
     if (run !== making) return; // annulé ou quitté entre-temps
     if (places.length < 3) throw new Error('vide');
     const done = planTrip({ ...trip, pool: places, poolCenter: { lat: (trip.city || trip.hotel).lat, lon: (trip.city || trip.hotel).lon } });
@@ -486,7 +486,7 @@ function render() {
   const away = pts.find((p) => p.far);
   const ideas = t.days.some((d) => d.stops.some((p) => p.far)) ? [] : excursions(t).filter((p) => isExcursion(p, t.hotel)).slice(0, 3);
   const route = away ? `https://www.google.com/maps/dir/?api=1&origin=${t.hotel.lat},${t.hotel.lon}&destination=${away.lat},${away.lon}&travelmode=transit` : pts.length ? `https://www.google.com/maps/dir/?api=1&origin=${t.hotel.lat},${t.hotel.lon}&destination=${t.hotel.lat},${t.hotel.lon}&travelmode=walking&waypoints=${encodeURIComponent(pts.map((p) => `${p.lat},${p.lon}`).join('|'))}` : '';
-  const unknown = plan.items.filter((x) => x.type === 'stop' && !x.known && x.p.cat !== 'custom' && !['viewpoint', 'square', 'street', 'beach', 'monument', 'avenue', 'mount'].includes(x.p.cat)).length;
+  const unknown = plan.items.filter((x) => x.type === 'stop' && !x.known && x.p.cat !== 'custom' && !['viewpoint', 'square', 'street', 'beach', 'monument', 'avenue', 'mount', 'hood', 'bridge'].includes(x.p.cat)).length;
   $('.trippage').innerHTML = `<div class="dayhead"><h2>${t.date ? esc(dayDate(t.date, i, { weekday: 'long', day: 'numeric', month: 'long' })) : `Jour ${i + 1}`}</h2>
       <p class="muted">${pts.length ? `${pts.length} visite${pts.length > 1 ? 's' : ''}, ${dur(plan.onSite)} sur place, ${km(plan.walked)} à pied, retour vers ${clock(plan.end)}` : flightDay ? 'Pas de visite prévue : pas assez de temps avec ton vol.' : 'Journée libre'}</p>
       <div class="seg" role="group" aria-label="Rythme de la journée">${Object.entries(PACES).map(([k, p]) => `<button data-pace="${k}" aria-pressed="${k === day.pace}">${p.label}</button>`).join('')}</div>
