@@ -1,6 +1,6 @@
 // Interface : accueil (questionnaire), planning, feuilles de détail. Tout est stocké sur le téléphone.
 import {
-  CATS, PACES, MIXES, LIKES, planTrip, repaceDay, schedule, suggestions, spareTime, orderStops, insertStop, weekdayOf, clock, meters, travel, visitMinutes, flightWindow, countDays, rateLodging, transitRides, excursions, excursionDay, isExcursion, putExcursion,
+  CATS, PACES, MIXES, LIKES, planTrip, repaceDay, schedule, suggestions, spareTime, orderStops, insertStop, weekdayOf, clock, meters, travel, visitMinutes, flightWindow, countDays, rateLodging, transitRides, excursions, excursionDay, isExcursion, putExcursion, auto, earliest, setVisitTime,
 } from './engine.js';
 import { searchAddress, fetchPlaces, fetchSummary, fetchFood, fetchStation, fetchFar } from './api.js';
 import { hoursFor } from './hours.js';
@@ -404,12 +404,12 @@ function render() {
       ${away ? `<p class="note">Journée d'excursion. Réserve ton billet et vérifie le trajet avant de partir.${plan.over > 15 ? ` Retour tardif, vers ${clock(plan.end)}.` : ''}</p>` : plan.over > 15 && pts.length ? `<p class="note">Journée chargée : elle dépasse de ${dur(plan.over)} le rythme ${PACES[day.pace].label.toLowerCase()}. </p><button class="btn" id="fit">Alléger la journée</button>` : ''}
       <div class="tiles"><button class="tile" id="spare"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></svg>Temps libre</button><button class="tile" id="stayBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 4L3 11l7 3 3 7z"/><path d="M10 14l5-5"/></svg>Dates et vols</button><button class="tile" id="lodge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v8.5h-5.5V14h-5v5.5H4z"/></svg>${t.hotel.area ? 'Où loger ?' : `Logement${score ? ` ${score.note}/10` : ''}`}</button></div>
       ${ideas.length ? `<button class="note far" id="farCard"><span><b>À voir autour de ${esc(t.hotel.city)}</b><br><span class="small">${ideas.map((p) => esc(p.name)).join(', ')}</span></span><span class="link">Voir</span></button>` : ''}</div>
-    <ol class="line">${landing ? `<li class="fixed"><span class="t">${clock(t.land)}</span><span>Atterrissage, au ${t.hotel.area ? 'centre-ville' : 'logement'} vers ${clock(t.firstStart)}</span></li>` : ''}${pts.length ? `<li class="fixed"><span class="t">${clock(day.start)}</span><span>Départ ${t.hotel.area ? 'du centre-ville' : 'de ton logement'}</span></li>` : ''}${plan.items.map((x) => (x.type !== 'stop'
+    <ol class="line">${landing ? `<li class="fixed"><span class="t">${clock(t.land)}</span><span>Atterrissage, au ${t.hotel.area ? 'centre-ville' : 'logement'} vers ${clock(t.firstStart)}</span></li>` : ''}${pts.length ? `<li class="fixed"><span class="t">${clock(plan.start)}</span><span>Départ ${t.hotel.area ? 'du centre-ville' : 'de ton logement'}</span></li>` : ''}${plan.items.map((x) => (x.type !== 'stop'
     ? breakRow(t, i, x, spots[x.type])
-    : `<li><div class="leg">${legText(x.leg)}${x.i ? `<button class="swap" data-x="${x.i - 1}" aria-label="Intervertir ${esc(pts[x.i - 1].name)} et ${esc(x.p.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 20V5M4 9l4-4 4 4M16 4v15M12 15l4 4 4-4"/></svg>Intervertir</button>` : ''}</div><button class="stop" data-s="${x.i}"><span><span class="t">${clock(x.at)}</span><h3>${esc(x.p.name)}</h3>${meta(x.p)}<br><span class="small"><b>${dur(x.feast ? x.until - x.at : x.dur)} sur place</b>, jusqu'à ${clock(x.until)}${x.feast ? '. Déjeune sur le marché' : x.lunchIn ? ', déjeuner compris' : ''}</span>${x.warn ? `<br><span class="bad small">${x.warn}</span>` : ''}</span>${thumb(x.p)}</button></li>`)).join('')}
+    : `<li><div class="leg">${legText(x.leg)}${x.free >= 10 ? `, puis ${dur(x.free)} de libre` : ''}${x.i ? `<button class="swap" data-x="${x.i - 1}" aria-label="Intervertir ${esc(pts[x.i - 1].name)} et ${esc(x.p.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 20V5M4 9l4-4 4 4M16 4v15M12 15l4 4 4-4"/></svg>Intervertir</button>` : ''}</div><button class="stop" data-s="${x.i}"><span><span class="t">${clock(x.at)}${x.p.at != null && !x.late ? ' <span class="set">Heure fixée</span>' : ''}</span><h3>${esc(x.p.name)}</h3>${meta(x.p)}<br><span class="small"><b>${dur(x.feast ? x.until - x.at : x.dur)} sur place</b>, jusqu'à ${clock(x.until)}${x.feast ? '. Déjeune sur le marché' : x.lunchIn ? ', déjeuner compris' : ''}</span>${x.late ? `<br><span class="bad small">Impossible d'y être à ${clock(x.p.at)}</span>` : ''}${x.warn ? `<br><span class="bad small">${x.warn}</span>` : ''}</span>${thumb(x.p)}</button></li>`)).join('')}
     ${pts.length ? `<li><div class="leg">${legText(plan.back)}</div><div class="fixed"><span class="t">${clock(plan.end)}</span><span>Retour ${t.hotel.area ? 'au centre-ville' : 'au logement'}</span></div></li>` : ''}${leaving ? `<li class="fixed"><span class="t">${clock((t.lastEnd + 1440) % 1440)}</span><span>Départ pour l'aéroport${t.lastEnd < 0 ? ' (la veille)' : ''}</span></li><li class="fixed"><span class="t">${clock(t.leave)}</span><span>Décollage</span></li>` : ''}</ol>
     ${unknown ? `<p class="small muted" style="margin-top:12px">Horaires inconnus pour ${unknown} lieu${unknown > 1 ? 'x' : ''} : vérifie avant d'y aller.</p>` : ''}
-    <div class="actions"><button class="btn wide" id="add">Ajouter une visite</button><button class="btn wide" id="far">Excursions autour de la ville</button>${pts.length > 1 ? '<button class="btn wide" id="opt">Optimiser l\'ordre des visites</button>' : ''}${route ? `<a class="btn wide" href="${esc(route)}" target="_blank" rel="noopener">Ouvrir l'itinéraire dans Google Maps</a>` : ''}<button class="btn wide" id="pdf">Enregistrer le programme en PDF</button></div>`;
+    <div class="actions"><button class="btn wide" id="add">Ajouter une visite</button><button class="btn wide" id="far">Excursions autour de la ville</button>${pts.length > 1 && !pts.some((p) => p.at != null) ? '<button class="btn wide" id="opt">Optimiser l\'ordre des visites</button>' : ''}${route ? `<a class="btn wide" href="${esc(route)}" target="_blank" rel="noopener">Ouvrir l'itinéraire dans Google Maps</a>` : ''}<button class="btn wide" id="pdf">Enregistrer le programme en PDF</button></div>`;
   $$('[data-pace]').forEach((b) => { b.onclick = () => { if (b.dataset.pace !== day.pace) update(repaceDay(t, i, b.dataset.pace), `Journée en rythme ${PACES[b.dataset.pace].label.toLowerCase()}`); }; });
   $$('[data-eat]').forEach((b) => { b.onclick = () => eatSheet(b.dataset.eat); });
   $$('[data-x]').forEach((b) => { b.onclick = () => update(swapStops(t, i, +b.dataset.x), 'Visites interverties'); });
@@ -459,15 +459,37 @@ function about(p, wd) {
     <div class="grid2"><a class="btn main" href="${goLink(p)}" target="_blank" rel="noopener">Y aller</a><a class="btn" href="${esc(p.web || p.wiki || infoLink(p))}" target="_blank" rel="noopener">${p.web ? 'Site officiel' : p.wiki ? 'Wikipédia' : 'Voir sur Maps'}</a></div>`;
 }
 
+/** Réglage d'une heure : aperçu de la journée recalculée avant d'appliquer. `make(min)` rend le voyage modifié. */
+const timeForm = (id, label, value, fixed) => `<div class="when"><div class="field"><label for="${id}">${label}</label><input type="time" id="${id}" value="${asTime(value)}"></div><p class="small muted" id="${id}Txt" role="status">${fixed ? 'Heure fixée par toi.' : 'Heure calculée automatiquement. Change-la : la suite de la journée se décale.'}</p>
+  <button class="btn main wide" id="${id}Ok" hidden>Appliquer cette heure</button>${fixed ? `<button class="btn wide" id="${id}Auto">Revenir à l'heure automatique</button>` : ''}</div>`;
+function bindTime(id, i, value, min, make, done) {
+  const input = $(`#${id}`);
+  input.oninput = () => {
+    const at = hm(input.value);
+    const ok = at != null && at >= min;
+    $(`#${id}Ok`).hidden = !ok || at === value;
+    const next = ok && make(at).days[i];
+    const plan = ok && schedule(next, trip().hotel, next.pace, weekdayOf(trip().date, i));
+    const missed = ok && plan.items.find((x) => x.late);
+    const shut = ok && plan.items.find((x) => x.warn);
+    $(`#${id}Txt`).textContent = at == null ? 'Indique une heure.' : !ok ? `Au plus tôt ${clock(min)}${i === 0 && min > 300 && trip().land != null ? ', à cause des visites d\'avant ou de ton vol.' : min > 300 ? ', à cause des visites d\'avant.' : '.'}`
+      : `Départ ${clock(plan.start)}. ${plan.items.map((x) => `${x.type === 'stop' ? x.p.name : BREAK[x.type]} ${clock(x.at)}`).join(', ')}. Retour vers ${clock(plan.end)}.${missed ? ` Attention : impossible d'être à ${clock(missed.p.at)} à ${missed.p.name}.` : ''}${shut ? ` ${shut.p.name} : ${shut.warn.toLowerCase()}.` : ''}`;
+  };
+  $(`#${id}Ok`).onclick = () => { const at = hm(input.value); sheet.close(); update(make(at), done(at)); };
+  if ($(`#${id}Auto`)) $(`#${id}Auto`).onclick = () => { sheet.close(); update(make(null), 'Heure automatique, journée recalculée'); };
+}
+
 const STAYS = [15, 30, 45, 60, 90, 120, 150, 180, 240, 300, 360, 420, 480];
 function stopSheet(k) {
   const t = trip(); const i = current.day; const { stops } = t.days[i]; const p = stops[k];
   const now = visitMinutes(p, t.days[i].pace);
-  open(p.name, `${about(p, weekdayOf(t.date, i))}
+  const at = schedule(t.days[i], t.hotel, t.days[i].pace, weekdayOf(t.date, i)).items.find((x) => x.i === k).at;
+  open(p.name, `${timeForm('at', 'Heure d\'arrivée', at, p.at != null)}${about(p, weekdayOf(t.date, i))}
     <div class="field"><label for="stay">Temps sur place</label><select id="stay">${[...new Set([...STAYS, now])].sort((a, b) => a - b).map((m) => `<option value="${m}" ${m === now ? 'selected' : ''}>${dur(m)}${m === now && !p.mine ? ' (estimation)' : ''}</option>`).join('')}</select></div>
     <div class="grid2"><button class="btn" id="swap">Remplacer</button><button class="btn" id="rm">Retirer</button>
     </div>
     ${t.nbDays > 1 ? `<div class="field"><label for="move">Déplacer vers un autre jour</label><select id="move"><option value="">Choisir</option>${t.days.map((_, d) => (d === i ? '' : `<option value="${d}">${esc(dayName(t, d))}</option>`)).join('')}</select></div>` : ''}`);
+  bindTime('at', i, at, earliest(t, i, k), (m) => setVisitTime(t, i, k, m), (m) => `${p.name} à ${clock(m)}, journée recalculée`);
   $('#stay').onchange = (e) => { const mine = +e.target.value; sheet.close(); update(withDay(t, i, stops.map((s, n) => (n === k ? { ...s, mine, pinned: true } : s))), `${p.name} : ${dur(mine)} sur place`); };
   const without = stops.filter((_, n) => n !== k);
   $('#rm').onclick = () => { // sans son excursion, la journée se remplit à nouveau de visites
@@ -481,7 +503,7 @@ function stopSheet(k) {
     open('Remplacer par', list(alts.map((x) => ({ p: x.p, note: `À ${km(x.m)}` })), 'Choisir'), () => stopSheet(k));
     bind(alts.map((x) => x.p), (q) => { update({ ...withDay(t, i, stops.map((s, n) => (n === k ? { ...q, pinned: true } : s))), banned: [...t.banned, p.id] }, `${q.name} remplace ${p.name}`); });
   };
-  if ($('#move')) $('#move').onchange = (e) => { if (e.target.value === '') return; const d = +e.target.value; sheet.close(); update(p.far ? putExcursion(t, d, p) : insert(withDay(t, i, without), d, p), `${p.name} déplacé`); };
+  if ($('#move')) $('#move').onchange = (e) => { if (e.target.value === '') return; const d = +e.target.value; sheet.close(); update(p.far ? putExcursion(t, d, p) : insert(withDay(t, i, without), d, auto(p)), `${p.name} déplacé`); };
 }
 
 const list = (rows, label) => (rows.length ? rows.map(({ p, note }, n) => `<div class="sug">${thumb(p)}<div><h3>${esc(p.name)}</h3>${meta(p)}<p class="small muted">${esc(note)}</p>${p.desc ? `<p class="small">${esc(p.desc)}</p>` : ''}</div><button class="btn" data-n="${n}" aria-label="${label} ${esc(p.name)}">${label}</button></div>`).join('') : '<p class="note">Rien à proposer avec ces critères.</p>');
@@ -573,7 +595,7 @@ async function pdfSheet(t) {
 /** Dates et vols : si seules les heures changent, seuls le premier et le dernier jour sont recalculés. */
 function staySheet() {
   const t = trip();
-  open('Dates et vols', `<form id="sf" class="opts" style="gap:16px">${stayFields(t)}<p id="serr" class="bad" role="alert" hidden></p><p class="small muted">Changer les dates refait le planning. Tes ajouts sont gardés.</p><button class="btn main wide">Enregistrer</button></form>`);
+  open('Dates et vols', `<form id="sf" class="opts" style="gap:16px">${stayFields(t)}<p id="serr" class="bad" role="alert" hidden></p><p class="small muted">Changer les dates refait le planning. Tes ajouts sont gardés, mais pas les heures que tu as fixées.</p><button class="btn main wide">Enregistrer</button></form>`);
   bindStay();
   $('#sf').onsubmit = (e) => {
     e.preventDefault();
@@ -676,7 +698,7 @@ function testSheet(h) {
 function redoSheet() {
   const t = trip();
   const radios = (name, set, def) => Object.entries(set).map(([k, o]) => `<label class="opt"><input type="radio" name="${name}" value="${k}" ${k === def ? 'checked' : ''}><b>${o.label}</b></label>`).join('');
-  open('Refaire le planning', `<form id="rf" class="opts"><p class="muted">Tes ajouts sont gardés, les lieux retirés ne reviennent pas.</p>
+  open('Refaire le planning', `<form id="rf" class="opts"><p class="muted">Tes ajouts sont gardés, les lieux retirés ne reviennent pas. Les heures que tu as fixées sont remises à zéro.</p>
     <fieldset class="field"><legend>Rythme</legend><div class="opts">${radios('pace', PACES, t.pace)}</div></fieldset><fieldset class="field"><legend>Genre de visites</legend><div class="opts">${radios('mix', MIXES, t.mix)}</div></fieldset>
     <button class="btn main wide">Refaire tout le séjour</button></form>${t.banned.length ? `<button class="btn wide" id="unban">Réautoriser les ${t.banned.length} lieux retirés</button>` : ''}`);
   $('#rf').onsubmit = (e) => { e.preventDefault(); const f = new FormData(e.target); sheet.close(); update(planTrip({ ...t, pace: f.get('pace'), mix: f.get('mix') }), 'Planning refait'); };
