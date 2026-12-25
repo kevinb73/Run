@@ -42,8 +42,8 @@ const MAX_DAYS = 21;
 
 /** Champs « dates et vols », communs à l'accueil et à la modification d'un voyage. */
 const stayFields = (t = {}) => `
-  <div class="two"><div class="field"><label for="from">Du</label><input type="date" id="from" value="${t.date || ''}"></div>
-    <div class="field"><label for="to">Au</label><input type="date" id="to" value="${t.date ? isoPlus(t.date, t.nbDays - 1) : ''}"></div></div>
+  <div class="field"><label for="dates">Dates du séjour</label><button type="button" id="dates" aria-expanded="false" aria-controls="cal"></button><div id="cal" hidden></div>
+    <input type="hidden" id="from" value="${t.date || ''}"><input type="hidden" id="to" value="${t.date ? isoPlus(t.date, t.nbDays - 1) : ''}"></div>
   <div class="field"><div class="two"><div class="field"><label for="land">Atterrissage aller</label><input type="time" id="land" value="${asTime(t.land)}"></div>
     <div class="field"><label for="leave">Décollage retour</label><input type="time" id="leave" value="${asTime(t.leave)}"></div></div>
     <p class="small muted">Facultatif, en heure locale. Le premier et le dernier jour s'adaptent à tes vols.</p></div>
@@ -51,20 +51,67 @@ const stayFields = (t = {}) => `
 
 const isoPlus = (date, n) => { const [y, m, d] = date.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
 
+/** Un seul calendrier pour tout le séjour : premier appui = arrivée, deuxième = départ. */
 function bindStay() {
-  const sync = () => {
-    const from = $('#from').value;
-    $('#to').min = from;
-    if (from && (!$('#to').value || $('#to').value < from)) $('#to').value = isoPlus(from, 2);
+  const [from, to, cal, btn] = [$('#from'), $('#to'), $('#cal'), $('#dates')];
+  const today = localToday();
+  const floor = from.value && from.value < today ? from.value : today; // un voyage déjà commencé reste modifiable
+  let month = (from.value || today).slice(0, 7);
+  const step = (n) => { const [y, m] = month.split('-').map(Number); month = new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7); };
+  const nice = (d, opt) => dayDate(d, 0, opt);
+  const label = () => {
+    const short = { weekday: 'short', day: 'numeric', month: 'short' };
+    const n = to.value ? countDays(from.value, to.value) : 0;
+    btn.innerHTML = `<span>${!from.value ? 'Choisir mes dates' : `${nice(from.value, short)} → ${to.value ? nice(to.value, short) : '…'}`}</span><span class="muted small">${n ? `${n} jour${n > 1 ? 's' : ''}` : ''}</span>`;
   };
-  $('#from').onchange = sync;
-  $('#to').min = $('#from').value;
+  const show = (on) => {
+    cal.hidden = !on;
+    btn.setAttribute('aria-expanded', on);
+    if (on) { month = (from.value || today).slice(0, 7); draw(); }
+  };
+  const choose = (d) => {
+    if (from.value && !to.value && d >= from.value) {
+      to.value = d;
+      show(false);
+      btn.focus({ preventScroll: true });
+    } else {
+      from.value = d;
+      to.value = '';
+      draw();
+      $(`[data-day="${d}"]`, cal).focus({ preventScroll: true });
+    }
+    label();
+  };
+  function draw() {
+    const first = `${month}-01`;
+    const [y, m] = month.split('-').map(Number);
+    const count = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const lead = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7; // semaine à partir du lundi
+    const waiting = from.value && !to.value;
+    const days = Array.from({ length: count }, (_, k) => {
+      const d = isoPlus(first, k);
+      const off = d < floor || (waiting && d > isoPlus(from.value, MAX_DAYS - 1));
+      const [start, end] = [d === from.value, d === (to.value || from.value)];
+      const cls = [start && 'a', end && 'z', to.value && d >= from.value && d <= to.value && 'in', d === today && 'now'].filter(Boolean).join(' ');
+      return `<button type="button" data-day="${d}" class="${cls}" ${off ? 'disabled' : ''} ${start || end ? 'aria-pressed="true"' : ''} aria-label="${nice(d, { weekday: 'long', day: 'numeric', month: 'long' })}" ${k ? '' : `style="grid-column:${lead + 1}"`}><span>${k + 1}</span></button>`;
+    }).join('');
+    const arrow = (id, name, path, off) => `<button type="button" class="glassbtn" id="${id}" aria-label="${name}" ${off ? 'disabled' : ''}><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg></button>`;
+    cal.innerHTML = `<div class="calhead">${arrow('mPrev', 'Mois précédent', 'M15 5l-7 7 7 7', month <= floor.slice(0, 7))}<b>${nice(`${month}-02`, { month: 'long', year: 'numeric' })}</b>${arrow('mNext', 'Mois suivant', 'M9 5l7 7-7 7')}</div>
+      <p class="small muted" role="status">${waiting ? `Arrivée ${nice(from.value, { day: 'numeric', month: 'long' })}. Et ton dernier jour ?` : 'Touche ton premier jour, puis ton dernier jour.'}</p>
+      <div class="week" aria-hidden="true">${['L', 'M', 'M', 'J', 'V', 'S', 'D'].map((d) => `<span>${d}</span>`).join('')}</div><div class="month">${days}</div>`;
+    $('#mPrev').onclick = () => { step(-1); draw(); };
+    $('#mNext').onclick = () => { step(1); draw(); };
+    $$('[data-day]', cal).forEach((el) => { el.onclick = () => choose(el.dataset.day); });
+  }
+  btn.onclick = () => show(cal.hidden);
+  label();
 }
 
 /** Lit les champs : { error } ou les données du séjour. */
 function readStay() {
   const [date, to] = [$('#from').value, $('#to').value];
-  if (!date || !to) return { error: 'Indique tes dates de séjour.' };
+  if (!date) return { error: 'Indique tes dates de séjour.' };
+  if (!to) return { error: 'Choisis aussi ton dernier jour dans le calendrier.' };
   const nbDays = countDays(date, to);
   if (nbDays < 1) return { error: 'La date de fin est avant la date de début.' };
   if (nbDays > MAX_DAYS) return { error: `Le séjour est limité à ${MAX_DAYS} jours.` };
