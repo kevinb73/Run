@@ -1,11 +1,14 @@
 // Interface : accueil (questionnaire), planning, feuilles de détail. Tout est stocké sur le téléphone.
 import {
-  CATS, PACES, MIXES, LIKES, planTrip, repaceDay, schedule, suggestions, spareTime, orderStops, insertStop, weekdayOf, clock, meters, travel, visitMinutes, flightWindow, countDays, rateLodging, transitRides, excursions, excursionDay, isExcursion, putExcursion, auto, earliest, setVisitTime, idealDays, fullDays,
+  CATS, PACES, MIXES, LIKES, planTrip, repaceDay, schedule, suggestions, spareTime, orderStops, insertStop, weekdayOf, clock, meters, travel, visitMinutes, flightWindow, countDays, rateLodging, transitRides, excursions, excursionDay, isExcursion, putExcursion, auto, earliest, setVisitTime, idealDays, fullDays, isoPlus,
 } from './engine.js';
-import { searchAddress, fetchPlaces, fetchSummary, fetchFood, fetchStation, fetchFar, fetchKnown } from './api.js';
+import { searchAddress, fetchPlaces, fetchSummary, fetchFood, fetchStation, fetchFar, fetchKnown, fetchSites } from './api.js';
 import { hoursFor } from './hours.js';
 import { tripPdf } from './pdf.js';
 import { breaks, rankFood, foodLabel } from './food.js';
+import { ticketNeed, ticketIssue, ticketList, hasTicket, book, unbook } from './booking.js';
+import { fetchWeather, forecastable, sky, rainy, dryDay, swapDays, RELIABLE } from './weather.js';
+import { encodeTrip, decodeTrip, codeIn, backup, readBackup, enrichTrip } from './share.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -48,8 +51,6 @@ const stayFields = (t = {}) => `
     <div class="field"><label for="leave">Décollage retour</label><input type="time" id="leave" value="${asTime(t.leave)}"></div></div>
     <p class="small muted">Facultatif, en heure locale. Le premier et le dernier jour s'adaptent à tes vols.</p></div>
   <div class="field"><label for="transfer">Trajet aéroport – logement</label><select id="transfer">${[20, 30, 45, 60, 90, 120].map((m) => `<option value="${m}" ${m === (t.transfer ?? 45) ? 'selected' : ''}>${dur(m)}</option>`).join('')}</select></div>`;
-
-const isoPlus = (date, n) => { const [y, m, d] = date.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
 
 /** Un seul calendrier pour tout le séjour : premier appui = arrivée, deuxième = départ. Rien n'est retenu sans la coche. */
 function bindStay() {
@@ -162,13 +163,16 @@ function tripsPage() {
     const cover = stops.filter((p) => p.img).sort((x, y) => y.links - x.links)[0];
     const when = t.date ? `Du ${dayDate(t.date, 0, { day: 'numeric', month: 'long' })} au ${dayDate(t.date, t.nbDays - 1, { day: 'numeric', month: 'long', year: 'numeric' })}` : `${t.nbDays} jours, sans date`;
     return `<li class="card"><a href="#/${esc(t.id)}">${cover ? `<img class="cover" src="${esc(cover.img)}" alt="" loading="lazy">` : SCENE}<div><h2>${esc(t.hotel.city)}</h2><p>${when}</p><p class="small muted">${stops.length} visite${stops.length > 1 ? 's' : ''}, rythme ${PACES[t.pace].label.toLowerCase()}</p></div></a>
-      <div class="cardacts"><button class="btn" data-pdf="${esc(t.id)}" aria-label="PDF du voyage ${esc(t.hotel.city)}">Programme PDF</button><button class="link" data-del="${esc(t.id)}" aria-label="Supprimer le voyage ${esc(t.hotel.city)}">Supprimer</button></div></li>`;
+      <div class="cardacts"><button class="btn" data-pdf="${esc(t.id)}" aria-label="PDF du voyage ${esc(t.hotel.city)}">PDF</button><button class="btn" data-share="${esc(t.id)}" aria-label="Partager le voyage ${esc(t.hotel.city)}">Partager</button><button class="link" data-del="${esc(t.id)}" aria-label="Supprimer le voyage ${esc(t.hotel.city)}">Supprimer</button></div></li>`;
   };
   const next = trips.filter((t) => !past(t)).sort((x, y) => (x.date || '9999').localeCompare(y.date || '9999'));
   const old = trips.filter(past).sort((x, y) => y.date.localeCompare(x.date));
   view.innerHTML = `<header class="title"><h1>Mes voyages</h1></header><div class="wrap tabbed">
     ${next.length ? `<ul class="cards">${next.map(card).join('')}</ul>` : `<div class="empty"><h2>${old.length ? 'Aucun voyage à venir' : 'Aucun voyage pour l\'instant'}</h2><p class="muted">Tes programmes seront enregistrés ici automatiquement.</p><a class="btn main" href="#/">Préparer un voyage</a></div>`}
-    ${old.length ? `<details><summary>Voyages passés (${old.length})</summary><ul class="cards">${old.map(card).join('')}</ul></details>` : ''}</div>${tabs('trips')}`;
+    ${old.length ? `<details><summary>Voyages passés (${old.length})</summary><ul class="cards">${old.map(card).join('')}</ul></details>` : ''}
+    <button class="btn wide" id="keep">Sauvegarder ou importer</button></div>${tabs('trips')}`;
+  $('#keep').onclick = keepSheet;
+  $$('[data-share]').forEach((b) => { b.onclick = () => shareSheet(trips.find((t) => t.id === b.dataset.share)); });
   $$('[data-pdf]').forEach((b) => { b.onclick = () => pdfSheet(trips.find((t) => t.id === b.dataset.pdf)); });
   $$('[data-del]').forEach((b) => {
     b.onclick = () => {
@@ -376,8 +380,9 @@ function farPlace(p, back) {
   const best = whole ? excursionDay(t, p) : current.day;
   open(p.name, `${about(p, null)}
     <p class="note">${whole ? 'Compte la journée : elle remplacera les visites prévues ce jour-là. ' : ''}Billet souvent à réserver à l'avance, et horaires à vérifier.</p>
-    <div class="field"><label for="farDay">Quel jour ?</label><select id="farDay">${t.days.map((d, k) => `<option value="${k}" ${k === best ? 'selected' : ''}>${esc(dayName(t, k))}${whole && k === best ? ' (conseillé)' : ''}${d.stops.some((s) => s.far) ? ' : déjà une excursion' : ''}</option>`).join('')}</select></div>
+    <div class="field"><label for="farDay">Quel jour ?</label><select id="farDay">${t.days.map((d, k) => `<option value="${k}" ${k === best ? 'selected' : ''} ${whole && hasTicket(d) ? 'disabled' : ''}>${esc(dayName(t, k))}${whole && k === best ? ' (conseillé)' : ''}${hasTicket(d) ? ' : billet réservé' : d.stops.some((s) => s.far) ? ' : déjà une excursion' : ''}</option>`).join('')}</select></div>
     ${whole ? '<p class="small muted" id="farOut"></p>' : ''}<button class="btn main wide" id="farGo">Ajouter à mon programme</button>`, back);
+  if (whole && t.days.every(hasTicket)) { $('#farGo').disabled = true; $('#farOut').textContent = 'Chaque jour a déjà un billet réservé.'; return; }
   const day = () => +$('#farDay').value;
   const show = () => {
     if (!whole) return;
@@ -477,6 +482,9 @@ function render() {
   $('.top h1').innerHTML = `<span>${esc(t.hotel.city)}</span>`;
   $('.days').innerHTML = t.days.map((_, k) => `<button class="chip" aria-pressed="${k === i}" data-d="${k}">${t.date ? dayDate(t.date, k, { weekday: 'short', day: 'numeric' }) : `Jour ${k + 1}`}</button>`).join('');
   $('.days').scrollLeft = daysLeft;
+  const cast = t.date && t.weather?.days;
+  const today = localToday();
+  if (cast) $$('.days button').forEach((b, k) => { const w = cast[isoPlus(t.date, k)]; if (w && isoPlus(t.date, k) >= today) b.insertAdjacentHTML('afterbegin', skyIcon(w)); });
   $$('.days button').forEach((b) => { b.onclick = () => { current.day = +b.dataset.d; render(); }; });
 
   const pts = day.stops;
@@ -486,19 +494,25 @@ function render() {
   const away = pts.find((p) => p.far);
   const ideas = t.days.some((d) => d.stops.some((p) => p.far)) ? [] : excursions(t).filter((p) => isExcursion(p, t.hotel)).slice(0, 3);
   const route = away ? `https://www.google.com/maps/dir/?api=1&origin=${t.hotel.lat},${t.hotel.lon}&destination=${away.lat},${away.lon}&travelmode=transit` : pts.length ? `https://www.google.com/maps/dir/?api=1&origin=${t.hotel.lat},${t.hotel.lon}&destination=${t.hotel.lat},${t.hotel.lon}&travelmode=walking&waypoints=${encodeURIComponent(pts.map((p) => `${p.lat},${p.lon}`).join('|'))}` : '';
+  const dry = cast ? dryDay(t, i, cast, today) : -1;
+  const { todo, done } = ticketList(t);
+  const early = todo.filter((r) => r.need === 'early').length;
   const unknown = plan.items.filter((x) => x.type === 'stop' && !x.known && x.p.cat !== 'custom' && !['viewpoint', 'square', 'street', 'beach', 'monument', 'avenue', 'mount', 'hood', 'bridge'].includes(x.p.cat)).length;
   $('.trippage').innerHTML = `<div class="dayhead"><h2>${t.date ? esc(dayDate(t.date, i, { weekday: 'long', day: 'numeric', month: 'long' })) : `Jour ${i + 1}`}</h2>
       <p class="muted">${pts.length ? `${pts.length} visite${pts.length > 1 ? 's' : ''}, ${dur(plan.onSite)} sur place, ${km(plan.walked)} à pied, retour vers ${clock(plan.end)}` : flightDay ? 'Pas de visite prévue : pas assez de temps avec ton vol.' : 'Journée libre'}</p>
+      ${cast ? weatherRow(t, i, cast, today) : ''}${dry >= 0 ? `<div class="note swapday"><p><b>Pluie prévue, et des visites en plein air.</b> ${esc(dayName(t, dry).replace(/^./, (c) => c.toUpperCase()))} s'annonce sec, avec plus de visites à l'abri.</p><button class="btn" id="dry">Échanger ces deux journées</button></div>` : ''}
       <div class="seg" role="group" aria-label="Rythme de la journée">${Object.entries(PACES).map(([k, p]) => `<button data-pace="${k}" aria-pressed="${k === day.pace}">${p.label}</button>`).join('')}</div>
       ${away ? `<p class="note">Journée d'excursion. Réserve ton billet et vérifie le trajet avant de partir.${plan.over > 15 ? ` Retour tardif, vers ${clock(plan.end)}.` : ''}</p>` : plan.over > 15 && pts.length ? `<p class="note">Journée chargée : elle dépasse de ${dur(plan.over)} le rythme ${PACES[day.pace].label.toLowerCase()}. </p><button class="btn" id="fit">Alléger la journée</button>` : ''}
       <div class="tiles"><button class="tile" id="spare"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></svg>Temps libre</button><button class="tile" id="stayBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 4L3 11l7 3 3 7z"/><path d="M10 14l5-5"/></svg>Dates et vols</button><button class="tile" id="lodge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v8.5h-5.5V14h-5v5.5H4z"/></svg>${t.hotel.area ? 'Où loger ?' : `Logement${score ? ` ${score.note}/10` : ''}`}</button></div>
+      ${todo.length || done.length ? `<button class="note far" id="tickets"><span><b>Billets et réservations</b><br><span class="small">${[early && `${early} à réserver tôt`, todo.length - early && `${todo.length - early} à prévoir`, done.length && `${done.length} réservé${done.length > 1 ? 's' : ''}`].filter(Boolean).join(', ')}</span></span><span class="link">Voir</span></button>` : ''}
       ${ideas.length ? `<button class="note far" id="farCard"><span><b>À voir autour de ${esc(t.hotel.city)}</b><br><span class="small">${ideas.map((p) => esc(p.name)).join(', ')}</span></span><span class="link">Voir</span></button>` : ''}</div>
     <ol class="line">${landing ? `<li class="fixed"><span class="t">${clock(t.land)}</span><span>Atterrissage, au ${t.hotel.area ? 'centre-ville' : 'logement'} vers ${clock(t.firstStart)}</span></li>` : ''}${pts.length ? `<li class="fixed"><span class="t">${clock(plan.start)}</span><span>Départ ${t.hotel.area ? 'du centre-ville' : 'de ton logement'}</span></li>` : ''}${plan.items.map((x) => (x.type !== 'stop'
     ? breakRow(t, i, x, spots[x.type])
-    : `<li><div class="leg">${legText(x.leg)}${x.free >= 10 ? `, puis ${dur(x.free)} de libre` : ''}${x.i ? `<button class="swap" data-x="${x.i - 1}" aria-label="Intervertir ${esc(pts[x.i - 1].name)} et ${esc(x.p.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 20V5M4 9l4-4 4 4M16 4v15M12 15l4 4 4-4"/></svg>Intervertir</button>` : ''}</div><button class="stop" data-s="${x.i}"><span><span class="t">${clock(x.at)}${x.p.at != null && !x.late ? ' <span class="set">Heure fixée</span>' : ''}</span><h3>${esc(x.p.name)}</h3>${meta(x.p)}<br><span class="small"><b>${dur(x.feast ? x.until - x.at : x.dur)} sur place</b>, jusqu'à ${clock(x.until)}${x.feast ? '. Déjeune sur le marché' : x.lunchIn ? ', déjeuner compris' : ''}</span>${x.late ? `<br><span class="bad small">Impossible d'y être à ${clock(x.p.at)}</span>` : ''}${x.warn ? `<br><span class="bad small">${x.warn}</span>` : ''}</span>${thumb(x.p)}</button></li>`)).join('')}
+    : `<li><div class="leg">${legText(x.leg)}${x.free >= 10 ? `, puis ${dur(x.free)} de libre` : ''}${x.i ? `<button class="swap" data-x="${x.i - 1}" aria-label="Intervertir ${esc(pts[x.i - 1].name)} et ${esc(x.p.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 20V5M4 9l4-4 4 4M16 4v15M12 15l4 4 4-4"/></svg>Intervertir</button>` : ''}</div><button class="stop" data-s="${x.i}"><span><span class="t">${clock(x.at)}${x.p.booked ? ' <span class="set">Billet réservé</span>' : x.p.at != null && !x.late ? ' <span class="set">Heure fixée</span>' : ''}</span><h3>${esc(x.p.name)}</h3>${meta(x.p)}<br><span class="small"><b>${dur(x.feast ? x.until - x.at : x.dur)} sur place</b>, jusqu'à ${clock(x.until)}${x.feast ? '. Déjeune sur le marché' : x.lunchIn ? ', déjeuner compris' : ''}</span>${x.late ? `<br><span class="bad small">Impossible d'y être à ${clock(x.p.at)}</span>` : ''}${x.warn ? `<br><span class="bad small">${x.warn}</span>` : ''}${ticketNote(t, i, x)}</span>${thumb(x.p)}</button></li>`)).join('')}
     ${pts.length ? `<li><div class="leg">${legText(plan.back)}</div><div class="fixed"><span class="t">${clock(plan.end)}</span><span>Retour ${t.hotel.area ? 'au centre-ville' : 'au logement'}</span></div></li>` : ''}${leaving ? `<li class="fixed"><span class="t">${clock((t.lastEnd + 1440) % 1440)}</span><span>Départ pour l'aéroport${t.lastEnd < 0 ? ' (la veille)' : ''}</span></li><li class="fixed"><span class="t">${clock(t.leave)}</span><span>Décollage</span></li>` : ''}</ol>
     ${unknown ? `<p class="small muted" style="margin-top:12px">Horaires inconnus pour ${unknown} lieu${unknown > 1 ? 'x' : ''} : vérifie avant d'y aller.</p>` : ''}
-    <div class="actions"><button class="btn wide" id="add">Ajouter une visite</button><button class="btn wide" id="far">Excursions autour de la ville</button>${pts.length > 1 && !pts.some((p) => p.at != null) ? '<button class="btn wide" id="opt">Optimiser l\'ordre des visites</button>' : ''}${route ? `<a class="btn wide" href="${esc(route)}" target="_blank" rel="noopener">Ouvrir l'itinéraire dans Google Maps</a>` : ''}<button class="btn wide" id="pdf">Enregistrer le programme en PDF</button></div>`;
+    <div class="actions"><button class="btn wide" id="add">Ajouter une visite</button><button class="btn wide" id="far">Excursions autour de la ville</button>${pts.length > 1 && !pts.some((p) => p.at != null) ? '<button class="btn wide" id="opt">Optimiser l\'ordre des visites</button>' : ''}${route ? `<a class="btn wide" href="${esc(route)}" target="_blank" rel="noopener">Ouvrir l'itinéraire dans Google Maps</a>` : ''}<button class="btn wide" id="pdf">Enregistrer le programme en PDF</button><button class="btn wide" id="shareTrip">Partager ce voyage</button></div>
+    ${cast ? '<p class="small muted">Météo : <a class="link" href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a></p>' : ''}`;
   $$('[data-pace]').forEach((b) => { b.onclick = () => { if (b.dataset.pace !== day.pace) update(repaceDay(t, i, b.dataset.pace), `Journée en rythme ${PACES[b.dataset.pace].label.toLowerCase()}`); }; });
   $$('[data-eat]').forEach((b) => { b.onclick = () => eatSheet(b.dataset.eat); });
   $$('[data-x]').forEach((b) => { b.onclick = () => update(swapStops(t, i, +b.dataset.x), 'Visites interverties'); });
@@ -510,6 +524,9 @@ function render() {
   if ($('#fit')) $('#fit').onclick = () => update(repaceDay(t, i, day.pace), 'Journée allégée');
   $('#add').onclick = () => addSheet();
   $('#far').onclick = farSheet;
+  $('#shareTrip').onclick = () => shareSheet(trip());
+  if ($('#tickets')) $('#tickets').onclick = ticketsSheet;
+  if ($('#dry')) $('#dry').onclick = () => update(swapDays(t, i, dry), 'Journées échangées');
   if ($('#farCard')) $('#farCard').onclick = farSheet;
   if ($('#opt')) $('#opt').onclick = () => update(withDay(t, i, orderStops(t.hotel, pts, weekdayOf(t.date, i), { ...day, manual: false }, day.pace), { manual: false }), 'Ordre optimisé');
 
@@ -523,6 +540,207 @@ function render() {
   scrollTo(0, scroll);
   loadFood(t.id);
   loadFar(t.id);
+  loadWeather(t.id);
+  loadPool(t.id);
+}
+
+/* ---------- Météo ---------- */
+const CLOUD = '<path d="M7 18.5a4 4 0 0 1-.4-8 5.5 5.5 0 0 1 10.6 1.1A3.5 3.5 0 0 1 17 18.5z"/>';
+const HIGH = '<path d="M7 14.5a4 4 0 0 1-.4-8 5.5 5.5 0 0 1 10.6 1.1 3.5 3.5 0 0 1-.2 6.9z"/>';
+const SKY = {
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/>',
+  part: `<path d="M12 5V3M6.3 6.3L5 5M17.7 6.3L19 5"/>${CLOUD}`, cloud: CLOUD,
+  rain: `${HIGH}<path d="M8 18l-1 3M12.5 18l-1 3M17 18l-1 3"/>`, snow: `${HIGH}<path d="M8 19h.01M12 19h.01M16 19h.01M10 21.5h.01M14 21.5h.01"/>`, storm: `${HIGH}<path d="M13 15l-3 3.5h3.5L11 22"/>`,
+};
+const skyIcon = (w) => { const [icon, word] = sky(w.code); return `<svg class="sky" viewBox="0 0 24 24" role="img" aria-label="${word}">${SKY[icon]}</svg>`; };
+function weatherRow(t, i, cast, today) {
+  const date = isoPlus(t.date, i);
+  const w = cast[date];
+  if (!w || date < today) return '';
+  return `<p class="weather">${skyIcon(w)}<span><b>${w.max}° / ${w.min}°</b> ${sky(w.code)[1]}${w.rain != null && w.rain >= 20 ? `, risque de pluie ${w.rain} %` : rainy(w) ? `, ${Math.round(w.mm)} mm de pluie` : ''}${countDays(today, date) > RELIABLE ? '<br><span class="small muted">Simple tendance à cette distance</span>' : ''}</span></p>`;
+}
+const skyState = {}; // par voyage : heure du dernier essai
+/** Prévisions gardées avec le voyage, renouvelées au plus toutes les trois heures. Facultatif : en cas d'échec, rien ne s'affiche. */
+async function loadWeather(id) {
+  const t = trips.find((x) => x.id === id);
+  if (!t || !forecastable(t, localToday()) || Date.now() - Math.max(t.weather?.at ?? 0, skyState[id] ?? 0) < 3 * 3600e3) return;
+  skyState[id] = Date.now();
+  try {
+    const days = await fetchWeather(t.city || t.poolCenter || t.hotel);
+    trips = trips.map((x) => (x.id === id ? { ...x, weather: { at: Date.now(), days } } : x));
+    save();
+    if (current?.id === id) render();
+  } catch { skyState[id] = Date.now() - 2.9 * 3600e3; } // nouvel essai possible dans quelques minutes
+}
+
+/* ---------- Billets ---------- */
+const NEED_TICKET = { early: 'À réserver tôt : souvent complet', likely: 'Réservation conseillée' };
+const ISSUE = { date: 'Le billet n\'est pas pour ce jour', time: 'Impossible à l\'heure du billet' };
+const siteOf = (t, p) => p.web || t.sites?.[p.id] || '';
+const ticketLink = (t, p) => siteOf(t, p) || `https://www.google.com/search?q=${encodeURIComponent(`${p.name} ${t.hotel.city} billets site officiel`)}`;
+const ticketDate = (p) => (p.booked.date ? dayDate(p.booked.date, 0, { weekday: 'long', day: 'numeric', month: 'long' }) : '');
+function ticketNote(t, i, x) {
+  const bad = ticketIssue(t, i, x.p, x.at);
+  if (bad) return `<br><span class="bad small">${ISSUE[bad]}${bad === 'date' ? ` (${ticketDate(x.p)})` : ` (${clock(x.p.booked.at)})`}</span>`;
+  const need = !x.p.booked && ticketNeed(x.p);
+  return need ? `<br><span class="need small">${need === 'early' ? 'À réserver tôt' : 'Réservation conseillée'}</span>` : '';
+}
+
+/** Sites officiels manquants, cherchés une fois et gardés avec le voyage. */
+async function loadSites(id, places) {
+  const t = trips.find((x) => x.id === id);
+  const ids = places.filter((p) => !p.web && t.sites?.[p.id] == null && /^Q\d+$/.test(p.id)).map((p) => p.id);
+  if (!ids.length) return false;
+  try {
+    const found = await fetchSites(ids);
+    trips = trips.map((x) => (x.id === id ? { ...x, sites: { ...x.sites, ...Object.fromEntries(ids.map((q) => [q, found[q] ?? ''])) } } : x));
+    save();
+    return true;
+  } catch { return false; }
+}
+
+function ticketsSheet() {
+  const t = trip();
+  const { todo, done } = ticketList(t);
+  const when = ({ i, k }) => { const d = t.days[i]; const x = schedule(d, t.hotel, d.pace, weekdayOf(t.date, i)).items.find((y) => y.i === k); return { x, txt: `${dayName(t, i)}, ${clock(x.at)}` }; };
+  const row = (r) => {
+    const { x, txt } = when(r);
+    const bad = ticketIssue(t, r.i, r.p, x.at);
+    return `<div class="place"><h3>${esc(r.p.name)}</h3><p class="small">${esc(txt)}${r.p.booked ? '' : `<br><span class="${r.need === 'early' ? 'need' : 'muted'}">${NEED_TICKET[r.need]}</span>`}${bad ? `<br><span class="bad">${ISSUE[bad]}</span>` : ''}</p>
+      <div class="grid2"><a class="btn" data-site="${esc(r.p.id)}" href="${esc(ticketLink(t, r.p))}" target="_blank" rel="noopener">${siteOf(t, r.p) ? 'Site officiel' : 'Chercher le site'}</a><button class="btn ${r.p.booked ? '' : 'main'}" data-book="${esc(r.p.id)}">${r.p.booked ? 'Modifier' : 'J\'ai réservé'}</button></div></div>`;
+  };
+  open('Billets et réservations', `<p class="muted small">Une estimation d'après la notoriété et le type de lieu : aucune source libre ne dit où la réservation est obligatoire. Vérifie sur le site officiel.</p>
+    ${todo.length ? `<div><h3>À réserver</h3>${todo.map(row).join('')}</div>` : '<p class="note">Rien d\'autre à réserver dans ton programme.</p>'}
+    ${done.length ? `<div><h3>Déjà réservé</h3>${done.map(row).join('')}</div>` : ''}`);
+  $$('[data-book]', sheet).forEach((b) => { b.onclick = () => bookSheet(b.dataset.book, ticketsSheet); });
+  loadSites(t.id, [...todo, ...done].map((r) => r.p)).then((ok) => { // sans redessiner : la liste ne bouge pas sous le doigt
+    const now = ok && trips.find((x) => x.id === t.id);
+    if (now) $$('[data-site]', sheet).forEach((a) => { const p = [...todo, ...done].find((r) => r.p.id === a.dataset.site)?.p; if (p && siteOf(now, p)) { a.href = siteOf(now, p); a.textContent = 'Site officiel'; } });
+  });
+}
+
+/** Un billet : son jour et, s'il y en a une, son heure. La journée se réorganise autour. */
+function bookSheet(id, back) {
+  const t = trip();
+  const from = t.days.findIndex((d) => d.stops.some((s) => s.id === id));
+  const p = t.days[from].stops.find((s) => s.id === id);
+  const busy = (k) => k !== from && (t.days[k].stops.some((s) => s.far) || (p.far && hasTicket(t.days[k])));
+  open(p.booked ? 'Modifier le billet' : 'Mon billet', `<p><b>${esc(p.name)}</b></p><form id="bf" class="opts" style="gap:16px">
+    <div class="field"><label for="bDay">Jour du billet</label><select id="bDay">${t.days.map((_, k) => `<option value="${k}" ${k === from ? 'selected' : ''} ${busy(k) ? 'disabled' : ''}>${esc(dayName(t, k))}${busy(k) ? ' : déjà pris' : ''}</option>`).join('')}</select></div>
+    <div class="field"><label for="bAt">Heure d'entrée (facultatif)</label><input type="time" id="bAt" value="${asTime(p.booked?.at ?? p.at)}"><p class="small muted">Laisse vide si ton billet n'a pas d'heure.</p></div>
+    <p class="small muted" id="bTxt" role="status"></p><button class="btn main wide">Enregistrer</button></form>
+    ${p.booked ? '<button class="btn wide" id="unbook">Je n\'ai plus ce billet</button>' : ''}`, back);
+  const make = () => book(t, id, +$('#bDay').value, hm($('#bAt').value));
+  const show = () => {
+    const k = +$('#bDay').value;
+    const next = make().days[k];
+    const s = schedule(next, t.hotel, next.pace, weekdayOf(t.date, k));
+    const x = s.items.find((y) => y.p?.id === id);
+    const gone = t.days[k].stops.filter((q) => !next.stops.some((y) => y.id === q.id)).map((q) => q.name);
+    const come = next.stops.filter((q) => q.id !== id && !t.days[k].stops.some((y) => y.id === q.id)).map((q) => q.name);
+    const bad = ticketIssue(t, k, x.p, x.at) || (x.late ? 'time' : '');
+    $('#bTxt').textContent = `Départ ${clock(s.start)}, arrivée ${clock(x.at)}, retour vers ${clock(s.end)}.${gone.length ? ` Retiré faute de temps : ${gone.join(', ')}.` : ''}${come.length ? ` Ajouté : ${come.join(', ')}.` : ''}${bad ? ' Attention : ce billet ne tient pas avec ton programme ou ton vol.' : ''}${x.warn ? ` ${x.warn} d'après nos horaires : vérifie ton billet.` : ''}`;
+  };
+  $('#bDay').onchange = show;
+  $('#bAt').oninput = show;
+  show();
+  $('#bf').onsubmit = (e) => { e.preventDefault(); const k = +$('#bDay').value; const next = make(); sheet.close(); current.day = k; update(next, `Billet enregistré : ${p.name}`); };
+  if ($('#unbook')) $('#unbook').onclick = () => { sheet.close(); update(unbook(t, id), 'Billet retiré, la visite reste au programme'); };
+}
+
+/* ---------- Partage et sauvegarde ---------- */
+async function shareSheet(t) {
+  open('Partager ce voyage', '<p id="shState" role="status">Préparation du lien…</p>');
+  let link;
+  try { link = `${location.origin}${location.pathname}#/partage/${await encodeTrip(t)}`; } catch { if ($('#shState')) $('#shState').textContent = 'Impossible de préparer le lien.'; return; }
+  if (!$('#shState')) return;
+  open('Partager ce voyage', `<p>La personne ouvre le lien et retrouve ton programme, jour par jour. Elle reçoit une copie : vos modifications ne se mélangent pas.</p>
+    <p class="note">Le lien contient ${t.hotel.area ? '' : 'l\'adresse de ton logement, '}tes dates et tes vols. Envoie-le seulement à tes proches.</p>
+    ${navigator.share ? '<button class="btn main wide" id="shGo">Envoyer le lien</button>' : ''}<button class="btn wide" id="shCopy">Copier le lien</button>`);
+  if ($('#shGo')) $('#shGo').onclick = async () => { try { await navigator.share({ title: `Voyage à ${t.hotel.city}`, url: link }); sheet.close(); } catch (e) { if (e.name !== 'AbortError') copy(link); } };
+  $('#shCopy').onclick = () => copy(link);
+}
+async function copy(link) {
+  try { await navigator.clipboard.writeText(link); sheet.close(); toast('Lien copié'); } catch {
+    if (!$('#shRaw') && sheet.open) $('#sheetBody').insertAdjacentHTML('beforeend', `<div class="field"><label for="shRaw">Copie ce lien</label><input id="shRaw" readonly value="${esc(link)}"></div>`);
+    $('#shRaw')?.select();
+  }
+}
+
+/** Fichier de sauvegarde, et entrée de tout ce qui vient d'ailleurs : fichier ou lien collé. */
+function keepSheet() {
+  open('Sauvegarder ou importer', `<div class="field"><h3>Sauvegarder</h3><p class="small muted">Tes voyages n'existent que sur ce téléphone. Garde ce fichier dans iCloud ou envoie-le-toi : il permet de tout retrouver.</p>
+    <button class="btn main wide" id="bkGo" ${trips.length ? '' : 'disabled'}>${trips.length > 1 ? `Enregistrer mes ${trips.length} voyages` : trips.length ? 'Enregistrer mon voyage' : 'Aucun voyage à sauvegarder'}</button></div>
+    <div class="field"><h3>Importer</h3><label for="inLink">Lien reçu</label><input type="text" id="inLink" placeholder="Colle le lien ici" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn wide" id="inGo">Ouvrir le lien</button></div>
+    <div class="pickfile"><input type="file" id="inFile" accept=".json,application/json"><label class="btn wide" for="inFile">Choisir un fichier de sauvegarde</label></div><p id="inErr" class="bad" role="alert" hidden></p>`);
+  const err = (m) => { if ($('#inErr')) { $('#inErr').textContent = m; $('#inErr').hidden = false; } };
+  $('#bkGo').onclick = async () => {
+    const file = new File([backup(trips)], `flane-sauvegarde-${localToday()}.json`, { type: 'application/json' });
+    if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file] }); sheet.close(); return; } catch (e) { if (e.name === 'AbortError') return; } }
+    download(file);
+  };
+  $('#inGo').onclick = () => {
+    const code = codeIn($('#inLink').value);
+    if (!code) { err('Ce n\'est pas un lien Flâne complet. Copie-le en entier et réessaie.'); return; }
+    sheet.close();
+    location.hash = `#/partage/${code}`;
+  };
+  $('#inFile').onchange = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      const found = readBackup(await file.text());
+      const fresh = found.filter((t) => !trips.some((x) => x.id === t.id));
+      const before = trips;
+      trips = [...trips, ...fresh];
+      if (!save()) { trips = before; return; }
+      sheet.close();
+      tripsPage();
+      const same = found.length - fresh.length;
+      toast(fresh.length ? `${fresh.length} voyage${fresh.length > 1 ? 's' : ''} importé${fresh.length > 1 ? 's' : ''}${same ? `, ${same} déjà présent${same > 1 ? 's' : ''}` : ''}` : found.length ? 'Ces voyages sont déjà sur ton téléphone' : 'Aucun voyage dans ce fichier');
+    } catch { err('Ce fichier n\'est pas une sauvegarde Flâne lisible.'); }
+  };
+}
+function download(file) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(file); a.download = file.name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+
+/** Voyage reçu par lien : on montre d'abord, rien n'est enregistré sans accord. */
+async function received(code) {
+  map?.remove(); map = null;
+  const hash = location.hash;
+  const page = (html) => { view.innerHTML = `<header class="title"><h1>Voyage reçu</h1></header><div class="wrap tabbed">${html}</div>${tabs('')}`; };
+  page('<p role="status">Ouverture du voyage…</p>');
+  let t;
+  try { t = await decodeTrip(code); } catch { if (location.hash === hash) page('<p class="note">Ce lien est incomplet ou abîmé. Demande à le recevoir de nouveau, en entier.</p><a class="btn main wide" href="#/voyages">Mes voyages</a>'); return; }
+  if (location.hash !== hash) return;
+  const mine = trips.find((x) => x.id === t.id);
+  const app = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+  page(`<div class="panel"><h2>${esc(t.hotel.city)}</h2><p>${t.date ? `Du ${dayDate(t.date, 0, { day: 'numeric', month: 'long' })} au ${dayDate(t.date, t.nbDays - 1, { day: 'numeric', month: 'long', year: 'numeric' })}` : `${t.nbDays} jours`}</p>
+    ${t.days.map((d, k) => `<p class="small"><b>${esc(dayName(t, k))}</b><br>${d.stops.map((p) => esc(p.name)).join(', ') || 'Journée libre'}</p>`).join('')}</div>
+    ${mine ? '<p class="note">Ce voyage est déjà sur ton téléphone. Tu peux remplacer ta version par celle-ci, ou garder les deux.</p><button class="btn main wide" id="rcPut">Remplacer ma version</button><button class="btn wide" id="rcAdd">Garder les deux</button>' : '<button class="btn main wide" id="rcAdd">Ajouter à mes voyages</button>'}
+    ${app ? '' : '<p class="small muted">Flâne est sur ton écran d\'accueil ? Copie le lien, ouvre l\'app, puis Mes voyages, « Sauvegarder ou importer » : l\'app et le navigateur ne partagent pas leurs voyages.</p><button class="btn wide" id="rcCopy">Copier le lien</button>'}`);
+  const add = (list, msg) => { const before = trips; trips = list; if (!save()) { trips = before; return; } history.replaceState(null, '', `#/${list[0].id}`); route(); toast(msg, () => { trips = before; save(); location.hash = '#/voyages'; }); };
+  $('#rcAdd').onclick = () => add([mine ? { ...t, id: `${Date.now().toString(36)}0` } : t, ...trips], 'Voyage ajouté');
+  if (mine) $('#rcPut').onclick = () => add([t, ...trips.filter((x) => x.id !== t.id)], 'Voyage remplacé');
+  if ($('#rcCopy')) $('#rcCopy').onclick = () => copy(location.href);
+}
+
+const poolState = {};
+/** Voyage reçu par lien : retrouve en arrière-plan les autres lieux de la ville, les photos et les textes. */
+async function loadPool(id) {
+  const t = trips.find((x) => x.id === id);
+  if (!t?.light || poolState[id]) return;
+  poolState[id] = true;
+  try {
+    const { places } = await fetchPlaces(t.city || t.poolCenter, t.radius, () => {}, t.hotel);
+    if (places.length < 3) return;
+    trips = trips.map((x) => (x.id === id ? enrichTrip(x, places) : x));
+    save();
+    if (current?.id === id) render();
+  } catch { /* nouvel essai à la prochaine ouverture */ }
 }
 
 /* ---------- Feuilles ---------- */
@@ -575,9 +793,11 @@ function stopSheet(k) {
   const at = schedule(t.days[i], t.hotel, t.days[i].pace, weekdayOf(t.date, i)).items.find((x) => x.i === k).at;
   open(p.name, `${timeForm('at', 'Heure d\'arrivée', at, p.at != null)}${about(p, weekdayOf(t.date, i))}
     <div class="field"><label for="stay">Temps sur place</label><select id="stay">${[...new Set([...STAYS, now])].sort((a, b) => a - b).map((m) => `<option value="${m}" ${m === now ? 'selected' : ''}>${dur(m)}${m === now && !p.mine ? ' (estimation)' : ''}</option>`).join('')}</select></div>
-    <div class="grid2"><button class="btn" id="swap">Remplacer</button><button class="btn" id="rm">Retirer</button>
+    ${p.booked ? `<p class="note"><b>Billet réservé</b>${p.booked.date ? ` pour le ${ticketDate(p)}` : ''}${p.booked.at != null ? ` à ${clock(p.booked.at)}` : ''}. Cette visite garde sa place, même si tu refais le planning.</p>` : ticketNeed(p) ? `<p class="note">${NEED_TICKET[ticketNeed(p)]}. Vérifie sur le site officiel.</p>` : ''}
+    <button class="btn wide" id="ticket">${p.booked ? 'Modifier le billet' : 'J\'ai un billet'}</button>
+    <div class="grid2">${p.booked ? '' : '<button class="btn" id="swap">Remplacer</button>'}<button class="btn" id="rm">Retirer</button>
     </div>
-    ${t.nbDays > 1 ? `<div class="field"><label for="move">Déplacer vers un autre jour</label><select id="move"><option value="">Choisir</option>${t.days.map((_, d) => (d === i ? '' : `<option value="${d}">${esc(dayName(t, d))}</option>`)).join('')}</select></div>` : ''}`);
+    ${t.nbDays > 1 && !p.booked ? `<div class="field"><label for="move">Déplacer vers un autre jour</label><select id="move"><option value="">Choisir</option>${t.days.map((_, d) => (d === i ? '' : `<option value="${d}">${esc(dayName(t, d))}</option>`)).join('')}</select></div>` : ''}`);
   bindTime('at', i, at, earliest(t, i, k), (m) => setVisitTime(t, i, k, m), (m) => `${p.name} à ${clock(m)}, journée recalculée`);
   $('#stay').onchange = (e) => { const mine = +e.target.value; sheet.close(); update(withDay(t, i, stops.map((s, n) => (n === k ? { ...s, mine, pinned: true } : s))), `${p.name} : ${dur(mine)} sur place`); };
   const without = stops.filter((_, n) => n !== k);
@@ -586,7 +806,8 @@ function stopSheet(k) {
     const next = { ...withDay(t, i, without), banned: [...t.banned, p.id] };
     update(p.far ? repaceDay(next, i, t.days[i].pace) : next, `${p.name} retiré`);
   };
-  $('#swap').onclick = () => {
+  $('#ticket').onclick = () => bookSheet(p.id, () => stopSheet(k));
+  if ($('#swap')) $('#swap').onclick = () => {
     if (p.far) { farSheet(); return; }
     const alts = suggestions(t, i, { near: p, limit: 8 });
     open('Remplacer par', list(alts.map((x) => ({ p: x.p, note: `À ${km(x.m)}` })), 'Choisir'), () => stopSheet(k));
@@ -675,9 +896,7 @@ async function pdfSheet(t) {
     if (share) {
       try { await navigator.share({ files: [file] }); sheet.close(); return; } catch (e) { if (e.name === 'AbortError') return; }
     }
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(file); a.download = file.name; a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    download(file);
   };
 }
 
@@ -685,7 +904,7 @@ async function pdfSheet(t) {
 function staySheet() {
   const t = trip();
   const ideal = idealDays(t.city || t.poolCenter || t.hotel, t.pool);
-  open('Dates et vols', `<form id="sf" class="opts" style="gap:16px">${ideal ? `<div class="field">${idealHtml(t.hotel.city, ideal)}<p class="note">${idealVerdict(ideal, t, t.pace)}</p></div>` : ''}${stayFields(t)}<p id="serr" class="bad" role="alert" hidden></p><p class="small muted">Changer les dates refait le planning. Tes ajouts sont gardés, mais pas les heures que tu as fixées.</p><button class="btn main wide">Enregistrer</button></form>`);
+  open('Dates et vols', `<form id="sf" class="opts" style="gap:16px">${ideal ? `<div class="field">${idealHtml(t.hotel.city, ideal)}<p class="note">${idealVerdict(ideal, t, t.pace)}</p></div>` : ''}${stayFields(t)}<p id="serr" class="bad" role="alert" hidden></p><p class="small muted">Changer les dates refait le planning. Tes ajouts et tes billets sont gardés, mais pas les autres heures que tu as fixées.</p><button class="btn main wide">Enregistrer</button></form>`);
   bindStay();
   $('#sf').onsubmit = (e) => {
     e.preventDefault();
@@ -788,7 +1007,7 @@ function testSheet(h) {
 function redoSheet() {
   const t = trip();
   const radios = (name, set, def) => Object.entries(set).map(([k, o]) => `<label class="opt"><input type="radio" name="${name}" value="${k}" ${k === def ? 'checked' : ''}><b>${o.label}</b></label>`).join('');
-  open('Refaire le planning', `<form id="rf" class="opts"><p class="muted">Tes ajouts sont gardés, les lieux retirés ne reviennent pas. Les heures que tu as fixées sont remises à zéro.</p>
+  open('Refaire le planning', `<form id="rf" class="opts"><p class="muted">Tes ajouts sont gardés, les lieux retirés ne reviennent pas. Tes billets ne bougent pas ; les autres heures fixées sont remises à zéro.</p>
     <fieldset class="field"><legend>Rythme</legend><div class="opts">${radios('pace', PACES, t.pace)}</div></fieldset><fieldset class="field"><legend>Genre de visites</legend><div class="opts">${radios('mix', MIXES, t.mix)}</div></fieldset>
     <button class="btn main wide">Refaire tout le séjour</button></form>${t.banned.length ? `<button class="btn wide" id="unban">Réautoriser les ${t.banned.length} lieux retirés</button>` : ''}`);
   $('#rf').onsubmit = (e) => { e.preventDefault(); const f = new FormData(e.target); sheet.close(); update(planTrip({ ...t, pace: f.get('pace'), mix: f.get('mix') }), 'Planning refait'); };
@@ -800,6 +1019,7 @@ function route() {
   making++;
   const id = location.hash.replace(/^#\/?/, '');
   if (sheet.open) sheet.close();
+  if (id.startsWith('partage/')) { current = null; received(id.slice(8)); scrollTo(0, 0); return; }
   const t = trips.find((x) => x.id === id);
   if (!t) { current = null; if (id === 'voyages') tripsPage(); else home(); scrollTo(0, 0); return; }
   const today = t.date ? t.days.findIndex((_, k) => dayDate(t.date, k) === new Date().toLocaleDateString('fr-FR')) : -1;

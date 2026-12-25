@@ -392,6 +392,12 @@ export async function fetchFood(spots) {
   return out;
 }
 
+/** Sites officiels de ces lieux (identifiants Wikidata) : { id: adresse }. */
+export async function fetchSites(ids) {
+  const data = await sparql(`SELECT ?i (SAMPLE(?u) AS ?w) WHERE { VALUES ?i { ${ids.map((q) => `wd:${q}`).join(' ')} } ?i wdt:P856 ?u. } GROUP BY ?i`);
+  return Object.fromEntries(data.results.bindings.map((b) => [b.i.value.split('/').pop(), webUrl(b.w?.value)]).filter(([, u]) => u));
+}
+
 /** Résumé Wikipédia d'un lieu, à la demande. */
 export async function fetchSummary(wiki) {
   if (!wiki) return '';
