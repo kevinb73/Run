@@ -74,6 +74,15 @@ function readStay() {
 }
 const hm = (v) => { if (!v) return null; const [h, m] = v.split(':').map(Number); return h * 60 + m; };
 
+/** Paysage de fond : il donne sa matière au verre. Couleurs de jour et de nuit dans la feuille de style. */
+const SCENE = `<svg class="scene" viewBox="0 0 400 420" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><defs><linearGradient id="sky" x2="0" y2="1"><stop class="sky1"/><stop class="sky2" offset=".55"/><stop class="sky3" offset="1"/></linearGradient><linearGradient id="sea" x2="0" y2="1"><stop class="sea1"/><stop class="sea2" offset="1"/></linearGradient></defs>
+<path fill="url(#sky)" d="M0 0h400v270H0z"/><circle class="halo" cx="312" cy="112" r="72"/><circle class="orb" cx="312" cy="112" r="40"/>
+<path class="hill1" d="M0 216c50-34 92-40 140-14s86-30 142-34 84 22 118 14v90H0z"/>
+<path class="town" d="M196 262v-40h16v-22h20v-14a17 17 0 0 1 34 0v14h12v-58l10-20 10 20v58h20v18h24v-26h26v26h32v44z"/><path class="shade" d="M249 262v-93a17 17 0 0 1 17 17v14h12v62zM288 122l10 20v120h-10zM355 196h13v66h-13zM222 200h10v62h-10z"/><path class="roof" d="M192 222l12-13h12l6 13zM318 218l12-13h12l8 13zM337 196l18-15 18 15zM229 186a20 20 0 0 1 40 0z"/>
+<path class="hill2" d="M0 236c46-22 96-20 138 4s92 20 150 14 80-6 112-2v24H0z"/>
+<path fill="url(#sea)" d="M0 264h400v156H0z"/><path class="glint" fill="none" stroke-width="4" stroke-linecap="round" d="M286 280h52M298 294h34M276 308h44M304 322h24"/>
+<path class="sail" d="M112 250v44H82zM117 260l20 34h-20z"/><path class="roof" d="M74 298h70l-12 12H86z"/></svg>`;
+
 /* ---------- Onglets : recherche et voyages ---------- */
 const lastDay = (t) => (t.date ? isoPlus(t.date, t.nbDays - 1) : '');
 const localToday = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -89,12 +98,12 @@ function tripsPage() {
     const stops = t.days.flatMap((d) => d.stops);
     const cover = stops.filter((p) => p.img).sort((x, y) => y.links - x.links)[0];
     const when = t.date ? `Du ${dayDate(t.date, 0, { day: 'numeric', month: 'long' })} au ${dayDate(t.date, t.nbDays - 1, { day: 'numeric', month: 'long', year: 'numeric' })}` : `${t.nbDays} jours, sans date`;
-    return `<li class="card"><a href="#/${esc(t.id)}">${cover ? `<img class="cover" src="${esc(cover.img)}" alt="" loading="lazy">` : ''}<div><h2>${esc(t.hotel.city)}</h2><p>${when}</p><p class="small muted">${stops.length} visite${stops.length > 1 ? 's' : ''}, rythme ${PACES[t.pace].label.toLowerCase()}</p></div></a>
+    return `<li class="card"><a href="#/${esc(t.id)}">${cover ? `<img class="cover" src="${esc(cover.img)}" alt="" loading="lazy">` : SCENE}<div><h2>${esc(t.hotel.city)}</h2><p>${when}</p><p class="small muted">${stops.length} visite${stops.length > 1 ? 's' : ''}, rythme ${PACES[t.pace].label.toLowerCase()}</p></div></a>
       <div class="cardacts"><button class="btn" data-pdf="${esc(t.id)}" aria-label="PDF du voyage ${esc(t.hotel.city)}">Programme PDF</button><button class="link" data-del="${esc(t.id)}" aria-label="Supprimer le voyage ${esc(t.hotel.city)}">Supprimer</button></div></li>`;
   };
   const next = trips.filter((t) => !past(t)).sort((x, y) => (x.date || '9999').localeCompare(y.date || '9999'));
   const old = trips.filter(past).sort((x, y) => y.date.localeCompare(x.date));
-  view.innerHTML = `<header class="top"><h1 style="padding:10px 8px">Mes voyages</h1></header><div class="wrap tabbed">
+  view.innerHTML = `<header class="title"><h1>Mes voyages</h1></header><div class="wrap tabbed">
     ${next.length ? `<ul class="cards">${next.map(card).join('')}</ul>` : `<div class="empty"><h2>${old.length ? 'Aucun voyage à venir' : 'Aucun voyage pour l\'instant'}</h2><p class="muted">Tes programmes seront enregistrés ici automatiquement.</p><a class="btn main" href="#/">Préparer un voyage</a></div>`}
     ${old.length ? `<details><summary>Voyages passés (${old.length})</summary><ul class="cards">${old.map(card).join('')}</ul></details>` : ''}</div>${tabs('trips')}`;
   $$('[data-pdf]').forEach((b) => { b.onclick = () => pdfSheet(trips.find((t) => t.id === b.dataset.pdf)); });
@@ -156,18 +165,17 @@ function home() {
   let hotel = null;
   const radios = (name, set, def) => Object.entries(set).map(([k, o]) => `<label class="opt"><input type="radio" name="${name}" value="${k}" ${k === def ? 'checked' : ''}><b>${o.label}</b>${o.hint ? `<span class="small muted">${o.hint}</span>` : ''}</label>`).join('');
   view.innerHTML = `
-  <header class="hero"><svg viewBox="0 0 220 260" aria-hidden="true"><path d="M10 250C130 250 60 160 130 150S110 60 180 50" fill="none" stroke="#3f8a90" stroke-width="7" stroke-linecap="round" stroke-dasharray="1 17"/><circle cx="180" cy="50" r="22" fill="#ffcb2e"/></svg>
-    <h1>Flâne</h1><p>Ton adresse, ton rythme. Le planning se fait tout seul.</p></header>
+  <header class="hero">${SCENE}<div><h1>Flâne</h1><p>Ton adresse, ton rythme. Le planning se fait tout seul.</p></div></header>
   <form class="wrap tabbed" id="form">
-    <div class="step" id="s1"><div class="field"><label for="city">Quelle ville ?</label>${pickerHtml('city', 'Séville, Londres…')}</div>
+    <div class="step" id="s1"><div class="panel glass"><div class="field"><label for="city">Quelle ville ?</label>${pickerHtml('city', 'Séville, Londres…')}</div>
     <div class="field"><label for="addr">Ton logement (facultatif)</label>${pickerHtml('addr', 'Adresse ou quartier de ton Airbnb')}
-      <p class="small muted">Pas encore réservé ? Laisse vide : tu pourras tester et comparer des adresses après.</p></div>
-    ${stayFields()}</div>
-    <div class="step" id="s2" hidden><div class="chosen"><div id="recap"></div><button type="button" class="link" id="prev">Modifier</button></div>
-    <fieldset class="field"><legend>À quel rythme ?</legend><div class="opts">${radios('pace', PACES, 'chill')}</div></fieldset>
-    <fieldset class="field"><legend>Quel genre de visites ?</legend><div class="opts">${radios('mix', MIXES, 'mix')}</div></fieldset>
+      <p class="small muted">Pas encore réservé ? Laisse vide : tu pourras tester et comparer des adresses après.</p></div></div>
+    <div class="panel">${stayFields()}</div></div>
+    <div class="step" id="s2" hidden><div class="panel glass"><div class="chosen"><div id="recap"></div><button type="button" class="link" id="prev">Modifier</button></div>
+    <fieldset class="field"><legend>À quel rythme ?</legend><div class="opts">${radios('pace', PACES, 'chill')}</div></fieldset></div>
+    <div class="panel"><fieldset class="field"><legend>Quel genre de visites ?</legend><div class="opts">${radios('mix', MIXES, 'mix')}</div></fieldset>
     <fieldset class="field"><legend>Ce que tu préfères (facultatif)</legend><div class="chips">${Object.entries(LIKES).map(([k, l]) => `<label class="chip"><input type="checkbox" name="like" value="${k}">${l}</label>`).join('')}</div></fieldset>
-    <details><summary>Plus de réglages</summary><div class="field"><label for="radius">Distance maximale</label><select id="radius"><option value="2500">Tout à pied (2,5 km)</option><option value="5000" selected>Toute la ville (5 km)</option><option value="10000">Et les environs (10 km)</option></select></div></details></div>
+    <details><summary>Plus de réglages</summary><div class="field"><label for="radius">Distance maximale</label><select id="radius"><option value="2500">Tout à pied (2,5 km)</option><option value="5000" selected>Toute la ville (5 km)</option><option value="10000">Et les environs (10 km)</option></select></div></details></div></div>
     <p id="err" class="bad" role="alert" hidden></p>
     <button class="btn main wide" id="go">Continuer</button>
     <button type="button" class="btn wide" id="prev2" hidden>Retour</button>
@@ -207,7 +215,7 @@ function home() {
 let making = 0;
 async function create(trip) {
   const run = ++making;
-  view.innerHTML = '<div class="loading" role="status"><div class="dots"><i></i><i></i><i></i></div><h2 id="step"></h2><p>Jusqu\'à une minute dans une très grande ville.</p><button class="btn" id="cancel">Annuler</button></div>';
+  view.innerHTML = `<div class="loading" role="status">${SCENE}<div class="bubble"></div><div class="glass"><h2 id="step"></h2><p>Jusqu'à une minute dans une très grande ville.</p><button class="btn" id="cancel">Annuler</button></div></div>`;
   $('#cancel').onclick = () => { making++; home(); };
   try {
     const { places, rated, osm } = await fetchPlaces(trip.city || trip.hotel, trip.radius, (s) => { if ($('#step')) $('#step').textContent = s; });
@@ -223,7 +231,7 @@ async function create(trip) {
   } catch (e) {
     if (run !== making) return;
     const empty = e.message === 'vide';
-    view.innerHTML = `<div class="loading"><h2>${empty ? 'Presque rien à visiter dans ce périmètre' : 'Le service de cartes ne répond pas'}</h2><p>${empty ? 'Élargis la distance maximale dans les réglages.' : 'Il est gratuit et parfois saturé. Réessaie dans un instant.'}</p>${empty ? '' : '<button class="btn main" id="retry">Réessayer</button>'}<button class="btn" id="back">Retour</button></div>`;
+    view.innerHTML = `<div class="loading">${SCENE}<div class="glass"><h2>${empty ? 'Presque rien à visiter dans ce périmètre' : 'Le service de cartes ne répond pas'}</h2><p>${empty ? 'Élargis la distance maximale dans les réglages.' : 'Il est gratuit et parfois saturé. Réessaie dans un instant.'}</p>${empty ? '' : '<button class="btn main" id="retry">Réessayer</button>'}<button class="btn" id="back">Retour</button></div></div>`;
     if ($('#retry')) $('#retry').onclick = () => create(trip);
     $('#back').onclick = home;
   }
@@ -340,7 +348,7 @@ function breakRow(t, i, x, spot) {
   const body = pick ? `<b>${esc(pick.name)}</b><br><span class="small muted">${esc(foodLabel(pick))}</span>`
     : ideas?.length ? `<span class="small">${ideas.map((p) => esc(p.name)).join(', ')}</span>`
       : `<span class="small muted">${ideas ? 'Aucune adresse repérée tout près' : foodState[t.id] === 'failed' ? 'Adresses indisponibles pour le moment' : 'Recherche d\'adresses…'}</span>`;
-  return `<li class="fixed eat"><span class="t">${clock(x.at)}</span><button data-eat="${x.type}"><span>${BREAK[x.type]}, ${dur(x.dur)}<br>${body}</span><span class="link">${pick ? 'Voir' : 'Idées'}</span></button></li>`;
+  return `<li class="fixed eat"><span class="t">${clock(x.at)}</span><button data-eat="${x.type}"><span><b>${clock(x.at)}</b> · ${BREAK[x.type]}, ${dur(x.dur)}<br>${body}</span><span class="link">${pick ? 'Voir' : 'Idées'}</span></button></li>`;
 }
 
 function eatSheet(type) {
@@ -373,10 +381,11 @@ function render() {
     view.innerHTML = '<header class="top"><a class="back" href="#/voyages"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Voyages</a><h1></h1><button class="link" id="redo">Refaire</button></header><div id="map"></div><nav class="days" aria-label="Jours"></nav><div class="trippage"></div>' + tabs('');
     map = L.map('map', { zoomControl: false });
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+    map.attributionControl.setPrefix(false);
     map.pins = L.layerGroup().addTo(map);
     $('#redo').onclick = redoSheet;
   }
-  $('.top h1').textContent = t.hotel.city;
+  $('.top h1').innerHTML = `<span>${esc(t.hotel.city)}</span>`;
   $('.days').innerHTML = t.days.map((_, k) => `<button class="chip" aria-pressed="${k === i}" data-d="${k}">${t.date ? dayDate(t.date, k, { weekday: 'short', day: 'numeric' }) : `Jour ${k + 1}`}</button>`).join('');
   $('.days').scrollLeft = daysLeft;
   $$('.days button').forEach((b) => { b.onclick = () => { current.day = +b.dataset.d; render(); }; });
@@ -393,12 +402,11 @@ function render() {
       <p class="muted">${pts.length ? `${pts.length} visite${pts.length > 1 ? 's' : ''}, ${dur(plan.onSite)} sur place, ${km(plan.walked)} à pied, retour vers ${clock(plan.end)}` : flightDay ? 'Pas de visite prévue : pas assez de temps avec ton vol.' : 'Journée libre'}</p>
       <div class="seg" role="group" aria-label="Rythme de la journée">${Object.entries(PACES).map(([k, p]) => `<button data-pace="${k}" aria-pressed="${k === day.pace}">${p.label}</button>`).join('')}</div>
       ${away ? `<p class="note">Journée d'excursion. Réserve ton billet et vérifie le trajet avant de partir.${plan.over > 15 ? ` Retour tardif, vers ${clock(plan.end)}.` : ''}</p>` : plan.over > 15 && pts.length ? `<p class="note">Journée chargée : elle dépasse de ${dur(plan.over)} le rythme ${PACES[day.pace].label.toLowerCase()}. </p><button class="btn" id="fit">Alléger la journée</button>` : ''}
-      <button class="btn main" id="spare">J'ai un peu de temps</button>
-      <div class="grid2"><button class="btn" id="stayBtn">Dates et vols</button><button class="btn" id="lodge">${t.hotel.area ? 'Où loger ?' : `Logement${score ? ` ${score.note}/10` : ''}`}</button></div>
+      <div class="tiles"><button class="tile" id="spare"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></svg>Temps libre</button><button class="tile" id="stayBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 4L3 11l7 3 3 7z"/><path d="M10 14l5-5"/></svg>Dates et vols</button><button class="tile" id="lodge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v8.5h-5.5V14h-5v5.5H4z"/></svg>${t.hotel.area ? 'Où loger ?' : `Logement${score ? ` ${score.note}/10` : ''}`}</button></div>
       ${ideas.length ? `<button class="note far" id="farCard"><span><b>À voir autour de ${esc(t.hotel.city)}</b><br><span class="small">${ideas.map((p) => esc(p.name)).join(', ')}</span></span><span class="link">Voir</span></button>` : ''}</div>
     <ol class="line">${landing ? `<li class="fixed"><span class="t">${clock(t.land)}</span><span>Atterrissage, au ${t.hotel.area ? 'centre-ville' : 'logement'} vers ${clock(t.firstStart)}</span></li>` : ''}${pts.length ? `<li class="fixed"><span class="t">${clock(day.start)}</span><span>Départ ${t.hotel.area ? 'du centre-ville' : 'de ton logement'}</span></li>` : ''}${plan.items.map((x) => (x.type !== 'stop'
     ? breakRow(t, i, x, spots[x.type])
-    : `<li><div class="leg">${legText(x.leg)}${x.i ? `<button class="swap" data-x="${x.i - 1}" aria-label="Intervertir ${esc(pts[x.i - 1].name)} et ${esc(x.p.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 20V5M4 9l4-4 4 4M16 4v15M12 15l4 4 4-4"/></svg>Intervertir</button>` : ''}</div><button class="stop" data-s="${x.i}"><span class="t">${clock(x.at)}</span><span><h3>${esc(x.p.name)}</h3>${meta(x.p)}<br><span class="small"><b>${dur(x.feast ? x.until - x.at : x.dur)} sur place</b>, jusqu'à ${clock(x.until)}${x.feast ? '. Déjeune sur le marché' : x.lunchIn ? ', déjeuner compris' : ''}</span>${x.warn ? `<br><span class="bad small">${x.warn}</span>` : ''}</span>${thumb(x.p)}</button></li>`)).join('')}
+    : `<li><div class="leg">${legText(x.leg)}${x.i ? `<button class="swap" data-x="${x.i - 1}" aria-label="Intervertir ${esc(pts[x.i - 1].name)} et ${esc(x.p.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 20V5M4 9l4-4 4 4M16 4v15M12 15l4 4 4-4"/></svg>Intervertir</button>` : ''}</div><button class="stop" data-s="${x.i}"><span><span class="t">${clock(x.at)}</span><h3>${esc(x.p.name)}</h3>${meta(x.p)}<br><span class="small"><b>${dur(x.feast ? x.until - x.at : x.dur)} sur place</b>, jusqu'à ${clock(x.until)}${x.feast ? '. Déjeune sur le marché' : x.lunchIn ? ', déjeuner compris' : ''}</span>${x.warn ? `<br><span class="bad small">${x.warn}</span>` : ''}</span>${thumb(x.p)}</button></li>`)).join('')}
     ${pts.length ? `<li><div class="leg">${legText(plan.back)}</div><div class="fixed"><span class="t">${clock(plan.end)}</span><span>Retour ${t.hotel.area ? 'au centre-ville' : 'au logement'}</span></div></li>` : ''}${leaving ? `<li class="fixed"><span class="t">${clock((t.lastEnd + 1440) % 1440)}</span><span>Départ pour l'aéroport${t.lastEnd < 0 ? ' (la veille)' : ''}</span></li><li class="fixed"><span class="t">${clock(t.leave)}</span><span>Décollage</span></li>` : ''}</ol>
     ${unknown ? `<p class="small muted" style="margin-top:12px">Horaires inconnus pour ${unknown} lieu${unknown > 1 ? 'x' : ''} : vérifie avant d'y aller.</p>` : ''}
     <div class="actions"><button class="btn wide" id="add">Ajouter une visite</button><button class="btn wide" id="far">Excursions autour de la ville</button>${pts.length > 1 ? '<button class="btn wide" id="opt">Optimiser l\'ordre des visites</button>' : ''}${route ? `<a class="btn wide" href="${esc(route)}" target="_blank" rel="noopener">Ouvrir l'itinéraire dans Google Maps</a>` : ''}<button class="btn wide" id="pdf">Enregistrer le programme en PDF</button></div>`;
@@ -417,12 +425,12 @@ function render() {
   if ($('#opt')) $('#opt').onclick = () => update(withDay(t, i, orderStops(t.hotel, pts, weekdayOf(t.date, i), { ...day, manual: false }, day.pace), { manual: false }), 'Ordre optimisé');
 
   map.pins.clearLayers();
-  const pin = (p, cls, txt) => L.marker([p.lat, p.lon], { icon: L.divIcon({ className: '', html: `<div class="pin ${cls}">${txt}</div>`, iconSize: [30, 30] }), title: p.name, alt: p.name }).addTo(map.pins);
+  const pin = (p, cls, txt) => L.marker([p.lat, p.lon], { icon: L.divIcon({ className: '', html: `<div class="pin ${cls}">${txt}</div>`, iconSize: [34, 34] }), title: p.name, alt: p.name }).addTo(map.pins);
   pin(t.hotel, 'h', '⌂');
   pts.forEach((p, k) => pin(p, p.gem ? 'g' : '', k + 1).on('click', () => stopSheet(k)));
   const line = [t.hotel, ...pts, t.hotel].map((p) => [p.lat, p.lon]);
   L.polyline(line, { color: '#0b4f57', weight: 3, dashArray: '2 8' }).addTo(map.pins);
-  map.fitBounds(L.latLngBounds(line).pad(0.15), { animate: false, maxZoom: 16 });
+  map.fitBounds(L.latLngBounds(line), { animate: false, maxZoom: 16, paddingTopLeft: [36, 90], paddingBottomRight: [36, 140] });
   scrollTo(0, scroll);
   loadFood(t.id);
   loadFar(t.id);
@@ -431,7 +439,7 @@ function render() {
 /* ---------- Feuilles ---------- */
 const sheet = $('#sheet');
 function open(title, html, back = null) {
-  $('#sheetBody').innerHTML = `<div class="shead">${back ? '<button class="back" id="sback" aria-label="Retour"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>' : ''}<h2>${esc(title)}</h2><button class="link" id="close">Fermer</button></div>${html}`;
+  $('#sheetBody').innerHTML = `<div class="shead">${back ? '<button class="glassbtn back" id="sback" aria-label="Retour"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>' : ''}<h2>${esc(title)}</h2><button class="glassbtn" id="close" aria-label="Fermer"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>${html}`;
   $('#close').onclick = () => sheet.close();
   if (back) $('#sback').onclick = back;
   if (!sheet.open) sheet.showModal();
@@ -687,6 +695,7 @@ function route() {
   render(); scrollTo(0, 0);
 }
 addEventListener('hashchange', route);
+addEventListener('scroll', () => { const m = $('#map'); document.body.classList.toggle('deep', !!m && scrollY > m.offsetHeight - 150); }, { passive: true });
 // Appui sur l'onglet déjà ouvert : revient au début de cet écran.
 document.addEventListener('click', (e) => {
   const tab = e.target.closest('.tabs a[aria-current]');
