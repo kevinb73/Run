@@ -2,6 +2,7 @@
 import { CATS, schedule, weekdayOf, clock } from './engine.js';
 import { hoursFor } from './hours.js';
 import { breaks, foodLabel } from './food.js';
+import { ticketNeed, ticketIssue } from './booking.js';
 
 const INK = [18, 41, 44];
 const MUTED = [82, 106, 109];
@@ -32,7 +33,7 @@ export function dayRows(t, i, ideas = () => []) {
     rows.push({
       at: clock(x.at), title: x.p.name, main: true,
       detail: `${x.leg.mode === 'walk' ? `${x.leg.min} min à pied` : `Environ ${x.leg.min} min en transports`}, puis ${minutes(x.feast ? x.until - x.at : x.dur)} sur place${x.feast ? ', déjeuner au marché' : x.lunchIn ? ', déjeuner en plus' : ''}`,
-      note: [CATS[x.p.cat].label, x.warn || open || (x.p.cat === 'custom' ? '' : 'Horaires à vérifier')].filter(Boolean).join('. '),
+      note: [ticketIssue(t, i, x.p, x.at) ? 'Billet à vérifier : il ne correspond pas à ce programme' : x.p.booked ? 'BILLET RÉSERVÉ' : ticketNeed(x.p) ? 'Réservation à prévoir' : '', CATS[x.p.cat].label, x.warn || open || (x.p.cat === 'custom' ? '' : 'Horaires à vérifier')].filter(Boolean).join('. '),
       desc: x.p.desc || '', link: `https://www.google.com/maps/dir/?api=1&destination=${x.p.lat},${x.p.lon}`,
     });
   }
