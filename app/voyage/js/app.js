@@ -8,7 +8,8 @@ import { tripPdf } from './pdf.js';
 import { breaks, rankFood, foodLabel } from './food.js';
 import { ticketNeed, ticketIssue, ticketList, hasTicket, book, unbook } from './booking.js';
 import { fetchWeather, forecastable, sky, rainy, dryDay, swapDays, RELIABLE } from './weather.js';
-import { encodeTrip, decodeTrip, codeIn, backup, readBackup, enrichTrip } from './share.js';
+import { encodeTrip, decodeTrip, codeIn, secretIn, backup, readBackup, enrichTrip } from './share.js';
+import { ask, shared, syncTrip, adopt, undoEdit, newSecret, isSecret } from './sync.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -179,7 +180,7 @@ function tripsPage() {
       const before = trips;
       const again = () => { if (location.hash === '#/voyages') tripsPage(); };
       trips = trips.filter((t) => t.id !== b.dataset.del); save(); again();
-      toast('Voyage supprimé', () => { trips = before; save(); again(); });
+      toast(before.find((t) => t.id === b.dataset.del)?.sync ? 'Supprimé de ce téléphone, toujours partagé avec les autres' : 'Voyage supprimé', () => { trips = before; save(); again(); });
     };
   });
 }
@@ -246,7 +247,7 @@ function home() {
     <p id="err" class="bad" role="alert" hidden></p>
     <button class="btn main wide" id="go">Continuer</button>
     <button type="button" class="btn wide" id="prev2" hidden>Retour</button>
-    <p class="small muted">Lieux : © contributeurs OpenStreetMap, Wikidata, Wikipédia. Tes voyages restent sur ton téléphone.</p>
+    <p class="small muted">Lieux : © contributeurs OpenStreetMap, Wikidata, Wikipédia. Tes voyages restent sur ton téléphone, sauf ceux que tu partages (chiffrés).</p>
   </form>${tabs('search')}`;
   const step = (n) => { $('#s1').hidden = n !== 1; $('#s2').hidden = n !== 2; $('#prev2').hidden = n !== 2; $('#go').textContent = n === 1 ? 'Continuer' : 'Créer mon planning'; scrollTo(0, 0); };
   $('#prev').onclick = $('#prev2').onclick = () => step(1);
@@ -336,8 +337,9 @@ const trip = () => trips.find((t) => t.id === current.id);
 function update(next, msg) {
   const old = trips;
   trips = trips.map((t) => (t.id === next.id ? next : t));
-  save(); render();
-  if (msg) toast(msg, () => { trips = old; save(); if (!current) return; current.day = Math.min(current.day, trip().nbDays - 1); render(); });
+  save(); render(); soon(next.id);
+  const undone = old.find((t) => t.id === next.id);
+  if (msg) toast(msg, () => { trips = trips.map((t) => (t.id === next.id ? undoEdit(undone, next, t) : t)); save(); soon(next.id); if (!current) return; current.day = Math.min(current.day, trip().nbDays - 1); render(); });
 }
 const withDay = (t, i, stops, more = {}) => ({ ...t, days: t.days.map((d, k) => (k === i ? { ...d, stops, ...more } : d)) });
 /** Intervertit les visites k et k + 1 ; cet ordre n'est ensuite plus modifié automatiquement. */
@@ -500,7 +502,7 @@ function render() {
   const unknown = plan.items.filter((x) => x.type === 'stop' && !x.known && x.p.cat !== 'custom' && !['viewpoint', 'square', 'street', 'beach', 'monument', 'avenue', 'mount', 'hood', 'bridge'].includes(x.p.cat)).length;
   $('.trippage').innerHTML = `<div class="dayhead"><h2>${t.date ? esc(dayDate(t.date, i, { weekday: 'long', day: 'numeric', month: 'long' })) : `Jour ${i + 1}`}</h2>
       <p class="muted">${pts.length ? `${pts.length} visite${pts.length > 1 ? 's' : ''}, ${dur(plan.onSite)} sur place, ${km(plan.walked)} à pied, retour vers ${clock(plan.end)}` : flightDay ? 'Pas de visite prévue : pas assez de temps avec ton vol.' : 'Journée libre'}</p>
-      ${cast ? weatherRow(t, i, cast, today) : ''}${dry >= 0 ? `<div class="note swapday"><p><b>Pluie prévue, et des visites en plein air.</b> ${esc(dayName(t, dry).replace(/^./, (c) => c.toUpperCase()))} s'annonce sec, avec plus de visites à l'abri.</p><button class="btn" id="dry">Échanger ces deux journées</button></div>` : ''}
+      ${t.sync ? `<p class="small muted" id="syncTxt">${syncText(t.id)}</p>` : ''}${cast ? weatherRow(t, i, cast, today) : ''}${dry >= 0 ? `<div class="note swapday"><p><b>Pluie prévue, et des visites en plein air.</b> ${esc(dayName(t, dry).replace(/^./, (c) => c.toUpperCase()))} s'annonce sec, avec plus de visites à l'abri.</p><button class="btn" id="dry">Échanger ces deux journées</button></div>` : ''}
       <div class="seg" role="group" aria-label="Rythme de la journée">${Object.entries(PACES).map(([k, p]) => `<button data-pace="${k}" aria-pressed="${k === day.pace}">${p.label}</button>`).join('')}</div>
       ${away ? `<p class="note">Journée d'excursion. Réserve ton billet et vérifie le trajet avant de partir.${plan.over > 15 ? ` Retour tardif, vers ${clock(plan.end)}.` : ''}</p>` : plan.over > 15 && pts.length ? `<p class="note">Journée chargée : elle dépasse de ${dur(plan.over)} le rythme ${PACES[day.pace].label.toLowerCase()}. </p><button class="btn" id="fit">Alléger la journée</button>` : ''}
       <div class="tiles"><button class="tile" id="spare"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></svg>Temps libre</button><button class="tile" id="stayBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 4L3 11l7 3 3 7z"/><path d="M10 14l5-5"/></svg>Dates et vols</button><button class="tile" id="lodge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v8.5h-5.5V14h-5v5.5H4z"/></svg>${t.hotel.area ? 'Où loger ?' : `Logement${score ? ` ${score.note}/10` : ''}`}</button></div>
@@ -649,12 +651,91 @@ function bookSheet(id, back) {
 }
 
 /* ---------- Partage et sauvegarde ---------- */
-async function shareSheet(t) {
-  open('Partager ce voyage', '<p id="shState" role="status">Préparation du lien…</p>');
+const syncState = {}; // par voyage : { busy, ok, bad }
+const linkOf = (t) => `${location.origin}${location.pathname}#/suivre/${t.sync.s}`;
+function syncText(id) {
+  const s = syncState[id] ?? {};
+  return `Voyage partagé, ${s.bad ? 'pas encore synchronisé : nouvel essai automatique' : s.ok ? `à jour à ${clock(new Date(s.ok).getHours() * 60 + new Date(s.ok).getMinutes())}` : 'synchronisation…'}`;
+}
+let soonTimer = {};
+const soon = (id) => { if (!trips.find((t) => t.id === id)?.sync) return; clearTimeout(soonTimer[id]); soonTimer[id] = setTimeout(() => sync(id), 1200); };
+
+/** Synchronise un voyage partagé. Une fiche ouverte n'est jamais modifiée sous le doigt : on reprend à sa fermeture. */
+async function sync(id) {
+  const st = (syncState[id] ??= {});
+  if (st.busy) { st.again = true; return; }
+  st.busy = true;
+  try {
+    const r = await syncTrip(() => trips.find((t) => t.id === id), (t) => { trips = trips.map((x) => (x.id === id ? t : x)); save(); }, () => !sheet.open);
+    st.ok = Date.now(); st.bad = false;
+    const t = trips.find((x) => x.id === id);
+    if (r.s === 'stopped') {
+      trips = trips.map((x) => { if (x.id !== id) return x; const { sync: off, ...rest } = x; return rest; });
+      save();
+      toast(`${t.hotel.city} : le partage a été arrêté. Tu gardes ta version.`);
+    } else if (r.changed || r.days.length || r.all) {
+      if (current?.id === id) current.day = Math.min(current.day, t.nbDays - 1);
+      toast(r.all ? 'Vous avez changé le séjour en même temps : vérifie le programme.' : r.days.length ? `${r.days.map((d) => dayName(t, d)).join(', ')} : vous avez modifié ce jour en même temps, ta version est gardée.` : `${t.hotel.city} : programme mis à jour`);
+    }
+    if (r.s === 'stopped' || r.changed) { if (current?.id === id && !sheet.open) render(); }
+  } catch { st.bad = true; }
+  st.busy = false;
+  const el = $('#syncTxt');
+  if (el && current?.id === id) el.textContent = syncText(id);
+  if (st.again) { st.again = false; soon(id); }
+}
+const syncAll = () => { if (document.visibilityState === 'visible') trips.filter((t) => t.sync && (!t.date || lastDay(t) >= localToday())).forEach((t) => sync(t.id)); };
+
+/** Partage synchronisé : un seul lien, valable pour toute la suite. */
+function shareSheet(t0) {
+  const t = trips.find((x) => x.id === t0.id);
+  const what = `Toute personne qui a le lien peut voir et modifier le voyage${t.hotel.area ? '' : ', adresse du logement comprise'} : envoie-le seulement à tes proches.`;
+  if (!t.sync) {
+    open('Partager ce voyage', `<p>Vous préparez le même voyage à plusieurs : chaque changement arrive sur tous les téléphones.</p><p class="note">${what}</p><p class="small muted">Le voyage est chiffré avant de quitter ton téléphone.</p>
+      <p id="shErr" class="bad" role="alert" hidden></p><button class="btn main wide" id="shOn">Créer le lien</button><button class="btn wide" id="shOnce">Envoyer plutôt une copie, sans synchronisation</button>`);
+    $('#shOnce').onclick = () => copySheet(t);
+    $('#shOn').onclick = async () => {
+      const b = $('#shOn');
+      b.disabled = true; b.textContent = 'Création du lien…';
+      const s = newSecret();
+      const base = shared(t);
+      try {
+        const r = await ask('put', s, 0, base);
+        if (r.s !== 'ok') throw new Error(r.s);
+        trips = trips.map((x) => (x.id === t.id ? { ...x, sync: { s, rev: r.rev, base } } : x));
+        save();
+        syncState[t.id] = { ok: Date.now() };
+        if (current?.id === t.id) render();
+        if (sheet.open && b.isConnected) shareSheet(t);
+      } catch { if (b.isConnected) { b.disabled = false; b.textContent = 'Réessayer'; $('#shErr').textContent = 'Le service de partage ne répond pas. Réessaie, ou envoie une copie.'; $('#shErr').hidden = false; } }
+    };
+    return;
+  }
+  open('Voyage partagé', `<p>${syncText(t.id)}.</p><p class="note">${what}</p>
+    ${navigator.share ? '<button class="btn main wide" id="shGo">Envoyer le lien</button>' : ''}<button class="btn wide" id="shCopy">Copier le lien</button><button class="btn wide" id="shOff">Arrêter le partage</button>`);
+  const link = linkOf(t);
+  if ($('#shGo')) $('#shGo').onclick = async () => { try { await navigator.share({ title: `Voyage à ${t.hotel.city}`, url: link }); sheet.close(); } catch (e) { if (e.name !== 'AbortError') copy(link); } };
+  $('#shCopy').onclick = () => copy(link);
+  $('#shOff').onclick = () => {
+    open('Arrêter le partage ?', '<p>Le lien ne marchera plus, pour personne. Chacun garde sa version actuelle, sans synchronisation.</p><p id="shErr" class="bad" role="alert" hidden></p><button class="btn main wide" id="shYes">Arrêter le partage</button>', () => shareSheet(t));
+    $('#shYes').onclick = async () => {
+      $('#shYes').disabled = true;
+      try { await ask('stop', t.sync.s); } catch { if ($('#shYes')) { $('#shYes').disabled = false; $('#shErr').textContent = 'Le service ne répond pas : le partage est toujours actif.'; $('#shErr').hidden = false; } return; }
+      trips = trips.map((x) => { if (x.id !== t.id) return x; const { sync: off, ...rest } = x; return rest; });
+      save(); sheet.close();
+      if (current?.id === t.id) render();
+      toast('Partage arrêté');
+    };
+  };
+}
+
+/** Copie figée, contenue dans le lien lui-même. */
+async function copySheet(t) {
+  open('Envoyer une copie', '<p id="shState" role="status">Préparation du lien…</p>');
   let link;
   try { link = `${location.origin}${location.pathname}#/partage/${await encodeTrip(t)}`; } catch { if ($('#shState')) $('#shState').textContent = 'Impossible de préparer le lien.'; return; }
   if (!$('#shState')) return;
-  open('Partager ce voyage', `<p>La personne ouvre le lien et retrouve ton programme, jour par jour. Elle reçoit une copie : vos modifications ne se mélangent pas.</p>
+  open('Envoyer une copie', `<p>La personne ouvre le lien et retrouve ton programme, jour par jour. Elle reçoit une copie : vos modifications ne se mélangent pas.</p>
     <p class="note">Le lien contient ${t.hotel.area ? '' : 'l\'adresse de ton logement, '}tes dates et tes vols. Envoie-le seulement à tes proches.</p>
     ${navigator.share ? '<button class="btn main wide" id="shGo">Envoyer le lien</button>' : ''}<button class="btn wide" id="shCopy">Copier le lien</button>`);
   if ($('#shGo')) $('#shGo').onclick = async () => { try { await navigator.share({ title: `Voyage à ${t.hotel.city}`, url: link }); sheet.close(); } catch (e) { if (e.name !== 'AbortError') copy(link); } };
@@ -680,10 +761,11 @@ function keepSheet() {
     download(file);
   };
   $('#inGo').onclick = () => {
+    const secret = secretIn($('#inLink').value);
     const code = codeIn($('#inLink').value);
-    if (!code) { err('Ce n\'est pas un lien Flâne complet. Copie-le en entier et réessaie.'); return; }
+    if (!code && !secret) { err('Ce n\'est pas un lien Flâne complet. Copie-le en entier et réessaie.'); return; }
     sheet.close();
-    location.hash = `#/partage/${code}`;
+    location.hash = secret ? `#/suivre/${secret}` : `#/partage/${code}`;
   };
   $('#inFile').onchange = async (e) => {
     const file = e.target.files[0];
@@ -708,19 +790,30 @@ function download(file) {
 }
 
 /** Voyage reçu par lien : on montre d'abord, rien n'est enregistré sans accord. */
-async function received(code) {
+async function received(code, secret = '') {
   map?.remove(); map = null;
   const hash = location.hash;
   const page = (html) => { view.innerHTML = `<header class="title"><h1>Voyage reçu</h1></header><div class="wrap tabbed">${html}</div>${tabs('')}`; };
   page('<p role="status">Ouverture du voyage…</p>');
   let t;
-  try { t = await decodeTrip(code); } catch { if (location.hash === hash) page('<p class="note">Ce lien est incomplet ou abîmé. Demande à le recevoir de nouveau, en entier.</p><a class="btn main wide" href="#/voyages">Mes voyages</a>'); return; }
+  const linked = secret && trips.find((x) => x.sync?.s === secret);
+  if (linked) { history.replaceState(null, '', `#/${linked.id}`); route(); return; }
+  if (secret) {
+    const fail = (m, again) => { if (location.hash !== hash) return; page(`<p class="note">${m}</p>${again ? '<button class="btn main wide" id="rcRe">Réessayer</button>' : ''}<a class="btn wide" href="#/voyages">Mes voyages</a>`); if (again) $('#rcRe').onclick = () => received('', secret); };
+    if (!isSecret(secret)) { fail('Ce lien est incomplet. Demande à le recevoir de nouveau, en entier.'); return; }
+    try {
+      const r = await ask('get', secret);
+      if (r.s !== 'ok') { fail('Ce voyage n\'est plus partagé, ou le lien est incomplet.'); return; }
+      t = adopt({ id: Date.now().toString(36), days: [], tested: [], banned: [], light: true }, r.trip);
+      t = { ...t, pool: t.days.flatMap((d) => d.stops), sync: { s: secret, rev: r.rev, base: r.trip } };
+    } catch { fail('Impossible d\'ouvrir ce voyage pour le moment. Vérifie ta connexion.', true); return; }
+  } else try { t = await decodeTrip(code); } catch { if (location.hash === hash) page('<p class="note">Ce lien est incomplet ou abîmé. Demande à le recevoir de nouveau, en entier.</p><a class="btn main wide" href="#/voyages">Mes voyages</a>'); return; }
   if (location.hash !== hash) return;
   const mine = trips.find((x) => x.id === t.id);
   const app = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
   page(`<div class="panel"><h2>${esc(t.hotel.city)}</h2><p>${t.date ? `Du ${dayDate(t.date, 0, { day: 'numeric', month: 'long' })} au ${dayDate(t.date, t.nbDays - 1, { day: 'numeric', month: 'long', year: 'numeric' })}` : `${t.nbDays} jours`}</p>
     ${t.days.map((d, k) => `<p class="small"><b>${esc(dayName(t, k))}</b><br>${d.stops.map((p) => esc(p.name)).join(', ') || 'Journée libre'}</p>`).join('')}</div>
-    ${mine ? '<p class="note">Ce voyage est déjà sur ton téléphone. Tu peux remplacer ta version par celle-ci, ou garder les deux.</p><button class="btn main wide" id="rcPut">Remplacer ma version</button><button class="btn wide" id="rcAdd">Garder les deux</button>' : '<button class="btn main wide" id="rcAdd">Ajouter à mes voyages</button>'}
+    ${secret ? '<p class="note">Voyage partagé : vos changements arriveront sur tous les téléphones.</p>' : ''}${mine ? '<p class="note">Ce voyage est déjà sur ton téléphone. Tu peux remplacer ta version par celle-ci, ou garder les deux.</p><button class="btn main wide" id="rcPut">Remplacer ma version</button><button class="btn wide" id="rcAdd">Garder les deux</button>' : '<button class="btn main wide" id="rcAdd">Ajouter à mes voyages</button>'}
     ${app ? '' : '<p class="small muted">Flâne est sur ton écran d\'accueil ? Copie le lien, ouvre l\'app, puis Mes voyages, « Sauvegarder ou importer » : l\'app et le navigateur ne partagent pas leurs voyages.</p><button class="btn wide" id="rcCopy">Copier le lien</button>'}`);
   const add = (list, msg) => { const before = trips; trips = list; if (!save()) { trips = before; return; } history.replaceState(null, '', `#/${list[0].id}`); route(); toast(msg, () => { trips = before; save(); location.hash = '#/voyages'; }); };
   $('#rcAdd').onclick = () => add([mine ? { ...t, id: `${Date.now().toString(36)}0` } : t, ...trips], 'Voyage ajouté');
@@ -1019,14 +1112,20 @@ function route() {
   making++;
   const id = location.hash.replace(/^#\/?/, '');
   if (sheet.open) sheet.close();
+  if (id.startsWith('suivre/')) { current = null; received('', id.slice(7)); scrollTo(0, 0); return; }
   if (id.startsWith('partage/')) { current = null; received(id.slice(8)); scrollTo(0, 0); return; }
   const t = trips.find((x) => x.id === id);
   if (!t) { current = null; if (id === 'voyages') tripsPage(); else home(); scrollTo(0, 0); return; }
   const today = t.date ? t.days.findIndex((_, k) => dayDate(t.date, k) === new Date().toLocaleDateString('fr-FR')) : -1;
   current = { id, day: Math.max(0, today) };
   render(); scrollTo(0, 0);
+  if (t.sync) sync(id);
 }
 addEventListener('hashchange', route);
+addEventListener('online', syncAll);
+document.addEventListener('visibilitychange', syncAll);
+sheet.addEventListener('close', () => { if (current) soon(current.id); });
+setInterval(syncAll, 30000);
 addEventListener('scroll', () => { const m = $('#map'); document.body.classList.toggle('deep', !!m && scrollY > m.offsetHeight - 150); }, { passive: true });
 // Appui sur l'onglet déjà ouvert : revient au début de cet écran.
 document.addEventListener('click', (e) => {
@@ -1037,4 +1136,5 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('error', (e) => { if (e.target.tagName === 'IMG' && !e.target.closest('#map')) { if (e.target.className === 'photo') e.target.remove(); else { const s = document.createElement('span'); s.className = 'ph'; e.target.replaceWith(s); } } }, true);
 route();
+syncAll();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
