@@ -19,6 +19,7 @@ export const CATS = {
   market: { label: 'Marché', dur: 45, w: 1.1, gem: 1.4, like: 'marches' },
   mount: { label: 'Colline ou sommet', dur: 120, w: 1.05, gem: 1, like: 'vues' },
   avenue: { label: 'Rue à flâner', dur: 30, w: 0.8, gem: 0.8, like: 'histoire' },
+  hood: { label: 'Quartier où flâner', dur: 90, w: 0.6, gem: 1.2, like: 'histoire' },
   street: { label: 'Art de rue', dur: 15, w: 0.9, gem: 1.2, like: 'artderue' },
   culture: { label: 'Lieu culturel', dur: 30, w: 0.7, gem: 0.9, like: 'musees' },
   expo: { label: 'Exposition ou studio', dur: 90, w: 1, gem: 1, like: 'musees' },
@@ -545,18 +546,23 @@ export function suggestions(trip, i, { near = null, gemsOnly = false, limit = 20
 
 /* ---------- Étendue de la ville ---------- */
 
+/** Site à part entière : sert de repère pour noter une ville. Ni un pont, ni un quartier, ni un lieu ajouté à la main. */
+const isSight = (p) => !['bridge', 'hood', 'custom'].includes(p.cat);
+
 export const CORE = 5500;
 export const WIDE = 10500; // au-delà, le trajet approche l'heure : c'est une excursion
 
 /**
- * Lieux de la ville, quelle que soit sa taille : tout jusqu'à 5 km du centre, puis seulement les plus connus jusqu'à 10 km.
- * New York s'étend ainsi jusqu'à Central Park, alors que Séville n'est pas noyée sous sa banlieue.
+ * Lieux de la ville, quelle que soit sa taille : tout jusqu'à 5 km du centre ; de 5 à 10 km, les plus connus et tout ce qui se trouve
+ * à moins d'un quart d'heure à pied d'eux ou du logement. New York s'étend ainsi jusqu'à Central Park et aux petits musées voisins,
+ * alors que Séville n'est pas noyée sous sa banlieue.
  */
-export function inCity(pool, center) {
+export function inCity(pool, center, home = null) {
   const near = pool.filter((p) => meters(center, p) <= WIDE);
-  const top = near.filter((p) => p.cat !== 'bridge').map((p) => p.links).sort((a, b) => b - a);
+  const top = near.filter(isSight).map((p) => p.links).sort((a, b) => b - a);
   const limit = Math.max(12, (top[2] ?? 0) * 0.2);
-  return near.filter((p) => p.links >= limit || meters(center, p) <= CORE);
+  const hubs = near.filter((p) => p.links >= limit && isSight(p) && meters(center, p) > CORE - 900);
+  return near.filter((p) => p.links >= limit || meters(center, p) <= CORE || hubs.some((h) => meters(h, p) <= 900) || (home && meters(home, p) <= 1500));
 }
 
 /* ---------- Durée conseillée ---------- */
@@ -567,7 +573,7 @@ export function inCity(pool, center) {
  * ou en moins dans les données ne doit pas changer le conseil d'un jour.
  */
 export function idealDays(hotel, pool) {
-  const known = inCity(pool, hotel).filter((p) => p.cat !== 'bridge' && p.cat !== 'custom' && !p.far).sort((a, b) => b.links - a.links);
+  const known = inCity(pool, hotel).filter((p) => isSight(p) && !p.far).sort((a, b) => b.links - a.links);
   if (known.length < 5) return null; // trop peu de repères pour un conseil honnête
   const limit = Math.max(10, known[2].links * 0.3);
   const major = known.slice(0, Math.min(24, Math.max(5, known.filter((p) => p.links >= limit).length))).map((p) => ({ ...p, gem: false }));
@@ -585,7 +591,7 @@ export function idealDays(hotel, pool) {
     // + une bonne demi-journée pour se perdre dans les rues : un séjour n'est pas une liste à cocher
     const less = pace === 'chill' ? 0.1 : 0; // en rythme tranquille, on accepte d'en voir un peu moins
     const mean = [0.6, 0.65, 0.7, 0.75, 0.8].reduce((s, g) => s + reach(g - less), 0) / 5;
-    const least = pace === 'chill' || (pace === 'normal' && known.length >= 20) ? 2 : 1;
+    const least = pace === 'chill' ? (known.length >= 60 ? 3 : 2) : pace === 'normal' && known.length >= 20 ? 2 : 1;
     return [pace, Math.max(Math.round(mean + 0.75), least)];
   }));
 }
@@ -601,7 +607,7 @@ export function fullDays(trip, pace) {
 
 /** Les 15 lieux majeurs de la ville : même règle partout, pour des notes comparables. */
 export function topSights(pool, center = null) {
-  return (center ? inCity(pool, center) : pool).filter((p) => p.cat !== 'bridge' && p.cat !== 'custom')
+  return (center ? inCity(pool, center) : pool).filter(isSight)
     .sort((a, b) => b.links - a.links).slice(0, 15);
 }
 
