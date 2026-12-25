@@ -1,8 +1,8 @@
 // Interface : accueil (questionnaire), planning, feuilles de détail. Tout est stocké sur le téléphone.
 import {
-  CATS, PACES, MIXES, LIKES, planTrip, repaceDay, schedule, suggestions, spareTime, orderStops, insertStop, weekdayOf, clock, meters, travel, visitMinutes, flightWindow, countDays, rateLodging, transitRides, excursions, excursionDay, isExcursion, putExcursion, auto, earliest, setVisitTime,
+  CATS, PACES, MIXES, LIKES, planTrip, repaceDay, schedule, suggestions, spareTime, orderStops, insertStop, weekdayOf, clock, meters, travel, visitMinutes, flightWindow, countDays, rateLodging, transitRides, excursions, excursionDay, isExcursion, putExcursion, auto, earliest, setVisitTime, idealDays, fullDays,
 } from './engine.js';
-import { searchAddress, fetchPlaces, fetchSummary, fetchFood, fetchStation, fetchFar } from './api.js';
+import { searchAddress, fetchPlaces, fetchSummary, fetchFood, fetchStation, fetchFar, fetchKnown } from './api.js';
 import { hoursFor } from './hours.js';
 import { tripPdf } from './pdf.js';
 import { breaks, rankFood, foodLabel } from './food.js';
@@ -131,6 +131,21 @@ const SCENE = `<svg class="scene" viewBox="0 0 400 420" preserveAspectRatio="xMi
 <path fill="url(#sea)" d="M0 264h400v156H0z"/><path class="glint" fill="none" stroke-width="4" stroke-linecap="round" d="M286 280h52M298 294h34M276 308h44M304 322h24"/>
 <path class="sail" d="M112 250v44H82zM117 260l20 34h-20z"/><path class="roof" d="M74 298h70l-12 12H86z"/></svg>`;
 
+/* ---------- Durée conseillée ---------- */
+const jours = (n) => `${String(n).replace('.', ',')} jour${n >= 2 ? 's' : ''}`;
+const idealHtml = (name, ideal) => `<h3>Combien de jours à ${esc(name)} ?</h3><div class="ideal">${Object.entries(PACES).map(([k, P]) => `<div><b>${jours(ideal[k])}</b><span class="small">${P.label}</span></div>`).join('')}</div>
+  <p class="small muted">Jours pleins conseillés pour voir l'essentiel des lieux majeurs. Une arrivée ou un départ en milieu de journée ne compte pas en entier.</p>`;
+
+/** Compare le séjour choisi à la durée conseillée pour ce rythme. */
+function idealVerdict(ideal, stay, pace) {
+  const [has, want] = [fullDays(stay, pace), ideal[pace]];
+  const facts = `Tu as environ ${jours(has)} plein${has >= 2 ? 's' : ''}, pour ${want} conseillé${want > 1 ? 's' : ''} à ce rythme.`;
+  if (has >= want + 2) return `${facts} Tu auras de la marge : idéal pour flâner ou faire une excursion.`;
+  if (has >= want - 0.5) return `${facts} C'est la bonne durée.`;
+  const faster = Object.keys(PACES).slice(Object.keys(PACES).indexOf(pace) + 1).find((k) => fullDays(stay, k) >= ideal[k] - 0.5);
+  return `${facts} C'est ${has >= want * 0.6 ? 'un peu court' : 'court'} : tu profiteras, mais sans tout voir.${faster ? ` Pour en voir plus, le rythme ${PACES[faster].label.toLowerCase()} conviendrait.` : ''}`;
+}
+
 /* ---------- Onglets : recherche et voyages ---------- */
 const lastDay = (t) => (t.date ? isoPlus(t.date, t.nbDays - 1) : '');
 const localToday = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -218,9 +233,9 @@ function home() {
     <div class="step" id="s1"><div class="panel glass"><div class="field"><label for="city">Quelle ville ?</label>${pickerHtml('city', 'Séville, Londres…')}</div>
     <div class="field"><label for="addr">Ton logement (facultatif)</label>${pickerHtml('addr', 'Adresse ou quartier de ton Airbnb')}
       <p class="small muted">Pas encore réservé ? Laisse vide : tu pourras tester et comparer des adresses après.</p></div></div>
-    <div class="panel">${stayFields()}</div></div>
+    <div class="panel"><div id="ideal" class="field" role="status" hidden></div>${stayFields()}</div></div>
     <div class="step" id="s2" hidden><div class="panel glass"><div class="chosen"><div id="recap"></div><button type="button" class="link" id="prev">Modifier</button></div>
-    <fieldset class="field"><legend>À quel rythme ?</legend><div class="opts">${radios('pace', PACES, 'chill')}</div></fieldset></div>
+    <fieldset class="field"><legend>À quel rythme ?</legend><div class="opts">${radios('pace', PACES, 'chill')}</div></fieldset><p class="note" id="paceTip" role="status" hidden></p></div>
     <div class="panel"><fieldset class="field"><legend>Quel genre de visites ?</legend><div class="opts">${radios('mix', MIXES, 'mix')}</div></fieldset>
     <fieldset class="field"><legend>Ce que tu préfères (facultatif)</legend><div class="chips">${Object.entries(LIKES).map(([k, l]) => `<label class="chip"><input type="checkbox" name="like" value="${k}">${l}</label>`).join('')}</div></fieldset>
     <details><summary>Plus de réglages</summary><div class="field"><label for="radius">Distance maximale</label><select id="radius"><option value="2500">Tout à pied (2,5 km)</option><option value="5000" selected>Toute la ville (5 km)</option><option value="10000">Et les environs (10 km)</option></select></div></details></div></div>
@@ -234,8 +249,32 @@ function home() {
 
   bindStay();
   const err = (m) => { $('#err').textContent = m; $('#err').hidden = !m; };
-  picker('city', { cities: true, onPick: (r) => { city = r; err(''); } });
-  picker('addr', { near: () => city, onPick: (r) => { hotel = r; err(''); } });
+  // Conseil de durée : calculé en arrière-plan dès que la ville est connue, sans jamais bloquer la suite.
+  let ideal = null; let stayed = null; let asked = 0;
+  const tip = () => {
+    const el = $('#paceTip');
+    el.hidden = !ideal || !stayed;
+    if (!el.hidden) el.textContent = idealVerdict(ideal, stayed, new FormData($('#form')).get('pace'));
+  };
+  const advise = async () => {
+    const spot = city || hotel;
+    const n = ++asked;
+    const el = $('#ideal');
+    ideal = null; tip();
+    el.hidden = !spot;
+    if (!spot) return;
+    el.innerHTML = '<p class="small muted">Calcul du nombre de jours conseillé…</p>';
+    let found = null;
+    try { found = idealDays(spot, await fetchKnown(spot)); } catch { /* conseil facultatif */ }
+    if (n !== asked || !el.isConnected) return;
+    ideal = found;
+    el.hidden = !ideal;
+    if (ideal) el.innerHTML = idealHtml(city?.name || hotel.city, ideal);
+    tip();
+  };
+  picker('city', { cities: true, onPick: (r) => { city = r; err(''); advise(); } });
+  picker('addr', { near: () => city, onPick: (r) => { hotel = r; err(''); if (!city) advise(); } });
+  $$('[name=pace]').forEach((r) => { r.addEventListener('change', tip); });
   $('#form').onsubmit = async (e) => {
     e.preventDefault();
     if (!city && !hotel) { err('Choisis une ville ou une adresse dans la liste proposée.'); $('#city').focus(); return; }
@@ -247,6 +286,8 @@ function home() {
     err('');
     if ($('#s2').hidden) {
       $('#recap').innerHTML = `<b>${esc(city?.name || hotel.city)}</b><br><span class="small muted">Du ${dayDate(stay.date, 0, { day: 'numeric', month: 'long' })} au ${dayDate(stay.date, stay.nbDays - 1, { day: 'numeric', month: 'long' })}</span>`;
+      stayed = stay;
+      tip();
       step(2);
       return;
     }
@@ -643,7 +684,8 @@ async function pdfSheet(t) {
 /** Dates et vols : si seules les heures changent, seuls le premier et le dernier jour sont recalculés. */
 function staySheet() {
   const t = trip();
-  open('Dates et vols', `<form id="sf" class="opts" style="gap:16px">${stayFields(t)}<p id="serr" class="bad" role="alert" hidden></p><p class="small muted">Changer les dates refait le planning. Tes ajouts sont gardés, mais pas les heures que tu as fixées.</p><button class="btn main wide">Enregistrer</button></form>`);
+  const ideal = idealDays(t.city || t.poolCenter || t.hotel, t.pool);
+  open('Dates et vols', `<form id="sf" class="opts" style="gap:16px">${ideal ? `<div class="field">${idealHtml(t.hotel.city, ideal)}<p class="note">${idealVerdict(ideal, t, t.pace)}</p></div>` : ''}${stayFields(t)}<p id="serr" class="bad" role="alert" hidden></p><p class="small muted">Changer les dates refait le planning. Tes ajouts sont gardés, mais pas les heures que tu as fixées.</p><button class="btn main wide">Enregistrer</button></form>`);
   bindStay();
   $('#sf').onsubmit = (e) => {
     e.preventDefault();
