@@ -1,8 +1,8 @@
 // Interface : accueil (questionnaire), planning, feuilles de détail. Tout est stocké sur le téléphone.
 import {
-  CATS, PACES, MIXES, LIKES, planTrip, repaceDay, schedule, suggestions, spareTime, orderStops, insertStop, weekdayOf, clock, meters, visitMinutes, flightWindow, countDays, rateLodging, transitRides,
+  CATS, PACES, MIXES, LIKES, planTrip, repaceDay, schedule, suggestions, spareTime, orderStops, insertStop, weekdayOf, clock, meters, travel, visitMinutes, flightWindow, countDays, rateLodging, transitRides, excursions, excursionDay, isExcursion, putExcursion,
 } from './engine.js';
-import { searchAddress, fetchPlaces, fetchSummary, fetchFood, fetchStation } from './api.js';
+import { searchAddress, fetchPlaces, fetchSummary, fetchFood, fetchStation, fetchFar } from './api.js';
 import { hoursFor } from './hours.js';
 import { tripPdf } from './pdf.js';
 import { breaks, rankFood, foodLabel } from './food.js';
@@ -243,6 +243,63 @@ const withDay = (t, i, stops, more = {}) => ({ ...t, days: t.days.map((d, k) => 
 const swapStops = (t, i, k) => { const s = [...t.days[i].stops]; [s[k], s[k + 1]] = [s[k + 1], s[k]]; return withDay(t, i, s, { manual: true }); };
 const insert = (t, i, p) => { const d = t.days[i]; return withDay(t, i, insertStop(t.hotel, d, { ...p, pinned: true }, weekdayOf(t.date, i), d.pace)); };
 
+/* ---------- Excursions ---------- */
+const farState = {}; // par voyage : 'loading' | 'failed'
+/** Cherche une seule fois les incontournables autour de la ville, y compris pour les voyages créés avant cette fonction. */
+async function loadFar(id, retry = false) {
+  const t = trips.find((x) => x.id === id);
+  if (!t || t.far || farState[id] === 'loading' || (farState[id] === 'failed' && !retry)) return;
+  farState[id] = 'loading';
+  try {
+    const far = await fetchFar(t.city || t.poolCenter || t.hotel, t.radius || 5000);
+    trips = trips.map((x) => (x.id === id ? { ...x, far } : x));
+    save();
+    farState[id] = '';
+  } catch { farState[id] = 'failed'; }
+  if (current?.id !== id) return;
+  render();
+  if (sheet.open && $('#farList')) farSheet();
+}
+
+function farSheet() {
+  const t = trip();
+  const rows = excursions(t);
+  const body = !t.far ? (farState[t.id] === 'failed' ? '<p class="note">Le service ne répond pas.</p><button class="btn" id="again">Réessayer</button>' : '<p class="note">Recherche en cours…</p>')
+    : rows.length ? list(rows.map((p) => { const l = travel(t.hotel, p); return { p, note: `À ${Math.round(meters(t.hotel, p) / 1000)} km, environ ${dur(Math.round(l.min / 5) * 5)} de trajet aller. ${dur(visitMinutes(p, t.pace))} sur place` }; }), 'Voir')
+      : '<p class="note">Rien de très connu à moins de 45 km.</p>';
+  open('Excursions', `<p class="muted small">Les lieux connus à moins de 45 km. Trajets estimés : vérifie-les sur Google Maps.</p><div id="farList">${body}</div>`);
+  if ($('#again')) $('#again').onclick = () => { loadFar(t.id, true); farSheet(); };
+  $$('[data-n]', sheet).forEach((b) => { b.onclick = () => farPlace(rows[+b.dataset.n], farSheet); });
+}
+
+/** Fiche d'un lieu éloigné, avec le choix du jour. Une vraie excursion remplace le programme de ce jour. */
+function farPlace(p, back) {
+  const t = trip();
+  const whole = isExcursion(p, t.hotel);
+  const best = whole ? excursionDay(t, p) : current.day;
+  open(p.name, `${about(p, null)}
+    <p class="note">${whole ? 'Compte la journée : elle remplacera les visites prévues ce jour-là. ' : ''}Billet souvent à réserver à l'avance, et horaires à vérifier.</p>
+    <div class="field"><label for="farDay">Quel jour ?</label><select id="farDay">${t.days.map((d, k) => `<option value="${k}" ${k === best ? 'selected' : ''}>${esc(dayName(t, k))}${whole && k === best ? ' (conseillé)' : ''}${d.stops.some((s) => s.far) ? ' : déjà une excursion' : ''}</option>`).join('')}</select></div>
+    ${whole ? '<p class="small muted" id="farOut"></p>' : ''}<button class="btn main wide" id="farGo">Ajouter à mon programme</button>`, back);
+  const day = () => +$('#farDay').value;
+  const show = () => {
+    if (!whole) return;
+    const next = putExcursion(t, day(), p).days[day()];
+    const s = schedule(next, t.hotel, next.pace, weekdayOf(t.date, day()));
+    const out = t.days[day()].stops.map((x) => x.name);
+    $('#farOut').textContent = `Départ ${clock(next.start)}, retour vers ${clock(s.end)}.${s.over > 60 ? ' Trop juste ce jour-là : choisis-en un autre si possible.' : ''}${out.length ? ` Remplace : ${out.join(', ')}.` : ''}`;
+  };
+  $('#farDay').onchange = show;
+  show();
+  $('#farGo').onclick = () => {
+    const d = day();
+    const clean = { ...t, banned: t.banned.filter((id) => id !== p.id) };
+    sheet.close();
+    current.day = d;
+    update(whole ? putExcursion(clean, d, p) : insert(clean, d, p), `${p.name} ajouté`);
+  };
+}
+
 /* ---------- Où manger ---------- */
 const foodState = {}; // par voyage : 'loading' | 'failed'
 const dayBreaks = (t, i) => breaks(schedule(t.days[i], t.hotel, t.days[i].pace, weekdayOf(t.date, i)), t.hotel);
@@ -328,20 +385,23 @@ function render() {
   const landing = i === 0 && t.land != null;
   const leaving = i === t.nbDays - 1 && t.leave != null;
   const flightDay = landing || leaving;
-  const route = pts.length ? `https://www.google.com/maps/dir/?api=1&origin=${t.hotel.lat},${t.hotel.lon}&destination=${t.hotel.lat},${t.hotel.lon}&travelmode=walking&waypoints=${encodeURIComponent(pts.map((p) => `${p.lat},${p.lon}`).join('|'))}` : '';
+  const away = pts.find((p) => p.far);
+  const ideas = t.days.some((d) => d.stops.some((p) => p.far)) ? [] : excursions(t).filter((p) => isExcursion(p, t.hotel)).slice(0, 3);
+  const route = away ? `https://www.google.com/maps/dir/?api=1&origin=${t.hotel.lat},${t.hotel.lon}&destination=${away.lat},${away.lon}&travelmode=transit` : pts.length ? `https://www.google.com/maps/dir/?api=1&origin=${t.hotel.lat},${t.hotel.lon}&destination=${t.hotel.lat},${t.hotel.lon}&travelmode=walking&waypoints=${encodeURIComponent(pts.map((p) => `${p.lat},${p.lon}`).join('|'))}` : '';
   const unknown = plan.items.filter((x) => x.type === 'stop' && !x.known && x.p.cat !== 'custom' && !['viewpoint', 'square', 'street', 'beach', 'monument'].includes(x.p.cat)).length;
   $('.trippage').innerHTML = `<div class="dayhead"><h2>${t.date ? esc(dayDate(t.date, i, { weekday: 'long', day: 'numeric', month: 'long' })) : `Jour ${i + 1}`}</h2>
       <p class="muted">${pts.length ? `${pts.length} visite${pts.length > 1 ? 's' : ''}, ${dur(plan.onSite)} sur place, ${km(plan.walked)} à pied, retour vers ${clock(plan.end)}` : flightDay ? 'Pas de visite prévue : pas assez de temps avec ton vol.' : 'Journée libre'}</p>
       <div class="seg" role="group" aria-label="Rythme de la journée">${Object.entries(PACES).map(([k, p]) => `<button data-pace="${k}" aria-pressed="${k === day.pace}">${p.label}</button>`).join('')}</div>
-      ${plan.over > 15 && pts.length ? `<p class="note">Journée chargée : elle dépasse de ${dur(plan.over)} le rythme ${PACES[day.pace].label.toLowerCase()}. </p><button class="btn" id="fit">Alléger la journée</button>` : ''}
+      ${away ? `<p class="note">Journée d'excursion. Réserve ton billet et vérifie le trajet avant de partir.${plan.over > 15 ? ` Retour tardif, vers ${clock(plan.end)}.` : ''}</p>` : plan.over > 15 && pts.length ? `<p class="note">Journée chargée : elle dépasse de ${dur(plan.over)} le rythme ${PACES[day.pace].label.toLowerCase()}. </p><button class="btn" id="fit">Alléger la journée</button>` : ''}
       <button class="btn main" id="spare">J'ai un peu de temps</button>
-      <div class="grid2"><button class="btn" id="stayBtn">Dates et vols</button><button class="btn" id="lodge">${t.hotel.area ? 'Où loger ?' : `Logement${score ? ` ${score.note}/10` : ''}`}</button></div></div>
+      <div class="grid2"><button class="btn" id="stayBtn">Dates et vols</button><button class="btn" id="lodge">${t.hotel.area ? 'Où loger ?' : `Logement${score ? ` ${score.note}/10` : ''}`}</button></div>
+      ${ideas.length ? `<button class="note far" id="farCard"><span><b>À voir autour de ${esc(t.hotel.city)}</b><br><span class="small">${ideas.map((p) => esc(p.name)).join(', ')}</span></span><span class="link">Voir</span></button>` : ''}</div>
     <ol class="line">${landing ? `<li class="fixed"><span class="t">${clock(t.land)}</span><span>Atterrissage, au ${t.hotel.area ? 'centre-ville' : 'logement'} vers ${clock(t.firstStart)}</span></li>` : ''}${pts.length ? `<li class="fixed"><span class="t">${clock(day.start)}</span><span>Départ ${t.hotel.area ? 'du centre-ville' : 'de ton logement'}</span></li>` : ''}${plan.items.map((x) => (x.type !== 'stop'
     ? breakRow(t, i, x, spots[x.type])
     : `<li><div class="leg">${legText(x.leg)}${x.i ? `<button class="swap" data-x="${x.i - 1}" aria-label="Intervertir ${esc(pts[x.i - 1].name)} et ${esc(x.p.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 20V5M4 9l4-4 4 4M16 4v15M12 15l4 4 4-4"/></svg>Intervertir</button>` : ''}</div><button class="stop" data-s="${x.i}"><span class="t">${clock(x.at)}</span><span><h3>${esc(x.p.name)}</h3>${meta(x.p)}<br><span class="small"><b>${dur(x.feast ? x.until - x.at : x.dur)} sur place</b>, jusqu'à ${clock(x.until)}${x.feast ? '. Déjeune sur le marché' : x.lunchIn ? ', déjeuner compris' : ''}</span>${x.warn ? `<br><span class="bad small">${x.warn}</span>` : ''}</span>${thumb(x.p)}</button></li>`)).join('')}
     ${pts.length ? `<li><div class="leg">${legText(plan.back)}</div><div class="fixed"><span class="t">${clock(plan.end)}</span><span>Retour ${t.hotel.area ? 'au centre-ville' : 'au logement'}</span></div></li>` : ''}${leaving ? `<li class="fixed"><span class="t">${clock((t.lastEnd + 1440) % 1440)}</span><span>Départ pour l'aéroport${t.lastEnd < 0 ? ' (la veille)' : ''}</span></li><li class="fixed"><span class="t">${clock(t.leave)}</span><span>Décollage</span></li>` : ''}</ol>
     ${unknown ? `<p class="small muted" style="margin-top:12px">Horaires inconnus pour ${unknown} lieu${unknown > 1 ? 'x' : ''} : vérifie avant d'y aller.</p>` : ''}
-    <div class="actions"><button class="btn wide" id="add">Ajouter une visite</button>${pts.length > 1 ? '<button class="btn wide" id="opt">Optimiser l\'ordre des visites</button>' : ''}${route ? `<a class="btn wide" href="${esc(route)}" target="_blank" rel="noopener">Ouvrir l'itinéraire dans Google Maps</a>` : ''}<button class="btn wide" id="pdf">Enregistrer le programme en PDF</button></div>`;
+    <div class="actions"><button class="btn wide" id="add">Ajouter une visite</button><button class="btn wide" id="far">Excursions autour de la ville</button>${pts.length > 1 ? '<button class="btn wide" id="opt">Optimiser l\'ordre des visites</button>' : ''}${route ? `<a class="btn wide" href="${esc(route)}" target="_blank" rel="noopener">Ouvrir l'itinéraire dans Google Maps</a>` : ''}<button class="btn wide" id="pdf">Enregistrer le programme en PDF</button></div>`;
   $$('[data-pace]').forEach((b) => { b.onclick = () => { if (b.dataset.pace !== day.pace) update(repaceDay(t, i, b.dataset.pace), `Journée en rythme ${PACES[b.dataset.pace].label.toLowerCase()}`); }; });
   $$('[data-eat]').forEach((b) => { b.onclick = () => eatSheet(b.dataset.eat); });
   $$('[data-x]').forEach((b) => { b.onclick = () => update(swapStops(t, i, +b.dataset.x), 'Visites interverties'); });
@@ -352,6 +412,8 @@ function render() {
   $('#pdf').onclick = () => pdfSheet(trip());
   if ($('#fit')) $('#fit').onclick = () => update(repaceDay(t, i, day.pace), 'Journée allégée');
   $('#add').onclick = () => addSheet();
+  $('#far').onclick = farSheet;
+  if ($('#farCard')) $('#farCard').onclick = farSheet;
   if ($('#opt')) $('#opt').onclick = () => update(withDay(t, i, orderStops(t.hotel, pts, weekdayOf(t.date, i), { ...day, manual: false }, day.pace), { manual: false }), 'Ordre optimisé');
 
   map.pins.clearLayers();
@@ -363,6 +425,7 @@ function render() {
   map.fitBounds(L.latLngBounds(line).pad(0.15), { animate: false, maxZoom: 16 });
   scrollTo(0, scroll);
   loadFood(t.id);
+  loadFar(t.id);
 }
 
 /* ---------- Feuilles ---------- */
@@ -399,13 +462,18 @@ function stopSheet(k) {
     ${t.nbDays > 1 ? `<div class="field"><label for="move">Déplacer vers un autre jour</label><select id="move"><option value="">Choisir</option>${t.days.map((_, d) => (d === i ? '' : `<option value="${d}">${esc(dayName(t, d))}</option>`)).join('')}</select></div>` : ''}`);
   $('#stay').onchange = (e) => { const mine = +e.target.value; sheet.close(); update(withDay(t, i, stops.map((s, n) => (n === k ? { ...s, mine, pinned: true } : s))), `${p.name} : ${dur(mine)} sur place`); };
   const without = stops.filter((_, n) => n !== k);
-  $('#rm').onclick = () => { sheet.close(); update({ ...withDay(t, i, without), banned: [...t.banned, p.id] }, `${p.name} retiré`); };
+  $('#rm').onclick = () => { // sans son excursion, la journée se remplit à nouveau de visites
+    sheet.close();
+    const next = { ...withDay(t, i, without), banned: [...t.banned, p.id] };
+    update(p.far ? repaceDay(next, i, t.days[i].pace) : next, `${p.name} retiré`);
+  };
   $('#swap').onclick = () => {
+    if (p.far) { farSheet(); return; }
     const alts = suggestions(t, i, { near: p, limit: 8 });
     open('Remplacer par', list(alts.map((x) => ({ p: x.p, note: `À ${km(x.m)}` })), 'Choisir'), () => stopSheet(k));
     bind(alts.map((x) => x.p), (q) => { update({ ...withDay(t, i, stops.map((s, n) => (n === k ? { ...q, pinned: true } : s))), banned: [...t.banned, p.id] }, `${q.name} remplace ${p.name}`); });
   };
-  if ($('#move')) $('#move').onchange = (e) => { if (e.target.value === '') return; const d = +e.target.value; sheet.close(); update(insert(withDay(t, i, without), d, p), `${p.name} déplacé`); };
+  if ($('#move')) $('#move').onchange = (e) => { if (e.target.value === '') return; const d = +e.target.value; sheet.close(); update(p.far ? putExcursion(t, d, p) : insert(withDay(t, i, without), d, p), `${p.name} déplacé`); };
 }
 
 const list = (rows, label) => (rows.length ? rows.map(({ p, note }, n) => `<div class="sug">${thumb(p)}<div><h3>${esc(p.name)}</h3>${meta(p)}<p class="small muted">${esc(note)}</p>${p.desc ? `<p class="small">${esc(p.desc)}</p>` : ''}</div><button class="btn" data-n="${n}" aria-label="${label} ${esc(p.name)}">${label}</button></div>`).join('') : '<p class="note">Rien à proposer avec ces critères.</p>');
@@ -413,7 +481,8 @@ const bind = (places, fn) => $$('[data-n]', sheet).forEach((b) => { b.onclick = 
 
 function addSheet(gemsOnly = false, q = '') {
   const t = trip(); const i = current.day;
-  const add = (p) => update({ ...insert(t, i, p), banned: t.banned.filter((id) => id !== p.id) }, `${p.name} ajouté`);
+  const away = new Set((t.far ?? []).map((p) => p.id));
+  const add = (p) => (away.has(p.id) ? farPlace(p, () => addSheet(gemsOnly, q)) : update({ ...insert(t, i, p), banned: t.banned.filter((id) => id !== p.id) }, `${p.name} ajouté`));
   open('Ajouter une visite', `<div class="chips"><button class="chip" aria-pressed="${!gemsOnly}" id="all">Tout</button><button class="chip" aria-pressed="${gemsOnly}" id="gems">Pépites peu touristiques</button></div>
     <div class="field"><label for="find">Chercher un lieu, un restaurant…</label><input type="search" id="find" enterkeyhint="search" autocomplete="off"></div><div id="list"></div>`);
   $('#all').onclick = () => addSheet(false, $('#find').value); $('#gems').onclick = () => addSheet(true, $('#find').value);
@@ -422,7 +491,7 @@ function addSheet(gemsOnly = false, q = '') {
   const show = (extra = null) => {
     const text = norm($('#find').value.trim());
     const planned = new Set(t.days.flatMap((d) => d.stops.map((p) => p.id)));
-    const rows = text ? t.pool.filter((p) => !planned.has(p.id) && norm(p.name).includes(text) && (!gemsOnly || p.gem)).slice(0, 12).map((p) => ({ p, note: `À ${km(meters(t.hotel, p))} du logement` }))
+    const rows = text ? [...t.pool, ...(gemsOnly ? [] : t.far ?? [])].filter((p, n, all) => all.findIndex((x) => x.id === p.id) === n).filter((p) => !planned.has(p.id) && norm(p.name).includes(text) && (!gemsOnly || p.gem)).slice(0, 12).map((p) => ({ p, note: `À ${km(meters(t.hotel, p))} du logement` }))
       : suggestions(t, i, { gemsOnly }).map((x) => ({ p: x.p, note: `À ${km(x.m)} de ton parcours, ${dur(visitMinutes(x.p, t.days[i].pace))}` }));
     if (extra) rows.push(...extra.filter((p) => !planned.has(p.id) && !rows.some((r) => norm(r.p.name) === norm(p.name))).map((p) => ({ p, note: `À ${km(meters(t.hotel, p))} du logement` })));
     $('#list').innerHTML = list(rows, 'Ajouter');
