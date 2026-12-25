@@ -131,3 +131,5 @@ dialog[open] { animation: rise .42s cubic-bezier(.2, 1.1, .4, 1); } @keyframes r
 @media (max-width: 350px) { .top h1 { display: none; } .tabs a { width: 116px; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) { :root { --glass: light-dark(#fff, #0c2026); --glass-thick: light-dark(#f6fafa, #0c1f25); --blur: none; } .panel.glass { background: var(--card); } }
+.set { font-size: 13px; font-weight: 600; background: light-dark(#d5ebec, #17464d); color: var(--ink); border-radius: 10px; padding: 2px 9px; margin-left: 4px; }
+.when { display: grid; gap: 12px; background: light-dark(#dcecec, #17343a); border-radius: 26px; padding: 16px; } #sheet .when input { background-color: light-dark(#fff, #0c1f25); font-size: 20px; font-weight: 600; }

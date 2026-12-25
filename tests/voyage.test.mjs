@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { hoursFor, visitState } from '../app/voyage/js/hours.js';
-import { planTrip, repaceDay, schedule, spareTime, suggestions, markGems, meters, travel, weekdayOf, baseDuration, flightWindow, countDays, orderStops, insertStop, isFoodMarket, rateLodging, transitRides, excursions, excursionDay, putExcursion, isExcursion, PACES } from '../app/voyage/js/engine.js';
+import { planTrip, repaceDay, schedule, spareTime, suggestions, markGems, meters, travel, weekdayOf, baseDuration, flightWindow, countDays, orderStops, insertStop, isFoodMarket, rateLodging, transitRides, excursions, excursionDay, putExcursion, isExcursion, earliest, setVisitTime, PACES } from '../app/voyage/js/engine.js';
 import { readFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dayRows, pdfName } from '../app/voyage/js/pdf.js';
@@ -312,4 +312,44 @@ test('excursions : exposition reconnue, coordonnées fausses écartées, une lan
   });
   const far = await fetchFar(hotel, 5000);
   assert.deepEqual(far.map((p) => [p.id, p.cat, p.dur]), [['Q1', 'expo', 210]]);
+});
+
+const near = (id, k, more = {}) => ({ id, name: id, lat: hotel.lat + 0.003 * k, lon: hotel.lon, cat: 'monument', dur: 60, links: 20, hours: '', ...more });
+const manualTrip = (stops, more = {}) => ({ ...base(), nbDays: 1, pool: [], days: [{ start: 570, end: 1110, pace: 'normal', stops }], ...more });
+const planOf = (t, i = 0) => schedule(t.days[i], t.hotel, t.days[i].pace, weekdayOf(t.date, i));
+const atOf = (t) => Object.fromEntries(planOf(t).items.map((x) => [x.p?.id ?? x.type, x.at]));
+
+test('heure fixée : la première visite décale le départ et toute la suite', () => {
+  const t = manualTrip([near('a', 1), near('b', 2), near('c', 3)]);
+  const before = atOf(t);
+  const next = setVisitTime(t, 0, 0, before.a + 30);
+  const after = atOf(next);
+  assert.equal(after.a, before.a + 30);
+  assert.equal(after.b, before.b + 30);
+  assert.equal(planOf(next).start, before.a + 30 - travel(hotel, t.days[0].stops[0]).min);
+  assert.ok(planOf(next).end >= planOf(t).end);
+  assert.ok(atOf(setVisitTime(t, 0, 0, 480)).a === 480, 'plus tôt aussi');
+  assert.deepEqual(atOf(setVisitTime(next, 0, 0, null)), before, 'retour à l’automatique');
+});
+
+test('heure fixée plus tard : temps libre avant, déjeuner casé, trop tôt signalé', () => {
+  const t = manualTrip([near('a', 1), near('b', 2), near('c', 3)]);
+  const s = planOf(setVisitTime(t, 0, 1, 870));
+  const b = s.items.find((x) => x.p?.id === 'b');
+  assert.equal(b.at, 870);
+  assert.ok(b.free > 0 && !b.late);
+  const lunch = s.items.find((x) => x.type === 'lunch');
+  assert.ok(lunch.at + lunch.dur <= 870, 'on déjeune avant');
+  const min = earliest(t, 0, 1);
+  assert.equal(planOf(setVisitTime(t, 0, 1, min)).items.find((x) => x.i === 1).late, false);
+  assert.equal(planOf(setVisitTime(t, 0, 1, min - 5)).items.find((x) => x.i === 1).late, true);
+  assert.equal(earliest({ ...t, firstStart: 900 }, 0, 0) >= 900, true, 'jamais avant le vol');
+});
+
+test('heure fixée : tenue en changeant de rythme, remise à zéro si tout est refait', () => {
+  const fixed = setVisitTime(manualTrip([near('a', 1), near('b', 2), near('c', 3)]), 0, 2, 840);
+  const lighter = planOf(repaceDay(fixed, 0, 'chill')).items.find((x) => x.p?.id === 'c');
+  assert.ok(lighter.at === 840 && !lighter.late);
+  assert.ok(planTrip({ ...fixed, pool: makePool(60) }).days[0].stops.every((p) => p.at == null), 'planning refait : heures remises à zéro');
+  assert.equal(planOf(setVisitTime(manualTrip([near('m', 1, { hours: 'Mo-Su 10:00-18:00' })]), 0, 0, 570)).items[0].at, 570, 'le choix de l’utilisateur prime sur les horaires connus');
 });

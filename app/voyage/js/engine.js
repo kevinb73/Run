@@ -188,20 +188,32 @@ function timeline(day, hotel, pace, weekday, withSnack) {
   let walked = 0;
   let onSite = 0;
   let snacked = false;
-  let ate = day.start >= 810;
+  let slack = 0; // battement après la visite précédente : sacrifié s'il ferait rater une heure fixée
+  const first = day.stops[0];
+  if (first?.at != null) t = first.at - travel(hotel, first).min; // l'heure fixée de la 1re visite décide du départ
+  const start = t;
+  let ate = t >= (first?.at != null ? 735 : 810);
   const items = [];
   const eat = () => { items.push({ type: 'lunch', at: t, dur: P.lunch }); t += P.lunch; ate = true; };
   day.stops.forEach((p, i) => {
     const dur = visitMinutes(p, pace);
     const leg = travel(prev, p);
-    const eta = round5(t + leg.min);
+    const want = p.at ?? null; // heure d'arrivée choisie à la main
+    if (want != null) t -= slack;
+    const reach = () => (want != null && t + leg.min <= want ? want : round5(t + leg.min));
+    const eta = reach();
     const feast = !ate && isFoodMarket(p) && eta >= 705 && eta <= 870 && visitState(p.hours, weekday, eta, dur).state !== 'closed';
-    if (!feast && !ate && (t >= 735 || (t >= 690 && t + leg.min + dur > 825))) eat();
+    const dep = want == null ? 0 : want - leg.min;
+    if (!feast && !ate && want != null && t <= dep) { // on ne déjeune avant que si l'heure fixée reste tenable
+      if (dep >= 735 && dep - t >= P.lunch) { t = Math.max(t, Math.min(720, dep - P.lunch)); eat(); }
+    } else if (!feast && !ate && (t >= 735 || (t >= 690 && t + leg.min + dur > 825))) eat();
     if (leg.mode === 'walk') walked += leg.m;
-    t = round5(t + leg.min);
+    const free = i && want != null ? Math.max(0, want - round5(t + leg.min)) : 0;
+    t = reach();
+    const late = want != null && t > want;
     let v = visitState(p.hours, weekday, t, dur);
     let wait = 0;
-    if (v.state === 'closed' && v.opensAt - t <= 45) {
+    if (want == null && v.state === 'closed' && v.opensAt - t <= 45) {
       wait = v.opensAt - t;
       t = v.opensAt;
       v = { state: 'open' };
@@ -211,21 +223,24 @@ function timeline(day, hotel, pace, weekday, withSnack) {
     if (lunchIn) ate = true;
     const stay = feast ? Math.max(dur, P.lunch) : dur + (lunchIn ? P.lunch : 0);
     onSite += dur;
-    items.push({ type: 'stop', p, i, at: t, dur, until: t + stay, lunchIn, feast, leg, wait, warn, known: v.state !== 'unknown' });
+    items.push({ type: 'stop', p, i, at: t, dur, until: t + stay, lunchIn, feast, leg, wait, warn, late, free, known: v.state !== 'unknown' });
     t += stay;
     const last = i === day.stops.length - 1;
-    if (withSnack && P.snack && !snacked && ate && !lunchIn && t <= 1080 && (t >= 930 || (last && t >= 870))) { // vers 15 h 30, ou après la dernière visite
+    const next = day.stops[i + 1];
+    const room = next?.at == null || round5(t + 5) + P.snack + travel(p, next).min <= next.at;
+    slack = 0;
+    if (withSnack && room && P.snack && !snacked && ate && !lunchIn && t <= 1080 && (t >= 930 || (last && t >= 870))) { // vers 15 h 30, ou après la dernière visite
       t = round5(t + 5);
       items.push({ type: 'snack', at: t, dur: P.snack });
       t += P.snack;
       snacked = true;
-    } else if (!last) t += P.buffer;
+    } else if (!last) { t += P.buffer; slack = P.buffer; }
     prev = p;
   });
   if (!ate && t >= 690 && day.end >= 810 && day.stops.length) eat(); // départ en fin de matinée : pas de déjeuner imposé
   const back = day.stops.length ? travel(prev, hotel) : { mode: 'walk', m: 0, min: 0 };
   if (back.mode === 'walk') walked += back.m;
-  return { items, back, end: round5(t + back.min), walked, onSite, over: Math.max(0, round5(t + back.min) - day.end) };
+  return { items, back, start, end: round5(t + back.min), walked, onSite, over: Math.max(0, round5(t + back.min) - day.end) };
 }
 
 export const clock = (min) => `${Math.floor(min / 60) % 24} h ${String(Math.round(min % 60)).padStart(2, '0')}`;
@@ -274,7 +289,7 @@ function trim(day, hotel, pace, wd, likes) {
     day.stops = orderStops(hotel, day.stops, wd, day, pace);
     const s = schedule(day, hotel, pace, wd, true);
     const shut = s.items.filter((x) => x.warn).map((x) => x.p);
-    if (day.stops.length <= cap && !s.over && !shut.some((p) => !p.pinned)) return day;
+    if (day.stops.length <= cap && !s.over && !s.items.some((x) => x.late) && !shut.some((p) => !p.pinned)) return day;
     const free = (shut.some((p) => !p.pinned) ? shut : day.stops).filter((p) => !p.pinned);
     if (!free.length) return day;
     const worst = free.reduce((a, b) => (score(a, likes) <= score(b, likes) ? a : b));
@@ -292,7 +307,7 @@ function fill(day, hotel, pace, wd, candidates, likes, mix) {
     if (day.stops.length >= maxStops(day, pace)) break;
     const stops = insertStop(hotel, day, p, wd, pace);
     const s = schedule({ ...day, stops }, hotel, pace, wd, true);
-    if (!s.over && !s.items.some((x) => x.warn && !x.p.pinned)) day.stops = stops;
+    if (!s.over && !s.items.some((x) => x.late || (x.warn && !x.p.pinned))) day.stops = stops;
   }
   return day;
 }
@@ -342,7 +357,7 @@ export function planTrip(trip) {
     while (k > 0 && away.has(k)) k--;
     if (!away.has(k)) away.set(k, p);
   });
-  const kept = (trip.days ?? []).flatMap((d) => d.stops).filter((p) => p.pinned && !p.far);
+  const kept = (trip.days ?? []).flatMap((d) => d.stops).filter((p) => p.pinned && !p.far).map(auto); // jours redistribués : les heures fixées n'ont plus de sens
   const days = Array.from({ length: trip.nbDays }, (_, i) => ({ ...dayWindow(trip, i, pace), pace, stops: [] }));
   const open = days.map((_, i) => i).filter((i) => !away.has(i));
   const caps = open.map((i) => maxStops(days[i], pace));
@@ -375,6 +390,26 @@ export function planTrip(trip) {
   return next;
 }
 
+/* ---------- Heures choisies à la main ---------- */
+
+/** Rend à une visite son heure automatique. */
+export const auto = ({ at, ...p }) => p;
+
+/** Arrivée la plus tôt possible pour la visite k, compte tenu de ce qui précède (ou de l'atterrissage). */
+export function earliest(trip, i, k) {
+  const day = trip.days[i];
+  if (!k) return i === 0 && trip.firstStart != null ? round5(trip.firstStart + travel(trip.hotel, day.stops[0]).min) : 300;
+  const stops = day.stops.map((p, n) => (n === k ? { ...p, at: 0 } : p));
+  return schedule({ ...day, stops }, trip.hotel, day.pace, weekdayOf(trip.date, i)).items.find((x) => x.i === k).at;
+}
+
+/** Fixe l'heure d'arrivée d'une visite (null : automatique). La suite de la journée se décale, l'ordre ne bouge plus. */
+export function setVisitTime(trip, i, k, at) {
+  const day = trip.days[i];
+  const stops = day.stops.map((p, n) => (n === k ? (at == null ? auto(p) : { ...p, at, pinned: true }) : p));
+  return { ...trip, days: trip.days.map((d, n) => (n === i ? { ...d, stops, manual: true } : d)) };
+}
+
 /* ---------- Excursions ---------- */
 
 /** Trop loin pour être combiné à d'autres visites : au moins 50 min de trajet. */
@@ -392,9 +427,9 @@ function awayDay(trip, i, p, pace) {
 export function putExcursion(trip, i, p) {
   const from = trip.days.findIndex((d) => d.stops.some((s) => s.id === p.id));
   const old = trip.days[i];
-  const days = trip.days.map((d, k) => (k === i ? awayDay(trip, i, p, d.pace) : d));
+  const days = trip.days.map((d, k) => (k === i ? awayDay(trip, i, from >= 0 && from !== i ? auto(p) : p, d.pace) : d));
   if (from < 0 || from === i) return { ...trip, days };
-  days[from] = { ...days[from], stops: old.stops, manual: false, eat: undefined };
+  days[from] = { ...days[from], stops: old.stops.map(auto), manual: false, eat: undefined };
   return repaceDay({ ...trip, days }, from, days[from].pace);
 }
 
@@ -425,6 +460,8 @@ export function repaceDay(trip, i, pace) {
   const far = trip.days[i].stops.find((p) => p.far);
   if (far) return { ...trip, days: trip.days.map((d, k) => (k === i ? { ...awayDay(trip, i, far, pace), eat: d.eat } : d)) };
   const day = { ...trip.days[i], ...dayWindow(trip, i, pace), pace, stops: [...trip.days[i].stops] };
+  const min = i === 0 && trip.firstStart != null ? trip.firstStart : 0;
+  if (day.stops[0]?.at != null && day.stops[0].at - travel(trip.hotel, day.stops[0]).min < min) day.stops[0] = auto(day.stops[0]); // vol décalé
   const wd = weekdayOf(trip.date, i);
   trim(day, trip.hotel, pace, wd, trip.likes);
   const days = trip.days.map((d, k) => (k === i ? day : d));

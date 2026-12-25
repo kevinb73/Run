@@ -1,5 +1,5 @@
 // Réseau d'abord pour l'app (mises à jour immédiates), cache en secours : le planning reste consultable hors ligne.
-const CACHE = 'flane-v8';
+const CACHE = 'flane-v9';
 const ASSETS = ['./', './index.html', './style.css', './manifest.webmanifest', './js/app.js', './js/engine.js', './js/hours.js', './js/api.js', './js/pdf.js', './js/food.js',
   './vendor/leaflet.js', './vendor/leaflet.css', './vendor/jspdf.umd.min.js', './vendor/DejaVuSansCondensed.ttf', './vendor/DejaVuSansCondensed-Bold.ttf', './icons/icon.svg', './icons/icon-180.png',
   '../fonts/inter-400.woff2', '../fonts/inter-600.woff2', '../fonts/inter-800.woff2'];
