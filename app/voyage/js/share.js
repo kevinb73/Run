@@ -44,7 +44,7 @@ function cleanEat(eat) {
 }
 
 /** Voyage reçu → voyage sûr et complet, ou null s'il est inutilisable. */
-export function cleanTrip(t) {
+export function cleanTrip(t, own = false) {
   const hotel = cleanSpot(t?.hotel);
   const raw = Array.isArray(t?.days) ? t.days : [];
   if (!hotel || !hotel.city || !raw.length || raw.length > MAX_DAYS) return null;
@@ -67,11 +67,12 @@ export function cleanTrip(t) {
     pace, mix: Object.hasOwn(MIXES, t.mix) ? t.mix : 'mix', likes: listOf(t.likes, 10).filter((k) => typeof k === 'string' && Object.hasOwn(LIKES, k)), radius: [2500, 5000, 10000].includes(t.radius) ? t.radius : 5000,
     banned: listOf(t.banned, 500).filter((x) => typeof x === 'string').map((x) => x.slice(0, 60)), days, pool, poolCenter: center ? { lat: center.lat, lon: center.lon } : { lat: hotel.lat, lon: hotel.lon },
     ...(Array.isArray(t.far) ? { far: places(t.far, 100) } : {}), ...(t.light === true || !known.length ? { light: true } : {}),
+    ...(own && /^[\w-]{43}$/.test(t.sync?.s ?? '') ? { sync: { s: t.sync.s } } : {}), // seulement depuis sa propre sauvegarde
   };
 }
 
 /** L'essentiel pour un lien court : le programme, sans la liste des autres lieux de la ville, retrouvée à l'arrivée. */
-function slim(t) {
+export function slim(t) {
   const r = (v) => Math.round(v * 1e5) / 1e5;
   const spot = (s) => s && opt({ lat: r(s.lat), lon: r(s.lon), name: s.name, detail: s.detail, city: s.city, cc: s.cc, area: s.area });
   const stop = (p) => ({ ...opt({ id: p.id, name: p.name, lat: r(p.lat), lon: r(p.lon), cat: p.cat, dur: p.dur, links: p.links, gem: p.gem, mine: p.mine, pinned: p.pinned, far: p.far, hours: p.hours, booked: p.booked }), ...(p.at == null ? {} : { at: p.at }) });
@@ -92,8 +93,19 @@ async function pump(bytes, through) {
   }
   return new Uint8Array(await new Blob(out).arrayBuffer());
 }
-const toB64 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
-const fromB64 = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+export const toB64 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+export const fromB64 = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+
+/** Texte compressé, précédé d'un octet qui dit comment le relire. */
+export async function packText(str) {
+  const raw = new TextEncoder().encode(str);
+  const zip = typeof CompressionStream !== 'undefined';
+  const body = zip ? await pump(raw, new CompressionStream('deflate-raw')) : raw;
+  const all = new Uint8Array(1 + body.length);
+  all[0] = zip ? 1 : 0; all.set(body, 1);
+  return all;
+}
+export const unpackText = async (all) => new TextDecoder().decode(all[0] === 1 ? await pump(all.slice(1), new DecompressionStream('deflate-raw')) : all.slice(1));
 
 /** Voyage → texte pour l'adresse d'un lien. Première lettre : z compressé, j brut (vieux navigateurs). */
 export async function encodeTrip(t) {
@@ -115,6 +127,9 @@ export async function decodeTrip(code) {
 /** Partie utile d'un lien collé, même entouré du texte d'un message. */
 export const codeIn = (s) => /#\/partage\/([zj][\w-]+)/.exec(s || '')?.[1] ?? '';
 
+/** Secret d'un voyage synchronisé dans un lien collé. */
+export const secretIn = (s) => /#\/suivre\/([\w-]{43})(?![\w-])/.exec(s || '')?.[1] ?? '';
+
 /** Sauvegarde complète. Les adresses de restaurants, volumineuses, se rechargent toutes seules. */
 export const backup = (trips) => JSON.stringify({ app: 'flane', v: 1, trips: trips.map(({ food, stations, weather, ...t }) => t) });
 
@@ -122,7 +137,7 @@ export function readBackup(str) {
   const d = JSON.parse(str);
   if (d?.app !== 'flane' || !Array.isArray(d.trips)) throw new Error('fichier');
   const ids = new Set();
-  return d.trips.slice(0, 200).map(cleanTrip).filter((t) => t && !ids.has(t.id) && ids.add(t.id));
+  return d.trips.slice(0, 200).map((t) => cleanTrip(t, true)).filter((t) => t && !ids.has(t.id) && ids.add(t.id));
 }
 
 /** Complète un voyage reçu par lien avec les lieux retrouvés : photos, textes et horaires reviennent, le programme ne bouge pas. */
