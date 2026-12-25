@@ -51,54 +51,55 @@ const stayFields = (t = {}) => `
 
 const isoPlus = (date, n) => { const [y, m, d] = date.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
 
-/** Un seul calendrier pour tout le séjour : premier appui = arrivée, deuxième = départ. */
+/** Un seul calendrier pour tout le séjour : premier appui = arrivée, deuxième = départ. Rien n'est retenu sans la coche. */
 function bindStay() {
-  const [from, to, cal, btn] = [$('#from'), $('#to'), $('#cal'), $('#dates')];
+  const [okFrom, okTo, cal, btn] = [$('#from'), $('#to'), $('#cal'), $('#dates')];
+  let [from, to] = [okFrom.value, okTo.value]; // brouillon, tant que la coche n'est pas touchée
   const today = localToday();
-  const floor = from.value && from.value < today ? from.value : today; // un voyage déjà commencé reste modifiable
-  let month = (from.value || today).slice(0, 7);
+  const floor = from && from < today ? from : today; // un voyage déjà commencé reste modifiable
+  let month = (from || today).slice(0, 7);
   const step = (n) => { const [y, m] = month.split('-').map(Number); month = new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7); };
   const nice = (d, opt) => dayDate(d, 0, opt);
   const label = () => {
     const short = { weekday: 'short', day: 'numeric', month: 'short' };
-    const n = to.value ? countDays(from.value, to.value) : 0;
-    btn.innerHTML = `<span>${!from.value ? 'Choisir mes dates' : `${nice(from.value, short)} → ${to.value ? nice(to.value, short) : '…'}`}</span><span class="muted small">${n ? `${n} jour${n > 1 ? 's' : ''}` : ''}</span>`;
+    const n = to ? countDays(from, to) : 0;
+    btn.innerHTML = `<span>${!from ? 'Choisir mes dates' : `${nice(from, short)} → ${to ? nice(to, short) : '…'}`}</span><span class="muted small">${n ? `${n} jour${n > 1 ? 's' : ''}` : ''}</span>`;
   };
   const show = (on) => {
     cal.hidden = !on;
     btn.setAttribute('aria-expanded', on);
-    if (on) { month = (from.value || today).slice(0, 7); draw(); }
-  };
-  const choose = (d) => {
-    if (from.value && !to.value && d >= from.value) {
-      to.value = d;
-      show(false);
-      btn.focus({ preventScroll: true });
-    } else {
-      from.value = d;
-      to.value = '';
-      draw();
-      $(`[data-day="${d}"]`, cal).focus({ preventScroll: true });
-    }
+    [from, to] = [okFrom.value, okTo.value]; // fermer sans la coche rend les dates précédentes
+    pending();
     label();
+    if (on) { month = (from || today).slice(0, 7); draw(); cal.scrollIntoView({ block: 'nearest' }); }
+  };
+  const pending = () => { cal.dataset.pending = from !== okFrom.value || to !== okTo.value ? '1' : ''; };
+  const choose = (d) => {
+    if (from && !to && d >= from) to = d; else [from, to] = [d, ''];
+    pending();
+    draw();
+    label();
+    $(`[data-day="${d}"]`, cal).focus({ preventScroll: true });
   };
   function draw() {
     const first = `${month}-01`;
     const [y, m] = month.split('-').map(Number);
     const count = new Date(Date.UTC(y, m, 0)).getUTCDate();
     const lead = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7; // semaine à partir du lundi
-    const waiting = from.value && !to.value;
+    const waiting = from && !to;
     const days = Array.from({ length: count }, (_, k) => {
       const d = isoPlus(first, k);
-      const off = d < floor || (waiting && d > isoPlus(from.value, MAX_DAYS - 1));
-      const [start, end] = [d === from.value, d === (to.value || from.value)];
-      const cls = [start && 'a', end && 'z', to.value && d >= from.value && d <= to.value && 'in', d === today && 'now'].filter(Boolean).join(' ');
+      const off = d < floor || (waiting && d > isoPlus(from, MAX_DAYS - 1));
+      const [start, end] = [d === from, d === (to || from)];
+      const cls = [start && 'a', end && 'z', to && d >= from && d <= to && 'in', d === today && 'now'].filter(Boolean).join(' ');
       return `<button type="button" data-day="${d}" class="${cls}" ${off ? 'disabled' : ''} ${start || end ? 'aria-pressed="true"' : ''} aria-label="${nice(d, { weekday: 'long', day: 'numeric', month: 'long' })}" ${k ? '' : `style="grid-column:${lead + 1}"`}><span>${k + 1}</span></button>`;
     }).join('');
     const arrow = (id, name, path, off) => `<button type="button" class="glassbtn" id="${id}" aria-label="${name}" ${off ? 'disabled' : ''}><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg></button>`;
     cal.innerHTML = `<div class="calhead">${arrow('mPrev', 'Mois précédent', 'M15 5l-7 7 7 7', month <= floor.slice(0, 7))}<b>${nice(`${month}-02`, { month: 'long', year: 'numeric' })}</b>${arrow('mNext', 'Mois suivant', 'M9 5l7 7-7 7')}</div>
-      <p class="small muted" role="status">${waiting ? `Arrivée ${nice(from.value, { day: 'numeric', month: 'long' })}. Et ton dernier jour ?` : 'Touche ton premier jour, puis ton dernier jour.'}</p>
-      <div class="week" aria-hidden="true">${['L', 'M', 'M', 'J', 'V', 'S', 'D'].map((d) => `<span>${d}</span>`).join('')}</div><div class="month">${days}</div>`;
+      <p class="small muted" role="status">${waiting ? `Arrivée ${nice(from, { day: 'numeric', month: 'long' })}. Et ton dernier jour ?` : to && cal.dataset.pending ? 'C\'est bon ? Touche la coche pour valider.' : 'Touche ton premier jour, puis ton dernier jour.'}</p>
+      <div class="week" aria-hidden="true">${['L', 'M', 'M', 'J', 'V', 'S', 'D'].map((d) => `<span>${d}</span>`).join('')}</div><div class="month">${days}</div>
+      <button type="button" class="btn main wide" id="calOk" ${to ? '' : 'disabled'}><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Valider ces dates</button>`;
+    $('#calOk').onclick = () => { [okFrom.value, okTo.value] = [from, to]; show(false); btn.focus({ preventScroll: true }); };
     $('#mPrev').onclick = () => { step(-1); draw(); };
     $('#mNext').onclick = () => { step(1); draw(); };
     $$('[data-day]', cal).forEach((el) => { el.onclick = () => choose(el.dataset.day); });
@@ -110,8 +111,8 @@ function bindStay() {
 /** Lit les champs : { error } ou les données du séjour. */
 function readStay() {
   const [date, to] = [$('#from').value, $('#to').value];
-  if (!date) return { error: 'Indique tes dates de séjour.' };
-  if (!to) return { error: 'Choisis aussi ton dernier jour dans le calendrier.' };
+  if (!$('#cal').hidden && $('#cal').dataset.pending) return { error: 'Valide tes dates avec la coche du calendrier.' };
+  if (!date || !to) return { error: 'Indique tes dates de séjour.' };
   const nbDays = countDays(date, to);
   if (nbDays < 1) return { error: 'La date de fin est avant la date de début.' };
   if (nbDays > MAX_DAYS) return { error: `Le séjour est limité à ${MAX_DAYS} jours.` };
