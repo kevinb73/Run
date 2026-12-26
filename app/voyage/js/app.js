@@ -1,7 +1,7 @@
 // Interface : accueil (questionnaire), planning, feuilles de détail. Tout est stocké sur le téléphone.
 import {
   advise, closeBy, refly, refresh, score as interest, settleIn,
-  CATS, PACES, MIXES, LIKES, planTrip, repaceDay, schedule, suggestions, spareTime, orderStops, insertStop, weekdayOf, clock, meters, travel, visitMinutes, flightWindow, AIRPORT, countDays, rateLodging, transitRides, excursions, excursionDay, isExcursion, putExcursion, auto, earliest, setVisitTime, idealDays, fullDays, isoPlus,
+  CATS, PACES, MIXES, LIKES, planTrip, repaceDay, schedule, suggestions, spareTime, orderStops, insertStop, weekdayOf, clock, meters, travel, visitMinutes, flightWindow, AIRPORT, airportLead, countDays, rateLodging, transitRides, excursions, excursionDay, isExcursion, putExcursion, auto, earliest, setVisitTime, idealDays, fullDays, isoPlus,
 } from './engine.js';
 import { searchAddress, fetchPlaces, fetchSummary, fetchFood, fetchStation, fetchFar, fetchKnown, fetchSites, fetchAddress, fetchMapName, fetchMistaken } from './api.js';
 import { hoursFor, hoursGap } from './hours.js';
@@ -19,6 +19,7 @@ const view = $('#view');
 const KEY = 'flane:trips';
 
 let trips = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; } })();
+for (const t of trips) if (t.leave != null && t.hotel) Object.assign(t, flightWindow(t, t.hotel)); // voyages enregistrés avant les 3 h des vols long-courriers
 let undo = null;
 let map = null;
 
@@ -58,7 +59,7 @@ const stayFields = (t = {}) => `
     <input type="hidden" id="from" value="${t.date || ''}"><input type="hidden" id="to" value="${t.date ? isoPlus(t.date, t.nbDays - 1) : ''}"></div>
   <div class="field"><div class="two"><div class="field"><label for="land">Atterrissage aller</label><input type="time" id="land" value="${asTime(t.land)}"></div>
     <div class="field"><label for="leave">Décollage retour</label><input type="time" id="leave" value="${asTime(t.leave)}"></div></div>
-    <p class="small muted">Facultatif, en heure locale. Le premier et le dernier jour s'adaptent à tes vols, avec ${dur(AIRPORT.before)} d'avance à l'aéroport au retour.</p></div>
+    <p class="small muted">Facultatif, en heure locale. Le premier et le dernier jour s'adaptent à tes vols, avec ${dur(AIRPORT.before)} d'avance à l'aéroport au retour, ${dur(AIRPORT.longHaul)} pour un vol long-courrier.</p></div>
   <div class="field"><label for="transfer">Trajet aéroport – logement</label><select id="transfer">${[20, 30, 45, 60, 90, 120].map((m) => `<option value="${m}" ${m === (t.transfer ?? 45) ? 'selected' : ''}>${dur(m)}</option>`).join('')}</select></div>`;
 
 /** Un seul calendrier pour tout le séjour : premier appui = arrivée, deuxième = départ. Rien n'est retenu sans la coche. */
@@ -119,7 +120,7 @@ function bindStay() {
 }
 
 /** Lit les champs : { error } ou les données du séjour. */
-function readStay() {
+function readStay(spot) {
   const [date, to] = [$('#from').value, $('#to').value];
   if (!$('#cal').hidden && $('#cal').dataset.pending) return { error: 'Valide tes dates avec la coche du calendrier.' };
   if (!date || !to) return { error: 'Indique tes dates de séjour.' };
@@ -128,7 +129,7 @@ function readStay() {
   if (nbDays > MAX_DAYS) return { error: `Le séjour est limité à ${MAX_DAYS} jours.` };
   const flights = { land: hm($('#land').value), leave: hm($('#leave').value), transfer: +$('#transfer').value };
   if (nbDays === 1 && flights.land != null && flights.leave != null && flights.leave <= flights.land) return { error: 'Le décollage est avant l\'atterrissage.' };
-  return { date, nbDays, ...flights, ...flightWindow(flights) };
+  return { date, nbDays, ...flights, ...flightWindow(flights, spot) };
 }
 const hm = (v) => { if (!v) return null; const [h, m] = v.split(':').map(Number); return h * 60 + m; };
 
@@ -294,7 +295,7 @@ function home() {
     if ($('#city').value.trim() && !city) { err('Touche ta ville dans la liste proposée.'); $('#city').focus(); return; }
     if ($('#addr').value.trim() && !hotel) { err('Touche ton adresse dans la liste, ou vide ce champ.'); $('#addr').focus(); return; }
     if (city && hotel && meters(city, hotel) > MAX_AWAY) { err(`Ce logement est à ${km(meters(city, hotel))} de ${city.name}. Vérifie l'adresse ou la ville.`); return; }
-    const stay = readStay();
+    const stay = readStay(city || hotel);
     if (stay.error) { err(stay.error); return; }
     err('');
     if ($('#s2').hidden) {
@@ -524,7 +525,7 @@ function render() {
     <ol class="line">${landing ? `<li class="fixed"><span class="t">${clock(t.land)}</span><span>Atterrissage, au ${t.hotel.area ? 'centre-ville' : 'logement'} vers ${clock(t.firstStart)}</span></li>` : ''}${pts.length ? `<li class="fixed"><span class="t">${clock(plan.start)}</span><span>Départ ${t.hotel.area ? 'du centre-ville' : 'de ton logement'}</span></li>` : ''}${plan.items.map((x) => (x.type !== 'stop'
     ? breakRow(t, i, x, spots[x.type])
     : `<li><div class="leg">${legText(x.leg)}${x.free >= 10 ? `, puis ${dur(x.free)} de libre` : ''}${x.i ? `<button class="swap" data-x="${x.i - 1}" aria-label="Intervertir ${esc(pts[x.i - 1].name)} et ${esc(x.p.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 20V5M4 9l4-4 4 4M16 4v15M12 15l4 4 4-4"/></svg>Intervertir</button>` : ''}</div><button class="stop" data-s="${x.i}"><span><span class="t">${clock(x.at)}${x.p.booked ? ' <span class="set">Billet réservé</span>' : x.p.at != null && !x.late ? ' <span class="set">Heure fixée</span>' : ''}</span><h3>${esc(x.p.name)}</h3>${what(x.p)}<span class="small"><b>${dur(x.feast ? x.until - x.at : x.dur)} sur place</b>, jusqu'à ${clock(x.until)}${x.feast ? '. Déjeune sur le marché' : x.lunchIn ? ', déjeuner compris' : ''}</span>${x.late ? `<br><span class="bad small">Impossible d'y être à ${clock(x.p.at)}</span>` : ''}${x.warn ? `<br><span class="bad small">${x.warn}</span>` : ''}${ticketNote(t, i, x)}</span>${thumb(x.p)}</button></li>`)).join('')}
-    ${pts.length ? `<li><div class="leg">${legText(plan.back)}</div><div class="fixed"><span class="t">${clock(plan.end)}</span><span>Retour ${t.hotel.area ? 'au centre-ville' : 'au logement'}</span></div></li>` : ''}${leaving ? `<li class="fixed"><span class="t">${clock((t.lastEnd + 1440) % 1440)}</span><span>Départ pour l'aéroport${t.lastEnd < 0 ? ' (la veille)' : ''}, ${dur(t.transfer ?? 45)} de trajet</span></li><li class="fixed"><span class="t">${clock((t.leave - AIRPORT.before + 1440) % 1440)}</span><span>Arrivée à l'aéroport, ${dur(AIRPORT.before)} avant le vol</span></li><li class="fixed"><span class="t">${clock(t.leave)}</span><span>Décollage</span></li>` : ''}</ol>
+    ${pts.length ? `<li><div class="leg">${legText(plan.back)}</div><div class="fixed"><span class="t">${clock(plan.end)}</span><span>Retour ${t.hotel.area ? 'au centre-ville' : 'au logement'}</span></div></li>` : ''}${leaving ? `<li class="fixed"><span class="t">${clock((t.lastEnd + 1440) % 1440)}</span><span>Départ pour l'aéroport${t.lastEnd < 0 ? ' (la veille)' : ''}, ${dur(t.transfer ?? 45)} de trajet</span></li><li class="fixed"><span class="t">${clock((t.leave - airportLead(t.hotel) + 1440) % 1440)}</span><span>Arrivée à l'aéroport, ${dur(airportLead(t.hotel))} avant le vol</span></li><li class="fixed"><span class="t">${clock(t.leave)}</span><span>Décollage</span></li>` : ''}</ol>
     ${close.length ? `<section class="close"><h3>À deux pas de ton parcours</h3>${close.map((x, n) => `<div class="sug">${thumb(x.p)}<div><h3>${esc(x.p.name)}</h3><p class="small">À ${x.min} min à pied de ${esc(x.from.name)}</p><p class="small muted">${x.day >= 0 ? `Prévue ${t.date ? dayName(t, x.day) : `le jour ${x.day + 1}`}. La faire ici t'évite environ ${x.saves} min de trajet.` : `${dur(visitMinutes(x.p, day.pace))} sur place.`} Retour vers ${clock(x.end)}.</p></div><button class="btn" data-near="${n}" aria-label="Ajouter ${esc(x.p.name)} à cette journée">Ajouter</button></div>`).join('')}</section>` : ''}
     ${unknown ? `<p class="small muted" style="margin-top:12px">Horaires inconnus pour ${unknown} lieu${unknown > 1 ? 'x' : ''} : vérifie avant d'y aller.</p>` : ''}
     <div class="actions"><button class="btn wide" id="add">Ajouter une visite</button><button class="btn wide" id="far">Excursions autour de la ville</button>${pts.length > 1 && !pts.some((p) => p.at != null) ? '<button class="btn wide" id="opt">Optimiser l\'ordre des visites</button>' : ''}${route ? `<a class="btn wide" href="${esc(route)}" target="_blank" rel="noopener">Ouvrir l'itinéraire dans Google Maps</a>` : ''}<button class="btn wide" id="pdf">Enregistrer le programme en PDF</button><button class="btn wide" id="shareTrip">Partager ce voyage</button></div>
@@ -1164,7 +1165,7 @@ function staySheet() {
   bindStay();
   $('#sf').onsubmit = (e) => {
     e.preventDefault();
-    const stay = readStay();
+    const stay = readStay(t.hotel);
     if (stay.error) { $('#serr').textContent = stay.error; $('#serr').hidden = false; return; }
     let next = { ...t, ...stay };
     let msg = 'Dates et vols enregistrés';

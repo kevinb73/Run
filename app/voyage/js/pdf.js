@@ -1,5 +1,5 @@
 // Programme en PDF, fabriqué sur le téléphone : rien n'est envoyé nulle part. Les bibliothèques ne se chargent qu'à la demande.
-import { AIRPORT, CATS, schedule, weekdayOf, clock } from './engine.js';
+import { airportLead, CATS, schedule, weekdayOf, clock } from './engine.js';
 import { hoursFor, hoursGap } from './hours.js';
 import { breaks, foodLabel } from './food.js';
 import { ticketNeed, ticketIssue } from './booking.js';
@@ -42,7 +42,7 @@ export function dayRows(t, i, ideas = () => []) {
   if (day.stops.length) rows.push({ at: clock(plan.end), title: `Retour au ${base}`, detail: '' });
   if (i === t.nbDays - 1 && t.leave != null) {
     rows.push({ at: clock((t.lastEnd + 1440) % 1440), title: `Départ pour l'aéroport${t.lastEnd < 0 ? ' (la veille)' : ''}`, detail: `${minutes(t.transfer ?? 45)} de trajet` });
-    rows.push({ at: clock((t.leave - AIRPORT.before + 1440) % 1440), title: 'Arrivée à l\'aéroport', detail: `${minutes(AIRPORT.before)} avant le vol` });
+    rows.push({ at: clock((t.leave - airportLead(t.hotel) + 1440) % 1440), title: 'Arrivée à l\'aéroport', detail: `${minutes(airportLead(t.hotel))} avant le vol` });
     rows.push({ at: clock(t.leave), title: 'Décollage', detail: '' });
   }
   return rows;

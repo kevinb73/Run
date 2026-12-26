@@ -64,7 +64,7 @@ export function cleanTrip(t, own = false) {
   const pool = known.length ? known : markGems(days.flatMap((d) => d.stops).map(({ at, booked, pinned, mine, far, ...p }) => p));
   const id = typeof t.id === 'string' && /^[a-z0-9]{6,20}$/.test(t.id) && !/^voyages$/.test(t.id) ? t.id : Date.now().toString(36);
   return {
-    id, hotel, city: t.city ? cleanSpot(t.city) : null, tested: listOf(t.tested, 30).map(cleanSpot).filter(Boolean), date: isDate(t.date) ? t.date : null, nbDays: days.length, ...flights, ...flightWindow(flights),
+    id, hotel, city: t.city ? cleanSpot(t.city) : null, tested: listOf(t.tested, 30).map(cleanSpot).filter(Boolean), date: isDate(t.date) ? t.date : null, nbDays: days.length, ...flights, ...flightWindow(flights, hotel),
     pace, mix: Object.hasOwn(MIXES, t.mix) ? t.mix : 'mix', likes: listOf(t.likes, 10).filter((k) => typeof k === 'string' && Object.hasOwn(LIKES, k)), radius: [2500, 5000, 10000].includes(t.radius) ? t.radius : 5000,
     banned: listOf(t.banned, 500).filter((x) => typeof x === 'string').map((x) => x.slice(0, 60)), days, pool, poolCenter: center ? { lat: center.lat, lon: center.lon } : { lat: hotel.lat, lon: hotel.lon },
     ...(Array.isArray(t.far) ? { far: places(t.far, 100) } : {}), ...(t.light === true || !known.length ? { light: true } : {}),
