@@ -1,7 +1,8 @@
 // Flâne : guide de voyage, durées, visites regroupées sous un même billet.
 import { test } from 'node:test';
+import { dayRows } from '../app/voyage/js/pdf.js';
 import assert from 'node:assert/strict';
-import { applyGuide, guideHoods, guideHours, isShut, parseGuide } from '../app/voyage/js/guide.js';
+import { applyGuide, guideHoods, guideHours, guideOff, streetOf, isShut, parseGuide } from '../app/voyage/js/guide.js';
 import { appeal, baseDuration, bundle, classicScore, doubt, orderStops, planTrip, refresh, schedule, weekdayOf } from '../app/voyage/js/engine.js';
 import { atDate, hoursFor, visitState } from '../app/voyage/js/hours.js';
 import { backup, readBackup } from '../app/voyage/js/share.js';
@@ -16,8 +17,12 @@ test('guide : horaires convertis pour le mois du séjour, vides au moindre doute
   assert.equal(guideHours(season), '', 'sans dates, on ne devine pas la saison');
   assert.equal(guideHours('Jul-Aug: Mon 09:30-14:30, Tue-Sat 09:30-14:00, Sun 14:30-18:00; Sep-Jun: Mon 11:00-15:30, Tue-Sat 11:00-17:00, Sun 14:30-18:00', 2), 'Mo 11:00-15:30; Tu-Sa 11:00-17:00; Su 14:30-18:00');
   assert.equal(guideHours('Tue-Sat 09:30-17:00 (last entry: 16:30); Sun and public holidays 10:00-14:00 (last entry: 13:30); Mon closed'), 'Tu-Sa 09:30-17:00; Su 10:00-14:00; Mo off');
+  assert.equal(guideHours('W-M 9AM-7PM, closed Tu'), 'We-Mo 09:00-19:00; Tu off', 'format américain');
+  assert.deepEqual(hoursFor(guideHours('W-M 9AM-7PM'), 2), [], 'fermé le mardi');
+  assert.equal(guideHours('Su-Th 9AM-8PM, F Sa noon-midnight'), 'Su-Th 09:00-20:00; Fr,Sa 12:00-00:00');
+  assert.equal(guideHours('Daily 10AM-5:30PM except Thanksgiving'), 'Mo-Su 10:00-17:30');
   assert.equal(guideHours('Daily 11:00-14:00, 15:00-20:00'), 'Mo-Su 11:00-14:00,15:00-20:00');
-  for (const s of ['Mon-Fri 10:30-19:30 (Jul Aug 09:00-15:00)', '1 Sep – 31 Jul: Tue-Sat 09:00-21:00', 'by appointment', 'Mon-Sat from 10', '10AM-6PM', 'sunrise to sunset', '']) assert.equal(guideHours(s, 2), '', s);
+  for (const s of ['Mon-Fri 10:30-19:30 (Jul Aug 09:00-15:00)', '1 Sep – 31 Jul: Tue-Sat 09:00-21:00', 'by appointment', 'Mon-Sat from 10', 'sunrise to sunset', '']) assert.equal(guideHours(s, 2), '', s);
   assert.deepEqual(hoursFor(guideHours(season, 2), 0), [], 'fermé le dimanche');
 });
 
@@ -150,6 +155,8 @@ test('jour de fermeture probable : musée sans horaires sûrs évité le lundi, 
   assert.match(doubt({ ...museum, hours: 'Mo-Su 10:00-18:00', soft: true }, 1), /lundi/, 'dit seulement par le guide');
   assert.equal(doubt({ ...museum, booked: { date: '', at: 600 } }, 1), '');
   assert.match(doubt(place('L', { off: [2] }), 2), /fermé/);
+  assert.equal(doubt({ ...museum, off: [2] }, 1), '', 'fermé le mardi : le lundi n\'a rien de suspect');
+  assert.equal(doubt({ ...museum, hours: 'We-Mo 09:00-19:00', soft: true }, 1), '');
   const pool = Array.from({ length: 24 }, (_, n) => place(`Q${n}`, { lat: hotel.lat + Math.cos(n) * 0.01, lon: hotel.lon + Math.sin(n) * 0.01, cat: n % 3 ? 'monument' : 'museum', links: 60 - n, guide: 1 }));
   const t = planTrip({ id: 'a', hotel, city: hotel, date: '2027-03-07', nbDays: 4, pace: 'normal', mix: 'mix', likes: [], banned: [], days: [], pool });
   assert.ok(!t.days[1].stops.some((p) => p.cat === 'museum') && t.days.some((d) => d.stops.some((p) => p.cat === 'museum')));
@@ -181,4 +188,66 @@ test('fermeture : travaux en cours écartés, réouverture et anecdotes ignorée
   for (const x of ['Closed for renovation', 'closed its doors in 2025, expected to reopen in 2030', 'Fermé pour travaux', 'closed for a major renovation']) assert.ok(isShut(x, 2027), x);
   for (const x of ['closed due to a 2010 incident, reopened in May 2017', 'Closed until spring 2022', 'closed for lunch', 'closed on Monday', 'It closed for years']) assert.ok(!isShut(x, 2027), x);
   assert.ok(!isShut('closed its doors in 2025, expected to reopen in 2030', 2031));
+});
+
+test('guide : jours de fermeture tirés de fiches illisibles, heures américaines abrégées', () => {
+  assert.equal(guideHours('Tue-Fr 10-5PM, Sat Sun noon-5PM'), 'Tu-Fr 10:00-17:00; Sa,Su 12:00-17:00');
+  assert.equal(guideHours('Thu 4-8PM, Sat 1-5PM'), 'Th 16:00-20:00; Sa 13:00-17:00');
+  assert.equal(guideHours('Mon-Fri 9AM-5PM. Free guided tours Mon-Fri at 10AM'), 'Mo-Fr 09:00-17:00');
+  assert.deepEqual(guideOff('Sun-Tue/Thu 10AM-5PM, Fri-Sat 10AM-9PM'), [3], 'le Met, mercredi');
+  assert.deepEqual(guideOff('Memorial: 8AM-8PM daily; museum: W-M and some Tu:9AM-7PM'), [2]);
+  assert.deepEqual(guideOff('10:30AM–6PM, closed Tue Sep-Jun'), [2]);
+  assert.deepEqual(guideOff('Daily 9AM-8PM, Fri until midnight'), []);
+  assert.deepEqual(guideOff('Every Sun 4PM-6PM'), []);
+  assert.deepEqual(guideOff(''), []);
+});
+
+test('une seule sortie : Statue de la Liberté et Ellis Island, même si l\'île est classée quartier', () => {
+  const out = bundle([place('Q9202', { name: 'Statue de la Liberté', links: 159, dur: 210 }), place('Q202175', { name: 'Ellis Island', cat: 'hood', dur: 90, links: 57, lat: hotel.lat + 0.012 })], [['Q202175', 'Q9202', true]]);
+  assert.deepEqual(out.map((p) => [p.name, p.dur]), [['Statue de la Liberté et Ellis Island', 255]]);
+});
+
+test('pont célèbre : une vraie visite, un pont ordinaire reste un passage', () => {
+  assert.equal(baseDuration('bridge', 84), 40);
+  assert.equal(baseDuration('bridge', 20), 15);
+  assert.ok(classicScore(place('A', { cat: 'bridge', links: 84 }), []) > classicScore(place('B', { cat: 'square', links: 73 }), []));
+});
+
+test('un géant de la ville passe avant une pépite, même avec un seul jour possible', () => {
+  const louvre = place('L', { name: 'Louvre', cat: 'museum', links: 171, dur: 180, hours: 'We 09:00-18:00', guide: 2 });
+  const pool = [louvre, ...Array.from({ length: 30 }, (_, n) => place(`G${n}`, { cat: 'museum', links: 9, gem: true, dur: 90, guide: 1, hours: 'Mo-Su 09:00-20:00', lat: hotel.lat + Math.sin(n) * 0.01, lon: hotel.lon + Math.cos(n) * 0.01 }))];
+  const t = planTrip({ id: 'a', hotel, city: hotel, date: '2027-03-07', nbDays: 5, pace: 'normal', mix: 'local', likes: [], banned: [], days: [], pool });
+  assert.ok(t.days[3].stops.some((p) => p.id === 'L'));
+});
+
+test('le premier lieu de la ville n\'est pas sacrifié à deux visites moyennes quand un jour disparaît', () => {
+  const at = (id, o) => place(id, { guide: 1, hours: 'Mo-Su 09:00-20:00', cat: 'monument', ...o });
+  const pool = [at('BIG', { cat: 'museum', links: 110, dur: 180 }), at('A', { links: 70, dur: 120 }), at('B', { links: 68, dur: 100 }), at('C', { links: 72, dur: 120 }), at('D', { links: 69, dur: 100 })];
+  const t = planTrip({ id: 'a', hotel, city: hotel, date: '2027-03-09', nbDays: 2, pace: 'chill', mix: 'classic', likes: [], banned: [], days: [], pool });
+  assert.ok(t.days.some((d) => d.stops.some((x) => x.id === 'BIG')));
+});
+
+test('adresses du guide : liens déballés, phrases écartées', () => {
+  assert.equal(streetOf('290 [[Broadway (street)|Broadway]], 1st floor'), '290 Broadway, 1st floor');
+  assert.equal(streetOf("11 Wall St"), '11 Wall St');
+  assert.equal(streetOf("Place de l'Étoile"), "Place de l'Étoile");
+  assert.equal(streetOf('Runs mostly along 10th Avenue from 34th Street south to Gansevoort Street in the Meatpacking District, with access points'), '');
+});
+
+test('horaires manquants : le jour de fermeture est dit, un quartier n\'inquiète pas', async () => {
+  const { hoursGap } = await import('../app/voyage/js/hours.js');
+  assert.match(hoursGap({ cat: 'museum', off: [2] }), /^Fermé le mardi/);
+  assert.equal(hoursGap({ cat: 'hood' }), '');
+  assert.match(hoursGap({ cat: 'museum' }), /inconnus/);
+});
+
+test('PDF : arrivée, départ et trajet se suivent sans trou ni chevauchement', () => {
+  const pool = Array.from({ length: 12 }, (_, n) => place(`P${n}`, { cat: n % 3 ? 'monument' : 'hood', links: 60 - n, dur: 60, lat: hotel.lat + 0.004 * (n % 4), lon: hotel.lon + 0.004 * Math.floor(n / 4) }));
+  const t = planTrip({ id: 'a', hotel, city: hotel, date: '2027-03-09', nbDays: 2, pace: 'normal', mix: 'classic', likes: [], banned: [], days: [], pool });
+  const rows = dayRows(t, 0);
+  const min = (s) => { const [, h, m] = s.match(/(\d+) h (\d+)/); return h * 60 + +m; };
+  const stays = rows.filter((r) => r.main).map((r) => { const [, a, b] = r.detail.match(/Arrivée (.+?), départ (.+?) :/); return [min(a), min(b)]; });
+  assert.ok(stays.length >= 3);
+  stays.slice(1).forEach(([a], i) => assert.ok(a >= stays[i][1], `${a} avant ${stays[i][1]}`));
+  assert.ok(rows.some((r) => r.leg) && !rows.some((r) => / 0 min/.test(r.title)));
 });

@@ -31,6 +31,12 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const DATE = `(?:${MONTHS.join('|')})(?: \\d{1,2})?`;
 const SEASON = new RegExp(`^(${DATE}(?:-(?:${DATE}|\\d{1,2}))?(?:,${DATE}(?:-(?:${DATE}|\\d{1,2}))?)*)(?::? |:|$)(.*)$`);
 
+/** Lieux à l'air libre, sans porte : des horaires inconnus n'y sont pas une information. */
+export const freeAccess = (p) => /^(hood|avenue|square|bridge|viewpoint|custom)$/.test(p.cat) || (!p.fee && /\b(statue|quartier|rue|pont)\b/i.test(p.desc || ''));
+const DAY_NAMES = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+/** Ce qu'on sait quand les horaires complets manquent : au moins le jour de fermeture. */
+export const hoursGap = (p) => (p.off?.length ? `Fermé le ${p.off.map((d) => DAY_NAMES[d]).join(', le ')} d'après nos sources, horaires à vérifier` : freeAccess(p) ? '' : 'Horaires inconnus, à vérifier');
+
 /**
  * Horaires valables à une date ('2027-03-10') : ne garde que les règles de la saison (« Oct-Mar: … »).
  * '' si une partie n'est pas comprise, 'off' si le lieu est fermé en cette saison.

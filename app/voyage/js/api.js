@@ -363,7 +363,8 @@ export function dedupe(pool) {
   return out;
 }
 
-const ONE_WAY_IN = [['Q2943', 'Q182955', true]]; // la chapelle Sixtine ne se visite que par les musées du Vatican
+/** Accès commun vérifié : la chapelle Sixtine ne se visite que par les musées du Vatican ; Ellis Island est sur le trajet du ferry de la Statue de la Liberté. */
+const ONE_WAY_IN = [['Q2943', 'Q182955', true], ['Q202175', 'Q9202', true], ['Q359939', 'Q9202', true]];
 /** Sites atteints seulement par un bateau : traversée, contrôles et visite comptés ensemble. */
 const ON_ISLAND = { Q9202: 210 }; // statue de la Liberté
 
@@ -409,7 +410,7 @@ export async function fetchPlaces(hotel, radius, onStep = () => {}, home = null,
   const [facts, parts] = await Promise.all([fetchFacts(found, LANG_OF[(home ?? hotel).cc || hotel.cc]).catch(() => null), fetchParts(found).catch(() => [])]);
   for (const p of found) {
     const f = facts?.get(p.id);
-    if (f?.off.length && !p.hours) p.off = f.off;
+    if (f?.off.length && !p.hours) p.off = [...new Set([...(p.off ?? []), ...f.off])];
     if (f?.shut) p.shut = true;
     if (f?.local && plain(f.local) !== plain(p.name)) p.local = f.local;
   }
@@ -418,15 +419,15 @@ export async function fetchPlaces(hotel, radius, onStep = () => {}, home = null,
     if (covered && !p.guide) p.guide = 0;
     if (p.cat === 'attraction' && p.fee !== 'Payant' && /^(biblioth[eè]que|biblioteca|library)\b/i.test(p.name)) p.cat = 'culture';
     p.facade = p.guide === 0 && !p.hours && !p.fee && p.links < 40 && /^(castle|culture)$/.test(p.cat);
-    p.look = covered && !p.facade && !p.hours && !p.fee && /^(castle|monument|attraction)$/.test(p.cat) && BUILDING.test(`${p.name} ${p.local ?? ''} ${p.desc}`);
+    p.look = (covered || osm) && !p.facade && !p.hours && !p.fee && /^(castle|monument|attraction)$/.test(p.cat) && BUILDING.test(`${p.name} ${p.local ?? ''} ${p.desc}`);
     p.dur = ON_ISLAND[p.id] ?? (p.stay && !p.facade ? p.stay : baseDuration(p.cat, p.links, p));
   }
   const said = found.flatMap((h) => (h.has ?? []).flatMap((n) => found.filter((p) => p !== h && meters(p, h) < 300 && sameName(p.name, n)).map((p) => [p.id, h.id])));
   const pool = bundle(found, [...ONE_WAY_IN, ...said, ...parts]).filter((p) => !p.shut);
-  for (const h of guideHoods(hoods.value ?? [], guide)) if (!pool.some((p) => p.id === h.id || (p.cat === 'hood' && sameName(p.name, h.name)))) pool.push({ ...h, dur: baseDuration('hood', h.links) });
+  for (const h of guideHoods(hoods.value ?? [], guide)) if (!pool.some((p) => p.id === h.id || p.parts?.includes(h.id) || (p.cat === 'hood' && sameName(p.name, h.name)))) pool.push({ ...h, dur: baseDuration('hood', h.links) });
   markGems(pool);
   // On garde les plus connus et les meilleures pépites : assez de choix, sans saturer le stockage du téléphone.
-  const richness = (p) => (p.img ? 2 : 0) + (p.wiki ? 1 : 0) + (p.desc ? 1 : 0) + CATS[p.cat].gem * 2 + p.pre / 10;
+  const richness = (p) => (p.guide ?? 0) * 6 + (p.img ? 2 : 0) + (p.wiki ? 1 : 0) + (p.desc ? 1 : 0) + CATS[p.cat].gem * 2 + (p.pre ?? 0) / 10; // un quartier du guide n'a pas de `pre`
   const top = pool.filter((p) => !p.gem).sort((a, b) => b.links - a.links).slice(0, 150);
   const gems = pool.filter((p) => p.gem).sort((a, b) => richness(b) - richness(a)).slice(0, 180);
   return { rated: rated && !failed, osm, places: [...top, ...gems].map(({ q, key, pre, osm: _, addr, facade, look, open, shut, stay, has, ...p }) => ({ ...p, ...(look ? { look } : {}), ...(addr ? { addr } : {}), ...(facade ? { facade } : {}) })), guided: covered };
@@ -447,7 +448,7 @@ async function fetchFacts(places, lang) {
   const ids = places.filter((p) => /^Q\d+$/.test(p.id)).sort((a, b) => b.links - a.links).slice(0, 400).map((p) => `wd:${p.id}`).join(' ');
   if (!ids) return new Map();
   const data = await sparql(`SELECT ?i (GROUP_CONCAT(DISTINCT STRAFTER(STR(?o), "entity/"); separator=" ") AS ?off) (GROUP_CONCAT(DISTINCT ?u; separator="|") AS ?use) (SAMPLE(?n) AS ?local) WHERE { VALUES ?i { ${ids} }
-OPTIONAL { ?i wdt:P3026 ?o. } OPTIONAL { ?i wdt:P5817 ?s. ?s rdfs:label ?u. FILTER(LANG(?u) = "en") }${lang ? ` OPTIONAL { ?i rdfs:label ?n. FILTER(LANG(?n) = "${lang}") }` : ''} } GROUP BY ?i`);
+OPTIONAL { ?i wdt:P3026 ?o. } OPTIONAL { ?i wdt:P5817 ?s. ?s rdfs:label ?u. FILTER(LANG(?u) = "en") }${lang ? ` OPTIONAL { ?i rdfs:label ?n. FILTER(LANG(?n) = "${lang}") }` : ''} } GROUP BY ?i`, false);
   return new Map(data.results.bindings.map((b) => [b.i.value.split('/').pop(), {
     off: (b.off?.value ?? '').split(' ').map((q) => WEEK[q]).filter((d) => d != null),
     shut: /closed/.test(b.use?.value ?? ''), local: (b.local?.value ?? '').replace(/ \([^)]*\)$/, '').replace(/^./, (c) => c.toUpperCase()),
@@ -458,7 +459,7 @@ OPTIONAL { ?i wdt:P3026 ?o. } OPTIONAL { ?i wdt:P5817 ?s. ?s rdfs:label ?u. FILT
 async function fetchParts(places) {
   const ids = places.filter((p) => /^Q\d+$/.test(p.id) && p.links >= 3).map((p) => p.id).slice(0, 400);
   const known = new Set(ids);
-  const data = await sparql(`SELECT DISTINCT ?a ?b WHERE { VALUES ?a { ${ids.map((q) => `wd:${q}`).join(' ')} } ?a wdt:P361|wdt:P276 ?b. }`);
+  const data = await sparql(`SELECT DISTINCT ?a ?b WHERE { VALUES ?a { ${ids.map((q) => `wd:${q}`).join(' ')} } ?a wdt:P361|wdt:P276 ?b. }`, false);
   return data.results.bindings.map((b) => [b.a.value.split('/').pop(), b.b.value.split('/').pop()]).filter(([, b]) => known.has(b));
 }
 
@@ -466,9 +467,9 @@ async function fetchParts(places) {
 async function fetchHoods({ lat, lon }, radius) {
   const data = await sparql(`SELECT ?i (SAMPLE(?c) AS ?at) (SAMPLE(?s) AS ?n) (GROUP_CONCAT(DISTINCT ?x; separator="|") AS ?names) ${INFO} WHERE {
 SERVICE wikibase:around { ?i wdt:P625 ?c. bd:serviceParam wikibase:center "Point(${lon.toFixed(4)} ${lat.toFixed(4)})"^^geo:wktLiteral; wikibase:radius "${Math.min(4, radius / 1000)}". }
-VALUES ?t { wd:Q123705 wd:Q2983893 wd:Q75135432 wd:Q1523821 wd:Q3240715 } ?i wdt:P31 ?t; wikibase:sitelinks ?s; rdfs:label ?x. FILTER(?s >= 2 && LANG(?x) IN ("fr", "en", "es", "it", "pt", "de"))
+VALUES ?t { wd:Q123705 wd:Q2983893 wd:Q75135432 wd:Q1523821 wd:Q3240715 wd:Q287414 } ?i wdt:P31/wdt:P279? ?t; wikibase:sitelinks ?s; rdfs:label ?x. FILTER(?s >= 2 && ?s <= 100 && LANG(?x) IN ("fr", "en", "es", "it", "pt", "de"))
 ${INFO_WHERE}
-} GROUP BY ?i`);
+} GROUP BY ?i`, false); // simple complément : pas de second essai qui ferait attendre
   return data.results.bindings.map((b) => {
     const [x, y] = b.at.value.match(/-?[\d.]+/g).map(Number);
     const id = b.i.value.split('/').pop();

@@ -69,7 +69,8 @@ export const weekdayOf = (date, i = 0) => {
  */
 export function baseDuration(cat, links, p = {}) {
   if (p.facade) return 15;
-  if (p.look) return links >= 60 ? 40 : p.guide ? 30 : 20;
+  if (p.look) return links >= 60 ? 25 : 20;
+  if (cat === 'bridge') return links >= ICONIC ? 40 : CATS.bridge.dur; // Brooklyn, Charles, Tower Bridge : on les traverse à pied
   if (cat === 'museum') return links >= 100 ? 180 : links >= 40 ? 120 : links >= 15 ? 90 : 60;
   if (cat === 'castle' && p.guide != null && p.fee !== 'Payant' && !p.hours && links < 80) return 60; // le Sénat, le Palais-Royal : façade et cour
   if (cat === 'castle') return links >= 80 ? 180 : links >= 40 ? 150 : links >= 25 ? 100 : 75;
@@ -92,6 +93,10 @@ export function markGems(pool) {
   return pool;
 }
 
+/** Pont célèbre : une vraie visite, pas un simple passage. */
+const ICONIC = 60;
+const minor = (p) => p.cat === 'bridge' && p.links < ICONIC;
+
 const HOST = /^(museum|castle|church|culture|ruins)$/;
 /**
  * Regroupe ce qui se visite d'un seul tenant : la Giralda avec sa cathédrale, les temples avec le Forum romain.
@@ -103,7 +108,7 @@ export function bundle(pool, links) {
   const inside = new Map();
   for (const [a, b, sure] of links) {
     const [p, host] = [by.get(a), by.get(b)];
-    if (!p || !host || p === host || /^(hood|bridge)$/.test(host.cat) || p.cat === 'hood' || (p.cat === 'museum' && /^(square|park)$/.test(host.cat)) || (!sure && p.links > host.links * 1.1)) continue;
+    if (!p || !host || p === host || /^(hood|bridge)$/.test(host.cat) || (p.cat === 'hood' && !sure) || (p.cat === 'museum' && /^(square|park)$/.test(host.cat)) || (!sure && p.links > host.links * 1.1)) continue;
     const m = meters(p, host);
     if (sure || m <= 120 || (m <= 400 && host.links >= 40 && (HOST.test(host.cat) || (host.cat === 'square' && host.links >= 60)))) inside.set(p.id, host.id);
   }
@@ -120,10 +125,10 @@ export function bundle(pool, links) {
     const [star] = parts;
     if (parts.filter((q) => /ruins|church|monument/.test(q.cat)).length >= 6 && p.cat === 'square') { p.cat = 'ruins'; p.dur = baseDuration('ruins', p.links); } // un forum antique
     if (p.cat === 'monument' && parts.some((q) => q.cat === 'museum')) p.dur = Math.max(p.dur, 75);
-    else if (star.links >= 25 && p.cat !== 'square') p.dur += Math.min(45, Math.round(star.dur / 5) * 5);
+    else if (star.links >= 25 && p.cat !== 'square') p.dur += Math.min(45, Math.max(30, Math.round(star.dur / 5) * 5));
     p.parts = parts.map((q) => q.id);
     p.with = parts.slice(0, 4).map((q) => q.name);
-    if (star.links >= 25 && star.links >= p.links * 0.65) { p.name = `${p.name} et ${star.name}`; p.with = p.with.slice(1); }
+    if (star.links >= 25 && (star.links >= p.links * 0.65 || links.some(([a, b, sure]) => sure && a === star.id && b === p.id))) { p.name = `${p.name} et ${star.name}`; p.with = p.with.slice(1); }
     p.links = Math.max(p.links, star.links); // la chapelle Sixtine fait venir au musée, pas l'inverse
     p.guide = Math.max(p.guide ?? -1, ...parts.map((q) => q.guide ?? -1));
     if (p.guide < 0) delete p.guide;
@@ -137,10 +142,10 @@ const liked = (p, likes) => (!likes?.length ? 1 : likes.includes(CATS[p.cat].lik
  * Intérêt pour un visiteur, au-delà de la notoriété : un lieu cité par le guide de voyage passe devant ; là où le guide couvre
  * la ville (`guide` vaut 0 pour les absents), un lieu qu'il ignore recule, et plus encore si aucune visite n'est connue.
  */
-export const appeal = (p) => (p.facade ? 0.3 : p.guide ? (p.guide > 1 ? 1.5 : 1.3) * (p.cat === 'culture' && p.fee !== 'Payant' ? 0.5 : 1) : p.guide === 0 ? (p.links >= 60 ? 0.9 : p.cat === 'culture' || p.gem ? 0.4 : 0.6) : 1);
+export const appeal = (p) => (p.look && p.links < 60 ? 0.5 : 1) * (p.star ? 1.25 : 1) * (p.facade ? 0.3 : p.guide ? (p.guide > 1 ? 1.5 : 1.3) * (p.cat === 'culture' && p.fee !== 'Payant' ? 0.5 : 1) : p.guide === 0 ? (p.links >= 60 ? 0.9 : p.cat === 'culture' || p.gem ? 0.4 : 0.6) : 1);
 
 /** Un quartier que le guide recommande vaut une vraie visite. */
-const weight = (p) => (p.cat === 'hood' && p.guide ? 0.95 : CATS[p.cat].w);
+const weight = (p) => (p.cat === 'hood' && p.guide ? 0.95 : p.cat === 'bridge' && !minor(p) ? 1 : CATS[p.cat].w);
 
 /** Notoriété (nombre de langues de Wikipédia, échelle log) pondérée par l'intérêt. */
 export const classicScore = (p, likes) => Math.log2(1 + p.links + (p.guide ? 10 * p.guide : 0)) * weight(p) * liked(p, likes) * appeal(p);
@@ -370,7 +375,8 @@ function cluster(stops, caps, hotel) {
 export function doubt(p, wd) {
   if (wd == null || p.booked) return '';
   if (p.off?.includes(wd)) return 'Sans doute fermé ce jour-là';
-  return p.cat === 'museum' && wd === 1 && (p.soft || !hoursFor(p.hours, wd)) ? 'Souvent fermé le lundi, à vérifier' : '';
+  const known = p.off?.length || (p.soft && [0, 2, 3, 4, 5, 6].some((d) => hoursFor(p.hours, d)?.length === 0)); // il ferme un autre jour : le lundi n'a rien de suspect
+  return p.cat === 'museum' && wd === 1 && !known && (p.soft || !hoursFor(p.hours, wd)) ? 'Souvent fermé le lundi, à vérifier' : '';
 }
 
 const shutOn = (p, wd) => !!visitState(p.hours, wd, 720, 0).allDay || !!doubt(p, wd);
@@ -425,15 +431,16 @@ const worth = (p, likes) => (1 + p.links + (p.guide ? 8 * p.guide : 0)) * weight
  */
 function rescue(days, open, trip, only = null) {
   const { hotel, likes, mix } = trip;
-  const keep = (p) => p.pinned || (((p.gem && mix !== 'classic') || (p.cat === 'hood' && p.guide)) && !only); // un incontournable perdu à cause d'un vol passe avant une pépite
+  const keep = (p, rank) => p.pinned || (((p.gem && mix !== 'classic' && rank >= open.length) || (p.cat === 'hood' && p.guide)) && !only); // un incontournable perdu à cause d'un vol, ou l'un des tout premiers de la ville, passe avant une pépite
   const total = open.reduce((n, i) => n + maxStops(days[i], days[i].pace), 0);
   for (let round = 0; round < 2; round++) {
     let moved = false;
     const planned = used(days);
-    const musts = available({ ...trip, days: [] }).filter((p) => !p.gem && !p.facade && p.cat !== 'bridge' && (!only || only.has(p.id))).sort((a, b) => worth(b, likes) - worth(a, likes)).slice(0, total);
+    const musts = available({ ...trip, days: [] }).filter((p) => !p.gem && !p.facade && !minor(p) && (!only || only.has(p.id))).sort((a, b) => worth(b, likes) - worth(a, likes)).slice(0, total);
     for (const [rank, p] of musts.entries()) {
       if (planned.has(p.id)) continue;
       let best = null;
+      const value = worth(p, likes) * (rank < open.length ? 1.8 : 1); // les tout premiers d'une ville valent plus que deux visites moyennes
       for (const i of open) {
         const day = days[i];
         const { pace } = day;
@@ -444,15 +451,16 @@ function rescue(days, open, trip, only = null) {
           const stops = orderStops(hotel, [...rest, p], wd, day, pace);
           const s = schedule({ ...day, stops }, hotel, pace, wd, rank >= open.length * 2); // la pause gourmande ne cède que pour les plus grands
           if (stops.length <= maxStops(day, pace) && !s.over && !s.items.some((x) => x.late || (x.warn && !x.p.pinned))) {
-            const gain = worth(p, likes) - lost;
+            const gain = value - lost;
             if (gain > 0 && (!best || gain > best.gain)) best = { i, stops, gain };
             break;
           }
-          const free = rest.filter((x) => !keep(x));
+          const free = rest.filter((x) => !keep(x, rank));
           if (!free.length) break;
           const out = free.reduce((a, b) => (worth(a, likes) <= worth(b, likes) ? a : b));
+          if (worth(out, likes) >= worth(p, likes)) break;
           lost += worth(out, likes) * 1.1; // on ne bouscule une journée que pour un vrai gain
-          if (lost >= worth(p, likes)) break;
+          if (lost >= value) break;
           rest = rest.filter((x) => x !== out);
         }
       }
@@ -534,7 +542,7 @@ export function closeBy(trip, i) {
     const x = look(p, 10);
     return x && { ...x, day: j, saves: legs(trip.hotel, d.stops) - legs(trip.hotel, d.stops.filter((q) => q !== p)) - x.more };
   }))).filter((x) => x && x.saves >= 5).sort((a, b) => b.saves - a.saves).slice(0, 2);
-  const extra = available(trip).filter((p) => p.cat !== 'bridge' && !p.facade && (p.links >= 12 || (p.gem && p.img && p.desc))).sort((a, b) => score(b, trip.likes) - score(a, trip.likes)).slice(0, 80).map((p) => look(p, 6)).find(Boolean);
+  const extra = available(trip).filter((p) => !minor(p) && !p.facade && (p.links >= 12 || (p.gem && p.img && p.desc))).sort((a, b) => score(b, trip.likes) - score(a, trip.likes)).slice(0, 80).map((p) => look(p, 6)).find(Boolean);
   return extra ? [...planned, { ...extra, day: -1 }] : planned;
 }
 
@@ -673,7 +681,7 @@ export function planTrip(trip) {
   const free = available({ ...trip, days: [{ stops: kept }, ...days] }).filter((p) => !p.facade); // une façade ne prend pas la place d'une visite
   // Un séjour de quelques jours comprend une vraie flânerie dans les quartiers que le guide recommande.
   const hoods = free.filter((p) => p.cat === 'hood' && p.guide).sort((a, b) => b.links - a.links || meters(hotel, a) - meters(hotel, b))
-    .slice(0, Math.max(0, Math.min(slots, (trip.nbDays >= 5 ? 2 : trip.nbDays >= 3 ? 1 : 0) - kept.filter((p) => p.cat === 'hood').length)));
+    .slice(0, Math.max(0, Math.min(slots, (trip.nbDays >= 5 ? Math.max(2, Math.floor((trip.nbDays + 1) / 3)) : trip.nbDays >= 3 ? 1 : 0) - kept.filter((p) => p.cat === 'hood').length)));
   const nbGems = Math.round(slots * MIXES[mix].gems);
   const top = pick(free.filter((p) => !p.gem && !hoods.includes(p)), Math.max(0, slots - nbGems - hoods.length), (p) => classicScore(p, likes) / (1 + meters(hotel, p) / 30000), [...kept, ...hoods], trip.nbDays);
   top.unshift(...hoods);
