@@ -30,6 +30,14 @@ selon le rythme (tranquille, équilibré, cadencé) et la part de lieux peu tour
 - `js/share.js` : copie dans un lien, sauvegarde en fichier. `js/sync.js` : voyages partagés, chiffrés sur le téléphone et fusionnés jour par jour ; service dans `server/flane/` (fonction et table Supabase, déployées à la main).
 - `js/api.js` : Photon/Nominatim (adresses), Wikidata + Wikipédia (notoriété, photos), OpenStreetMap (horaires, petits lieux). Une source en panne n'empêche pas de créer un planning.
 
+## Minuit moins une (jeu du Nouvel An)
+
+`app/minuit/` : application séparée, publiée à l'adresse `…/minuit/`. De 2 à 8 joueurs, chacun sur son téléphone, par un simple lien.
+
+- `js/engine.js` : règles (fonctions pures, `tests/minuit.test.mjs`). Le téléphone qui crée la partie la fait tourner ; les autres reçoivent une vue sans les réponses.
+- `js/net.js` : diffusion en direct par Supabase Realtime (canal « broadcast » : aucune table, rien n'est stocké). Réglage dans `js/config.js` ; vide, seul l'essai avec des robots marche.
+- `js/questions.js` : questions générales. Celles sur la famille se saisissent dans l'app et ne vont jamais dans ce dépôt public.
+
 ## Installer sur iPhone
 
 1. Le dépôt est publié via GitHub Pages (workflow `.github/workflows/pages.yml`, branche `main`).
