@@ -109,10 +109,10 @@ export function merge(base, mine, theirs) {
 export function adopt(local, part) {
   const t = cleanTrip({ ...part, id: local.id });
   const known = new Map([...(local.pool ?? []), ...(local.far ?? []), ...local.days.flatMap((d) => d.stops)].map((p) => [p.id, p]));
-  const { pool, far, food, stations, weather, sites, addr, checked, tested, banned, light, sync } = local;
+  const { pool, far, food, stations, weather, sites, addr, checked, guided, tested, banned, light, sync } = local;
   const next = { ...t, tested, banned: banned.filter((id) => !t.days.some((d) => d.stops.some((p) => p.id === id))), sync };
   delete next.light;
-  Object.entries({ far, food, stations, weather, sites, addr, checked, light }).forEach(([k, v]) => { if (v !== undefined) next[k] = v; });
+  Object.entries({ far, food, stations, weather, sites, addr, checked, guided, light }).forEach(([k, v]) => { if (v !== undefined) next[k] = v; });
   return { ...next, days: enrichTrip(t, [...known.values()]).days, pool };
 }
 

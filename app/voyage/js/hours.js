@@ -48,11 +48,11 @@ export function hoursFor(spec, weekday) {
   return understood ? (result ?? []) : null;
 }
 
-/** Peut-on visiter de `at` à `at + dur` ? { state: 'open' | 'closed' | 'unknown', opensAt? } */
+/** Peut-on visiter à partir de `at` ? Il faut pouvoir y passer au moins les trois quarts du temps prévu. { state: 'open' | 'closed' | 'unknown', opensAt? } */
 export function visitState(spec, weekday, at, dur) {
   const h = hoursFor(spec, weekday);
   if (!h) return { state: 'unknown' };
-  if (h.some(([a, b]) => at >= a && at + Math.min(dur, 30) <= b)) return { state: 'open' };
+  if (h.some(([a, b]) => at >= a && at + Math.max(Math.min(dur, 30), dur * 0.75) <= b)) return { state: 'open' };
   const next = h.find(([a]) => a > at);
   return { state: 'closed', opensAt: next?.[0], allDay: h.length === 0 };
 }
