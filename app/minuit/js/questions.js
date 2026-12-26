@@ -232,6 +232,308 @@ Quel métal est liquide à température ambiante ?|Le mercure|Le plomb|L'étain|
 Avec quoi fait-on le chocolat ?|Des fèves de cacao|Des grains de café|Des noix de coco|Des châtaignes
 Quel pays a inventé la pizza ?|L'Italie|La Grèce|Les États-Unis|L'Espagne
 Quelle pâtisserie porte le nom d'un phénomène d'orage ?|L'éclair|Le mille-feuille|Le macaron|Le financier
+Quelle est la capitale de l'Allemagne ?|Berlin|Munich|Francfort|Hambourg
+Quelle est la capitale de l'Autriche ?|Vienne|Salzbourg|Innsbruck|Graz
+Quelle est la capitale de la Pologne ?|Varsovie|Cracovie|Gdansk|Prague
+Quelle est la capitale de la Hongrie ?|Budapest|Bucarest|Belgrade|Bratislava
+Quelle est la capitale de la Roumanie ?|Bucarest|Budapest|Sofia|Belgrade
+Quelle est la capitale de la Suède ?|Stockholm|Göteborg|Malmö|Oslo
+Quelle est la capitale de la Finlande ?|Helsinki|Tallinn|Riga|Turku
+Quelle est la capitale de l'Islande ?|Reykjavik|Nuuk|Oslo|Akureyri
+Quelle est la capitale de la Tunisie ?|Tunis|Sousse|Sfax|Tripoli
+Quelle est la capitale du Sénégal ?|Dakar|Bamako|Saint-Louis|Abidjan
+Quelle est la capitale du Kenya ?|Nairobi|Mombasa|Kampala|Addis-Abeba
+Quelle est la capitale de Cuba ?|La Havane|Santiago|Kingston|Varadero
+Quelle est la capitale de l'Argentine ?|Buenos Aires|Montevideo|Rosario|Santiago
+Quelle est la capitale du Pérou ?|Lima|Cuzco|Quito|La Paz
+Quelle est la capitale de la Thaïlande ?|Bangkok|Phuket|Hanoï|Chiang Mai
+Quelle est la capitale de la Corée du Sud ?|Séoul|Busan|Pyongyang|Tokyo
+Quelle est la capitale de l'Inde ?|New Delhi|Bombay|Calcutta|Bangalore
+Quelle est la capitale des États-Unis ?|Washington|New York|Philadelphie|Boston
+Sur quel continent se trouve l'Égypte, pour l'essentiel ?|L'Afrique|L'Asie|L'Europe|L'Océanie
+Dans quel océan se trouve l'île de La Réunion ?|L'océan Indien|L'océan Pacifique|L'océan Atlantique|L'océan Arctique
+Quelle mer borde la Martinique ?|La mer des Caraïbes|La Méditerranée|La mer Rouge|La mer Baltique
+Quel détroit sépare l'Espagne du Maroc ?|Gibraltar|Le Bosphore|Béring|Messine
+Quelle mer sépare la France de l'Angleterre ?|La Manche|La Baltique|L'Adriatique|La mer Noire
+Quel canal relie la Méditerranée à la mer Rouge ?|Suez|Panama|Corinthe|Kiel
+Quelle chaîne de montagnes sépare la France de l'Espagne ?|Les Pyrénées|Les Alpes|Le Jura|Les Vosges
+Dans quelle région se trouve Strasbourg ?|Le Grand Est|La Normandie|Les Hauts-de-France|La Bretagne
+Dans quelle ville française se trouve la place Stanislas ?|Nancy|Metz|Reims|Dijon
+Dans quelle ville se trouve le Vieux-Port le plus célèbre de France ?|Marseille|Le Havre|Brest|Calais
+Dans quelle ville voit-on la tour penchée ?|Pise|Bologne|Venise|Gênes
+Dans quelle ville se trouve Big Ben ?|Londres|Édimbourg|Dublin|New York
+Dans quelle ville se trouve le Christ rédempteur ?|Rio de Janeiro|Buenos Aires|Lima|Lisbonne
+Dans quelle ville se trouve l'Acropole ?|Athènes|Rome|Istanbul|Le Caire
+Dans quel pays se trouve la ville de Marrakech ?|Le Maroc|L'Algérie|La Tunisie|L'Égypte
+Dans quel pays se trouve Prague ?|La République tchèque|La Slovaquie|La Hongrie|L'Autriche
+Dans quel pays se trouve la ville de Cracovie ?|La Pologne|La Russie|L'Ukraine|La Lituanie
+Dans quel pays se trouve le mont Fuji ?|Le Japon|La Chine|Le Népal|L'Indonésie
+Quelles chutes d'eau sont à la frontière du Canada et des États-Unis ?|Niagara|Iguazú|Victoria|Salto Ángel
+Dans quel État américain se trouve Las Vegas ?|Le Nevada|La Californie|Le Texas|La Floride
+Dans quel État américain se trouve Miami ?|La Floride|Le Texas|La Géorgie|La Louisiane
+Quel archipel est un État américain dans le Pacifique ?|Hawaï|Les Bahamas|Les Canaries|Les Maldives
+À quel pays appartiennent les îles Canaries ?|L'Espagne|Le Portugal|Le Maroc|La France
+À quel pays appartient la Sicile ?|L'Italie|La Grèce|Malte|L'Espagne
+Quel pays a un drapeau rouge avec une croix blanche au centre ?|La Suisse|La Norvège|L'Autriche|La Pologne
+De quelles couleurs est le drapeau italien ?|Vert, blanc, rouge|Bleu, blanc, rouge|Vert, blanc, orange|Noir, jaune, rouge
+Que voit-on au centre du drapeau japonais ?|Un cercle rouge|Une étoile jaune|Un croissant blanc|Une fleur rose
+Quelle langue parle-t-on au Brésil ?|Le portugais|L'espagnol|Le brésilien|L'italien
+Quelle langue parle-t-on en Autriche ?|L'allemand|L'autrichien|Le hongrois|Le français
+Quelle est la monnaie du Japon ?|Le yen|Le yuan|Le won|Le baht
+Quelle est la monnaie du Royaume-Uni ?|La livre sterling|L'euro|Le dollar|La couronne
+Quelle est la monnaie de la Suisse ?|Le franc suisse|L'euro|Le mark|La couronne
+Quel siècle commence en 1801 ?|Le XIXe|Le XVIIIe|Le XXe|Le XVIIe
+En quelle année commence la Première Guerre mondiale ?|1914|1912|1916|1918
+En quelle année se termine la Seconde Guerre mondiale ?|1945|1944|1943|1947
+En quelle année les billets en euros sont-ils arrivés dans nos poches ?|2002|1999|2000|2005
+Quel jour célèbre-t-on l'armistice de 1918 ?|Le 11 novembre|Le 8 mai|Le 14 juillet|Le 6 juin
+Quel jour a eu lieu le Débarquement de Normandie ?|Le 6 juin 1944|Le 8 mai 1945|Le 11 novembre 1942|Le 14 juillet 1943
+Qui fut sacré empereur en l'an 800 ?|Charlemagne|Clovis|Hugues Capet|Pépin le Bref
+Quel chef gaulois a affronté César à Alésia ?|Vercingétorix|Astérix|Ambiorix|Brennus
+Quel roi a fait agrandir et briller Versailles ?|Louis XIV|Henri IV|François Ier|Louis-Philippe
+Quel roi de France fut guillotiné en 1793 ?|Louis XVI|Louis XV|Charles X|Louis XVIII
+Qui a fait voter la loi qui autorise l'avortement en France en 1975 ?|Simone Veil|Simone de Beauvoir|Gisèle Halimi|Édith Cresson
+Quel président français a succédé à François Mitterrand ?|Jacques Chirac|Nicolas Sarkozy|François Hollande|Georges Pompidou
+Quel leader a fait campagne avec « Yes we can » ?|Barack Obama|Bill Clinton|Joe Biden|John Kennedy
+Quel homme a passé 27 ans en prison avant de présider l'Afrique du Sud ?|Nelson Mandela|Desmond Tutu|Thabo Mbeki|Steve Biko
+Quel leader indien prônait la non-violence ?|Gandhi|Nehru|Tagore|Bouddha
+Qui a prononcé « I have a dream » ?|Martin Luther King|Malcolm X|John Kennedy|Barack Obama
+Quel peuple a construit le Machu Picchu ?|Les Incas|Les Mayas|Les Aztèques|Les Olmèques
+Quel monument Gustave Eiffel a-t-il laissé à Paris ?|La tour Eiffel|L'Arc de triomphe|Le Sacré-Cœur|Le Grand Palais
+Pour quel événement la tour Eiffel a-t-elle été construite ?|L'Exposition universelle|Les Jeux olympiques|Un couronnement|La fin d'une guerre
+Dans quel musée se trouve la Joconde ?|Le Louvre|Le musée d'Orsay|Le Prado|Les Offices
+Quel peintre s'est coupé un morceau d'oreille ?|Vincent van Gogh|Paul Gauguin|Edvard Munch|Salvador Dalí
+Qui a peint Le Cri ?|Edvard Munch|Gustav Klimt|Egon Schiele|Francis Bacon
+Qui a peint des montres molles ?|Salvador Dalí|René Magritte|Pablo Picasso|Joan Miró
+Quel peintre a écrit « Ceci n'est pas une pipe » ?|René Magritte|Marcel Duchamp|Salvador Dalí|Georges Braque
+Qui a peint La Jeune Fille à la perle ?|Johannes Vermeer|Rembrandt|Rubens|Frans Hals
+Quel artiste a peint des boîtes de soupe Campbell ?|Andy Warhol|Roy Lichtenstein|Keith Haring|Banksy
+Qui a écrit Germinal ?|Émile Zola|Victor Hugo|Stendhal|Honoré de Balzac
+Qui a écrit Les Fables avec la cigale et la fourmi ?|Jean de La Fontaine|Charles Perrault|Molière|Voltaire
+Qui a écrit Madame Bovary ?|Gustave Flaubert|Guy de Maupassant|George Sand|Émile Zola
+Qui a écrit L'Étranger ?|Albert Camus|Jean-Paul Sartre|André Gide|Boris Vian
+Qui a écrit Le Comte de Monte-Cristo ?|Alexandre Dumas|Jules Verne|Victor Hugo|Eugène Sue
+Qui a écrit Le Seigneur des anneaux ?|J. R. R. Tolkien|C. S. Lewis|George R. R. Martin|J. K. Rowling
+Qui a créé Hercule Poirot ?|Agatha Christie|Conan Doyle|Georges Simenon|Mary Shelley
+Quel commissaire fume la pipe chez Simenon ?|Maigret|Moulin|Adamsberg|Navarro
+Quel héros de Jules Verne fait le tour du monde en 80 jours ?|Phileas Fogg|Capitaine Nemo|Michel Strogoff|Robur
+Quel capitaine commande le Nautilus ?|Nemo|Achab|Crochet|Haddock
+Comment s'appelle le chien de Tintin ?|Milou|Idéfix|Rantanplan|Pif
+Quel capitaine crie « Mille sabords ! » ?|Haddock|Crochet|Sparrow|Nemo
+Quel cow-boy tire plus vite que son ombre ?|Lucky Luke|Blueberry|Billy the Kid|Jesse James
+Comment s'appelle le cheval de Lucky Luke ?|Jolly Jumper|Petit Tonnerre|Silver|Tornado
+Qui prépare la potion magique dans Astérix ?|Panoramix|Assurancetourix|Abraracourcix|Agecanonix
+Dans Astérix, qui chante faux ?|Assurancetourix|Ordralfabétix|Cétautomatix|Panoramix
+Quel gaffeur travaille chez Spirou ?|Gaston Lagaffe|Achille Talon|Cubitus|Boule
+De quel conte vient la phrase « Tire la chevillette, la bobinette cherra » ?|Le Petit Chaperon rouge|Le Petit Poucet|Barbe-Bleue|Le Chat botté
+Que sème le Petit Poucet pour retrouver son chemin ?|Des cailloux|Des graines|Des plumes|Des boutons
+Quel pantin voit son nez s'allonger ?|Pinocchio|Guignol|Polichinelle|Casimir
+Quel ours adore le miel ?|Winnie|Paddington|Baloo|Colargol
+Quel ours apprend à Mowgli qu'il en faut peu pour être heureux ?|Baloo|Bagheera|Kaa|Akela
+Comment s'appelle le lion ami de Timon et Pumbaa ?|Simba|Nala|Alex|Aslan
+Quel petit bonhomme vert vit chez les Jedi ?|Yoda|Shrek|Hulk|Gizmo
+Quelle reine des neiges chante « Libérée, délivrée » ?|Elsa|Anna|Raiponce|Vaiana
+Comment s'appelle le bonhomme de neige de La Reine des neiges ?|Olaf|Sven|Kristoff|Hans
+Dans quel film un rat cuisine-t-il à Paris ?|Ratatouille|Stuart Little|Fievel|Souris City
+De quelle couleur sont les Minions ?|Jaunes|Verts|Bleus|Orange
+Quel acteur joue Jack Sparrow ?|Johnny Depp|Orlando Bloom|Brad Pitt|Tom Cruise
+Qui joue Jack dans Titanic ?|Leonardo DiCaprio|Brad Pitt|Matt Damon|Tom Hanks
+Quel acteur joue Forrest Gump ?|Tom Hanks|Robin Williams|Kevin Costner|Tom Cruise
+Quel acteur joue Terminator ?|Arnold Schwarzenegger|Sylvester Stallone|Bruce Willis|Dolph Lundgren
+Quel boxeur Sylvester Stallone incarne-t-il ?|Rocky|Rambo|Creed|Ali
+Quel acteur français joue Obélix dans plusieurs films ?|Gérard Depardieu|Christian Clavier|Jean Reno|Clovis Cornillac
+Quel film réunit Omar Sy et François Cluzet ?|Intouchables|Samba|Le Dîner de cons|La Vie scolaire
+Quel duo joue dans Les Visiteurs ?|Reno et Clavier|Bourvil et de Funès|Chevallier et Laspalès|Éric et Ramzy
+Dans quel film Kad Merad est-il muté dans le Nord ?|Bienvenue chez les Ch'tis|Camping|Les Tuche|Brice de Nice
+Dans La Grande Vadrouille, qui joue avec Louis de Funès ?|Bourvil|Fernandel|Jean Gabin|Lino Ventura
+Comment s'appelle la station des Bronzés font du ski ?|Val d'Isère|Courchevel|Megève|Tignes
+Quel agent a pour matricule 007 ?|James Bond|Jason Bourne|Ethan Hunt|OSS 117
+Quel archéologue porte un fouet et un chapeau ?|Indiana Jones|Lara Croft|Allan Quatermain|Benjamin Gates
+Dans Matrix, quelle pilule Neo choisit-il ?|La rouge|La bleue|La verte|La blanche
+Dans Friends, comment s'appelle le café ?|Central Perk|Monk's|MacLaren's|Le Peach Pit
+Dans quelle école étudie Harry Potter ?|Poudlard|Beauxbâtons|Durmstrang|Nevermore
+Quel animal est Scooby-Doo ?|Un chien|Un ours|Un loup|Un chat
+Quel aliment donne de la force à Popeye ?|Les épinards|Les brocolis|Les carottes|Les lentilles
+Où vit Bob l'éponge ?|Dans un ananas|Dans un coquillage|Dans une bouteille|Dans un phare
+Quelle chanteuse a sorti « Désenchantée » ?|Mylène Farmer|Patricia Kaas|Vanessa Paradis|Jeanne Mas
+Qui a chanté « Je te promets » ?|Johnny Hallyday|Eddy Mitchell|Francis Cabrel|Alain Souchon
+Qui a chanté « Je l'aime à mourir » ?|Francis Cabrel|Michel Berger|Daniel Balavoine|Renaud
+Qui a chanté « Gigi l'amoroso » ?|Dalida|Sheila|Sylvie Vartan|Nana Mouskouri
+Qui a chanté « La Bohème » ?|Charles Aznavour|Charles Trenet|Jacques Brel|Yves Montand
+Qui a chanté « Ne me quitte pas » en 1959 ?|Jacques Brel|Georges Brassens|Léo Ferré|Serge Gainsbourg
+Qui a chanté « La Mer » ?|Charles Trenet|Tino Rossi|Gilbert Bécaud|Henri Salvador
+Qui a chanté « Mistral gagnant » ?|Renaud|Francis Cabrel|Maxime Le Forestier|Alain Bashung
+Qui a chanté « Djadja » ?|Aya Nakamura|Wejdene|Angèle|Amel Bent
+Quelle chanteuse belge a sorti « Balance ton quoi » ?|Angèle|Clara Luciani|Louane|Lous and the Yakuza
+Qui chante « Shape of You » ?|Ed Sheeran|Justin Bieber|Sam Smith|Bruno Mars
+Qui chante « Rolling in the Deep » ?|Adele|Amy Winehouse|Beyoncé|Rihanna
+Qui chante « Umbrella » ?|Rihanna|Beyoncé|Shakira|Lady Gaga
+Qui chante « Poker Face » ?|Lady Gaga|Madonna|Katy Perry|Britney Spears
+Qui chante « Hips Don't Lie » ?|Shakira|Jennifer Lopez|Beyoncé|Rihanna
+Quel groupe chante « Get Lucky » ?|Daft Punk|Justice|Air|Phoenix
+Quel groupe chante « Highway to Hell » ?|AC/DC|Metallica|Iron Maiden|Kiss
+Quel groupe chante « Satisfaction » en 1965 ?|Les Rolling Stones|Les Beatles|The Who|The Doors
+Quel groupe chante « YMCA » ?|Village People|Bee Gees|Boney M.|Earth, Wind & Fire
+Quel chanteur jamaïcain a popularisé le reggae ?|Bob Marley|Jimmy Cliff|Sean Paul|Shaggy
+Quel compositeur a écrit Les Quatre Saisons ?|Vivaldi|Mozart|Bach|Verdi
+Quel compositeur a écrit La Flûte enchantée ?|Mozart|Beethoven|Rossini|Haydn
+Qui a composé l'opéra Carmen ?|Georges Bizet|Giuseppe Verdi|Claude Debussy|Jacques Offenbach
+À quelle famille appartient la trompette ?|Les cuivres|Les bois|Les cordes|Les percussions
+De quel pays vient le flamenco ?|L'Espagne|Le Portugal|L'Argentine|Le Mexique
+De quel pays vient le tango ?|L'Argentine|L'Espagne|Cuba|Le Brésil
+Dans quel sport marque-t-on un essai ?|Le rugby|Le handball|Le hockey|Le water-polo
+Dans quel sport parle-t-on de « ace » ?|Le tennis|Le judo|Le cyclisme|L'aviron
+Dans quel sport fait-on un « strike » avec des quilles ?|Le bowling|La pétanque|Le billard|Le curling
+Dans quel sport balaie-t-on la glace ?|Le curling|Le hockey|Le bobsleigh|Le patinage
+Combien de trous compte un parcours de golf classique ?|18|9|12|24
+Combien de joueurs une équipe de handball a-t-elle sur le terrain ?|7|6|5|11
+Combien de joueurs une équipe de volley a-t-elle sur le terrain ?|6|5|7|8
+Quelle est la longueur d'un bassin olympique ?|50 mètres|25 mètres|100 mètres|75 mètres
+Quel pays a gagné la Coupe du monde de foot 2018 ?|La France|La Croatie|L'Allemagne|Le Brésil
+Quel pays a gagné la Coupe du monde de foot 2022 ?|L'Argentine|La France|Le Maroc|La Croatie
+Quel joueur est surnommé « la Pulga » ?|Lionel Messi|Cristiano Ronaldo|Neymar|Diego Maradona
+Dans quelle ville joue l'OM ?|Marseille|Monaco|Montpellier|Metz
+Quel sprinteur détient le record du monde du 100 mètres ?|Usain Bolt|Carl Lewis|Christophe Lemaitre|Justin Gatlin
+Quel joueur a gagné le plus souvent Roland-Garros ?|Rafael Nadal|Roger Federer|Novak Djokovic|Björn Borg
+Sur quelle surface se joue Wimbledon ?|Le gazon|La terre battue|Le parquet|Le dur
+Quelle couleur de maillot porte le meilleur grimpeur du Tour de France ?|Blanc à pois rouges|Vert|Jaune|Bleu
+Au judo, laquelle de ces ceintures est la plus élevée ?|La noire|La marron|La bleue|La verte
+Avec quoi joue-t-on à la pétanque, en plus des boules ?|Un cochonnet|Un palet|Un volant|Une quille
+Combien de pattes a un insecte ?|6|8|4|10
+Quel animal porte ses petits dans une poche ?|Le kangourou|Le castor|Le raton laveur|Le lémurien
+Quel animal construit des barrages ?|Le castor|La loutre|Le ragondin|Le blaireau
+Quel animal est le roi de la savane, dit-on ?|Le lion|L'éléphant|Le tigre|Le léopard
+Quel animal a des rayures noires et blanches ?|Le zèbre|Le tapir|L'okapi|Le guépard
+Comment s'appelle le mâle de la poule ?|Le coq|Le chapon|Le jars|Le dindon
+Comment s'appelle la femelle du sanglier ?|La laie|La truie|La biche|La hase
+Comment s'appelle la femelle du cheval ?|La jument|L'ânesse|La pouliche|La mule
+Comment s'appelle le petit du cerf ?|Le faon|Le chevreau|Le marcassin|Le veau
+Comment s'appelle le petit du canard ?|Le caneton|L'oisillon|Le poussin|Le canari
+Quel est le cri de la grenouille ?|Le coassement|Le croassement|Le jappement|Le gloussement
+Que fait l'éléphant quand il crie ?|Il barrit|Il brame|Il rugit|Il blatère
+Quel animal à piquants se met en boule dans nos jardins ?|Le hérisson|La taupe|Le crapaud|Le mulot
+Quel animal est célèbre pour sa lenteur et sa coquille ?|L'escargot|Le crabe|La limace|L'huître
+Quel poisson remonte les rivières pour pondre ?|Le saumon|La sardine|Le thon|La sole
+Combien de bras a, en général, une étoile de mer ?|5|4|6|10
+Quel félin tacheté court le plus vite ?|Le guépard|Le jaguar|L'ocelot|La panthère
+Quel oiseau est le symbole de la paix ?|La colombe|Le cygne|L'aigle|Le rossignol
+Quel oiseau pond dans le nid des autres ?|Le coucou|Le pic-vert|La pie|Le merle
+Quel animal est le symbole de la France au rugby ?|Le coq|L'aigle|Le lion|Le taureau
+Quel arbre donne des glands ?|Le chêne|Le hêtre|Le châtaignier|Le noyer
+Quelle fleur offre-t-on le 1er mai ?|Le muguet|La jonquille|Le mimosa|Le lilas
+Quelle fleur se tourne vers le soleil ?|Le tournesol|La tulipe|La rose|L'iris
+Quel est le gaz majoritaire dans l'air ?|L'azote|L'oxygène|Le gaz carbonique|L'argon
+Quel gaz respirons-nous pour vivre ?|L'oxygène|L'hélium|Le méthane|Le néon
+Quelle vitamine le soleil aide-t-il à fabriquer ?|La vitamine D|La vitamine C|La vitamine A|La vitamine B12
+Combien de poumons a un être humain ?|2|1|3|4
+Quel organe filtre le sang et fabrique l'urine ?|Les reins|Le foie|L'estomac|La rate
+Où se trouve le tibia ?|Dans la jambe|Dans le bras|Dans le dos|Dans la main
+Où se trouve l'humérus ?|Dans le bras|Dans la cuisse|Dans le pied|Dans le cou
+Combien font les doigts de deux mains plus les orteils d'un pied ?|15|10|20|12
+À quelle température l'eau gèle-t-elle ?|0 °C|4 °C|-10 °C|10 °C
+Quel est le symbole chimique de l'argent ?|Ag|Ar|Au|At
+Quelle est la formule de l'eau ?|H2O|CO2|O2|HO2
+Quelle couleur obtient-on en mélangeant du bleu et du jaune ?|Du vert|De l'orange|Du violet|Du marron
+Quelle couleur obtient-on en mélangeant du rouge et du jaune ?|De l'orange|Du vert|Du violet|Du rose
+Combien de couleurs compte-t-on dans l'arc-en-ciel ?|7|6|5|8
+Qui a découvert la gravitation, une pomme à l'appui ?|Isaac Newton|Albert Einstein|Galilée|Copernic
+Qui a mis au point le vaccin contre la rage ?|Louis Pasteur|Pierre Curie|Alexander Fleming|Claude Bernard
+Quel savant a découvert la pénicilline ?|Alexander Fleming|Louis Pasteur|Robert Koch|Charles Darwin
+Quelle étoile est la plus proche de la Terre ?|Le Soleil|Sirius|L'étoile Polaire|Bételgeuse
+En combien de temps la Terre tourne-t-elle autour du Soleil ?|Un an|Un mois|Un jour|Dix ans
+Quel est le mois le plus court ?|Février|Avril|Juin|Novembre
+Combien de mois comptent 31 jours ?|7|6|5|8
+Combien y a-t-il de semaines dans une année ?|52|48|50|56
+Combien y a-t-il de grammes dans un kilo et demi ?|1 500|1 050|150|15 000
+Combien de centilitres y a-t-il dans un litre ?|100|10|1 000|50
+Combien font 11 × 11 ?|121|111|112|131
+Combien font 8 × 8 ?|64|56|72|63
+Combien font 100 moins 37 ?|63|73|67|57
+Combien font 20 % de 50 ?|10|5|20|15
+Combien font un demi plus un quart ?|Trois quarts|Un tiers|Deux tiers|Un sixième
+Combien de côtés a un octogone ?|8|6|7|10
+Combien de faces a un dé classique ?|6|8|4|12
+Quel nombre romain s'écrit C ?|100|50|500|1 000
+Quel est le premier nombre premier ?|2|1|3|0
+De quelle ville vient la salade niçoise ?|Nice|Cannes|Toulon|Monaco
+De quelle région vient la choucroute française ?|L'Alsace|La Savoie|L'Auvergne|La Picardie
+De quelle région vient le cassoulet ?|L'Occitanie|La Bretagne|La Lorraine|La Corse
+Avec quel lait fait-on le roquefort ?|Le lait de brebis|Le lait de vache|Le lait de chèvre|Le lait de bufflonne
+De quel pays vient le gouda ?|Les Pays-Bas|La Belgique|La Suisse|Le Danemark
+De quel pays vient la paella ?|L'Espagne|L'Italie|Le Portugal|Le Mexique
+De quel pays viennent les tacos ?|Le Mexique|L'Espagne|Le Chili|Cuba
+De quel pays vient le kimchi ?|La Corée|Le Japon|Le Vietnam|La Chine
+De quel pays vient la soupe phở ?|Le Vietnam|La Thaïlande|La Chine|Les Philippines
+Quel est l'ingrédient principal du tzatziki, avec le yaourt ?|Le concombre|L'aubergine|L'avocat|Le poivron
+De quoi se compose la pâte d'amande, en plus des amandes ?|De sucre|De sel|De farine|De levure
+Quel fromage trouve-t-on dans une fondue savoyarde ?|Le beaufort|Le camembert|Le roquefort|La feta
+Quel légume est la base du gratin dauphinois ?|La pomme de terre|La courgette|Le chou-fleur|Le potiron
+Quel légume orange creuse-t-on à Halloween ?|La citrouille|La carotte|La patate douce|Le potimarron
+Quel légume va dans la ratatouille avec l'aubergine ?|La courgette|Le chou|Le panais|L'endive
+Avec quelle céréale fait-on le risotto ?|Le riz|Le blé|L'orge|Le maïs
+Avec quelle céréale fait-on le pop-corn ?|Le maïs|Le riz|L'avoine|Le seigle
+De quel fruit vient l'huile la plus utilisée en Provence ?|L'olive|La noix|Le raisin|L'avocat
+Quel fruit donne le vin ?|Le raisin|La pomme|La mûre|La prune
+Quelle ville est la capitale des bouchons, ces petits restaurants ?|Lyon|Paris|Lille|Nantes
+Quelle ville est célèbre pour ses calissons ?|Aix-en-Provence|Montélimar|Cambrai|Nancy
+Quelle ville est célèbre pour son nougat ?|Montélimar|Bayonne|Dijon|Tours
+Quelle ville est célèbre pour sa moutarde ?|Dijon|Reims|Orléans|Limoges
+Quelle région produit le champagne ?|La Champagne|La Bourgogne|L'Alsace|Le Bordelais
+Quel cocktail mélange champagne et crème de cassis ?|Le kir royal|Le spritz|Le mimosa|Le bellini
+Quel cocktail mélange champagne et jus d'orange ?|Le mimosa|Le bellini|Le kir royal|Le daïquiri
+Quel alcool trouve-t-on dans un spritz classique, avec l'amer ?|Du prosecco|De la vodka|Du whisky|Du cognac
+Avec quelle plante fait-on la tequila ?|L'agave|La canne à sucre|Le genièvre|Le houblon
+Avec quoi fait-on le rhum ?|La canne à sucre|La pomme de terre|L'orge|Le raisin
+Dans quel jeu peut-on être envoyé en prison sans toucher 20 000 ?|Le Monopoly|La Bonne Paye|Le Trivial Pursuit|Destins
+Dans quel jeu crie-t-on son nom à la dernière carte ?|Uno|Le tarot|La belote|Le rami
+Combien de points vaut un E au Scrabble français ?|1|2|0|3
+Dans quel jeu vidéo capture-t-on Pikachu ?|Pokémon|Zelda|Digimon|Kirby
+Quel hérisson bleu court très vite ?|Sonic|Crash|Knuckles|Rayman
+Dans quel jeu vidéo empile-t-on des briques qui tombent ?|Tetris|Pac-Man|Pong|Snake
+Quelle marque de jouets vient du Danemark ?|Lego|Playmobil|Barbie|Meccano
+Quel réseau social a pour logo un fantôme ?|Snapchat|TikTok|Instagram|WhatsApp
+Quelle entreprise a créé Windows ?|Microsoft|Apple|IBM|Google
+Qui a fondé Facebook ?|Mark Zuckerberg|Bill Gates|Steve Jobs|Jeff Bezos
+De quel pays vient la marque Ferrari ?|L'Italie|L'Allemagne|L'Espagne|La France
+De quel pays vient la marque IKEA ?|La Suède|Le Danemark|La Norvège|La Finlande
+De quel pays vient la marque Toyota ?|Le Japon|La Corée du Sud|La Chine|Les États-Unis
+Quelle marque a pour logo un lion ?|Peugeot|Renault|Citroën|Jaguar
+Quelle marque a pour logo un losange ?|Renault|Citroën|Opel|Peugeot
+Comment dit-on « bonne année » en espagnol ?|Feliz año nuevo|Buon anno|Frohes neues Jahr|Feliz cumpleaños
+Comment dit-on « bonjour » en japonais ?|Konnichiwa|Arigato|Sayonara|Ni hao
+Comment dit-on « merci » en allemand ?|Danke|Bitte|Tschüss|Prost
+Comment dit-on « chien » en anglais ?|Dog|Cat|Duck|Frog
+Que veut dire « ciao » ?|Salut|Merci|Pardon|Santé
+Quel est le féminin de « loup » ?|Louve|Loupe|Louette|Loupiote
+Quel est le pluriel de « bijou » ?|Bijoux|Bijous|Bijoues|Bijouxs
+Comment écrit-on ce qu'on note dans son agenda ?|Rendez-vous|Rendé-vous|Rendez-vou|Rendevous
+Quel est le contraire de « avare » ?|Généreux|Radin|Riche|Timide
+Finis l'expression : « Avoir un chat dans… »|La gorge|Le sac|La poche|Le nez
+Finis l'expression : « Poser un… »|Lapin|Canard|Pigeon|Cochon
+Finis l'expression : « Tomber dans les… »|Pommes|Poires|Fraises|Prunes
+Finis l'expression : « Raconter des… »|Salades|Carottes|Navets|Radis
+Finis l'expression : « Avoir un poil dans… »|La main|La soupe|Le dos|L'oreille
+Finis l'expression : « Mettre les pieds dans… »|Le plat|La soupe|Le beurre|La marmite
+Finis l'expression : « Il pleut des… »|Cordes|Clous|Briques|Tuiles
+Avoir le cafard, c'est être…|Triste|Affamé|En retard|Amoureux
+Finis le proverbe : « Qui vole un œuf vole un… »|Bœuf|Veau|Coq|Mouton
+Finis le proverbe : « L'habit ne fait pas le… »|Moine|Roi|Soldat|Prêtre
+Finis le proverbe : « Pierre qui roule n'amasse pas… »|Mousse|Mouche|Poussière|Feuille
+Finis le proverbe : « Après la pluie, le… »|Beau temps|Soleil|Vent|Printemps
+Finis le proverbe : « Tel père, tel… »|Fils|Frère|Oncle|Chien
+Que risque-t-on en brisant un miroir, dit-on ?|7 ans de malheur|13 ans de malheur|Un an de malheur|3 jours de malheur
+Quel nombre fait peur aux superstitieux ?|13|7|9|21
+Qui apporte les pièces sous l'oreiller en France ?|La petite souris|La fée Clochette|Le lapin|Le marchand de sable
+Quel jour fait-on des blagues avec des poissons ?|Le 1er avril|Le 1er mai|Le 14 février|Le 31 octobre
+Que mange-t-on à la Chandeleur ?|Des crêpes|Des œufs|Une bûche|Une galette
+Quel jour est la fête nationale française ?|Le 14 juillet|Le 8 mai|Le 11 novembre|Le 15 août
+Combien de rennes a le Père Noël, Rodolphe compris ?|9|8|6|12
+De quelle couleur est le nez du renne Rodolphe ?|Rouge|Noir|Vert|Doré
+Combien de coups sonnent à minuit ?|12|24|10|1
+Quelle plante accroche-t-on pour s'embrasser au Nouvel An ?|Le gui|Le houx|Le lierre|Le laurier
+Quelle capitale organise un célèbre feu d'artifice du Nouvel An près de Big Ben ?|Londres|Berlin|Madrid|Rome
+Sur quelle place de New York une boule descend-elle à minuit ?|Times Square|Central Park|Union Square|Wall Street
+Quel pays européen fête le Nouvel An après Paris, à cause du décalage horaire ?|Le Portugal|L'Italie|La Grèce|La Pologne
 `);
 QUIZ.find((x) => x.o[0] === 'Assane Diop').q = 'Quel personnage Omar Sy joue-t-il dans la série Lupin ?';
 QUIZ.find((x) => x.o[0] === "D'Écosse").q = "D'où vient « Auld Lang Syne », chanté à minuit dans beaucoup de pays ?";
@@ -264,6 +566,22 @@ Sciences|Combien de temps environ la lumière du Soleil met-elle pour arriver su
 Musique|Quel compositeur, presque sourd, a écrit la 9e Symphonie avec l'Ode à la joie ?|Beethoven|Mozart|Bach|Chopin
 Musique|Quel instrument a des pédales, des cordes et se joue pincé ?|La harpe|Le piano|Le violoncelle|La guitare
 Musique|Avec quelle chanson Céline Dion a-t-elle gagné l'Eurovision 1988 ?|Ne partez pas sans moi|Pour que tu m'aimes encore|My Heart Will Go On|D'amour ou d'amitié
+Géographie|Quelle est la capitale du Kazakhstan ?|Astana|Almaty|Tachkent|Bakou
+Géographie|Quel est le plus grand lac d'Afrique ?|Le lac Victoria|Le lac Tchad|Le lac Tanganyika|Le lac Malawi
+Histoire|En quelle année Constantinople est-elle prise par les Ottomans ?|1453|1492|1204|1515
+Histoire|En quelle année a eu lieu la bataille de Marignan ?|1515|1415|1610|1572
+Animaux|Combien d'estomacs, ou compartiments, a une vache ?|4|2|3|1
+Animaux|Combien de temps dure environ la gestation d'une éléphante ?|22 mois|9 mois|12 mois|30 mois
+Cinéma|Qui a réalisé Psychose ?|Alfred Hitchcock|Stanley Kubrick|Orson Welles|Billy Wilder
+Cinéma|Quel acteur joue Gladiator dans le film de 2000 ?|Russell Crowe|Mel Gibson|Brad Pitt|Gerard Butler
+Gastronomie|Quelle épice est, au poids, la plus chère du monde ?|Le safran|La vanille|La cardamome|La cannelle
+Gastronomie|Combien de litres contient une bouteille de champagne jéroboam ?|3 litres|1,5 litre|6 litres|9 litres
+Sport|Dans quelle ville ont eu lieu les premiers Jeux olympiques modernes ?|Athènes|Paris|Londres|Rome
+Sport|Combien de temps dure un round de boxe professionnelle masculine ?|3 minutes|2 minutes|5 minutes|4 minutes
+Sciences|Quelle planète est la plus chaude du système solaire ?|Vénus|Mercure|Mars|Jupiter
+Sciences|Quel est le symbole chimique du potassium ?|K|P|Po|Pt
+Musique|De quel pays vient le groupe A-ha ?|La Norvège|La Suède|Le Danemark|L'Islande
+Musique|Quel musicien était surnommé Satchmo ?|Louis Armstrong|Miles Davis|Duke Ellington|Ray Charles
 `.trim().split('\n').map((l) => { const [t, q, ...o] = l.split('|'); return { t, q, o }; });
 
 // « Qui de nous… ? »
@@ -300,6 +618,30 @@ monterait un meuble sans lire la notice, et le raterait ?
 finira la soirée sur la piste de danse ?
 tiendra le moins longtemps ses résolutions de janvier ?
 choisirait le pire cadeau de Noël ?
+se prendrait une porte vitrée en voulant faire son entrée ?
+enverrait un message à la mauvaise personne ?
+parle à ses plantes ?
+aurait le pire tatouage ?
+ferait semblant d'avoir vu le film ?
+mentirait sur son âge ?
+chanterait le plus faux au karaoké ?
+rirait à un enterrement ?
+se ferait expulser d'un musée ?
+garde des sacs dans un sac de sacs ?
+commanderait une salade puis finirait les frites des autres ?
+dirait « on se refait ça vite » sans jamais rappeler ?
+tomberait amoureux d'un personnage de série ?
+ferait demi-tour pour vérifier que la porte est fermée ?
+applaudirait quand l'avion atterrit ?
+pourrait vivre une semaine en pyjama ?
+se battrait avec une imprimante ?
+ferait un discours beaucoup trop long à un mariage ?
+raconte toujours la même histoire ?
+lirait les conditions générales jusqu'au bout ?
+survivrait en mangeant uniquement du fromage ?
+a le rire le plus reconnaissable ?
+se ferait arnaquer par un prince sur Internet ?
+donnerait un surnom à sa voiture ?
 `.trim().split('\n');
 
 // Le bluff : la vraie réponse est toujours authentique. Format : question | vérité | leurres de secours.
@@ -329,6 +671,14 @@ Au Danemark, un célibataire qui fête ses 25 ans risque d'être couvert de…|c
 Au Danemark, au Nouvel An, on porte chance à ses amis en jetant sur leur porte…|de la vaisselle|du poisson|des chaussettes
 En Colombie, au Nouvel An, on fait le tour du quartier avec… pour voyager dans l'année|une valise vide|un coq|des palmes aux pieds
 En Italie, pour avoir de la chance au Nouvel An, on porte…|des sous-vêtements rouges|un collier d'ail|ses chaussures à l'envers
+La nomophobie, c'est la peur…|d'être séparé de son téléphone|des nains de jardin|des prénoms composés
+En anglais, un groupe de corbeaux s'appelle poétiquement…|un meurtre|un orchestre|un enterrement
+En Équateur, à minuit le 31 décembre, on brûle…|des mannequins|des factures|des matelas
+Au Brésil, au Nouvel An, pour attirer la chance, on saute par-dessus…|sept vagues|une chèvre|son frigo
+Des chercheurs ont montré que les vaches ont…|des meilleures amies|des tics de langage|peur des clowns
+En Perse, les talons hauts servaient d'abord à…|tenir dans les étriers|éviter la boue|écraser les scorpions
+Le cœur de la crevette est situé dans…|sa tête|sa queue|ses pattes
+Avant les réveils, en Angleterre, des gens étaient payés pour…|taper aux fenêtres des dormeurs|jeter de l'eau froide|imiter le coq
 `);
 
 // Phrases de départ du téléphone dessiné : absurdes, mais dessinables par n'importe qui.

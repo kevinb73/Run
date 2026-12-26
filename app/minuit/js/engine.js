@@ -62,8 +62,8 @@ export function claim(s, id, seat) {
 export const leave = (s, id) => { if (s.phase === 'lobby') s.players = s.players.filter((p) => p.id !== id); };
 
 function pick(s, all, rng) {
-  // Seul avec des robots, on pioche dans un petit stock d'essai : le reste garde la surprise pour la vraie partie.
-  const list = s.players.filter((p) => !p.bot).length < 2 ? all.filter((_, i) => i % 4 === 0) : all;
+  // Seul avec des robots, on pioche dans une moitié réservée aux essais : le reste garde la surprise pour la vraie partie.
+  const list = s.players.filter((p) => !p.bot).length < 2 ? all.filter((_, i) => i % 2 === 0) : all;
   let free = list.filter((x) => !s.used.includes(key(x)));
   // Tout a été vu : on reprend parmi les plus anciennes.
   if (!free.length) free = [...list].sort((a, b) => s.used.indexOf(key(a)) - s.used.indexOf(key(b))).slice(0, Math.ceil(list.length / 3));
@@ -371,7 +371,7 @@ export function view(s, now) {
 export function botAct(s, now, rng = Math.random, plays = (p) => p.bot) {
   let ch = false;
   for (const p of s.players) {
-    if (!plays(p) || rng() > 0.09) continue;
+    if (!plays(p) || rng() > (s.phase === 'bomb' ? 0.045 : 0.09)) continue;
     const step = s.step, right = rng() < 0.6;
     if (s.phase === 'bomb') {
       if (p.id === s.holder) ch = act(s, p.id, s.passing ? { k: 'pass', to: one(targets(s), rng), step } : { k: 'ans', i: right ? s.q.ok : Math.floor(rng() * s.q.o.length), step }, now, rng) || ch;

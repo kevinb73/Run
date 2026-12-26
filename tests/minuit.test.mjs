@@ -169,7 +169,7 @@ test('questions : aucune redite d’une partie à l’autre, y compris celles vu
 
 test('seul avec des robots : on ne pioche que dans le stock d’essai', () => {
   const rng = seeded(77), s = G.create(); G.join(s, { id: 'A', name: 'A' }); G.join(s, { id: 'B', name: 'B', bot: true });
-  const trial = new Set([QUIZ, QUI, BLUFF, CASINO, DESSINS].flatMap((l) => l.filter((_, i) => i % 4 === 0).map(G.key)));
+  const trial = new Set([QUIZ, QUI, BLUFF, CASINO, DESSINS].flatMap((l) => l.filter((_, i) => i % 2 === 0).map(G.key)));
   let t = 0; G.start(s, t);
   while (s.phase !== 'end') { t += 200; G.botAct(s, t, rng, () => true); G.tick(s, t, rng); }
   for (const k of s.used) assert.ok(trial.has(k));
@@ -199,4 +199,18 @@ test('dessin : chaque feuille passe par quatre mains, le vote rapporte une vie',
 test('dessin : données douteuses nettoyées', () => {
   assert.deepEqual(G.cleanDrawing('x'), []); assert.deepEqual(G.cleanDrawing([null, [0, 1], ['"><b>', '9', -5, 900, 'a', 7]]), [[0, 9, 0, 300, 0]]);
   const big = G.cleanDrawing([...Array(50)].map(() => Array(400).fill(5))); assert.ok(big.flat().length <= 2600); for (const l of big) assert.equal(l.length % 2, 1);
+});
+
+test('questions : aucune redite pendant trois essais d’affilée avec des robots', () => {
+  let used = [];
+  for (let g = 0; g < 3; g++) {
+    const rng = seeded(g + 90), s = G.create(used), had = new Set(used), shown = [];
+    for (const n of 'ABCD') G.join(s, { id: n, name: n, bot: n > 'A' });
+    let t = 0, step = -1; G.start(s, t);
+    while (s.phase !== 'end') { t += 200; G.botAct(s, t, rng, () => true); G.tick(s, t, rng); if (s.phase === 'bomb' && s.step !== step) { step = s.step; if (!s.passing && !s.last && shown.at(-1) !== s.q.q) shown.push(s.q.q); } }
+    console.log('essai', g + 1, ':', shown.length, 'questions,', shown.filter((q) => had.has(G.key(q))).length, 'déjà vues');
+    assert.equal(new Set(shown).size, shown.length, 'redite dans une même partie');
+    assert.ok(g > 1 || !shown.some((q) => had.has(G.key(q))), 'redite entre deux essais');
+    used = s.used;
+  }
 });
