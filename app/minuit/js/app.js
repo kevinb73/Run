@@ -31,7 +31,11 @@ function enter(c, state) {
   leaveRoom();
   code = c; screen = 'game'; v = null; kicked = new Set(); seen = {};
   history.replaceState(null, '', `#${c}`);
-  if (state) { host = state; G.join(host, hello()); publish(); }
+  if (state) {
+    host = state;
+    // Reprise après un rechargement : les autres sont présumés là, le temps qu'ils se manifestent.
+    for (const p of host.players) if (p.on) seen[p.id] = Date.now();
+    G.join(host, hello()); publish(); }
   net = connect(c, state ? onGuest : onHost, (ok) => { online = ok; if (ok) { if (host) publish(); else net?.send(hello()); } draw(); });
   wakeLock(); draw();
 }
