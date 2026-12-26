@@ -62,14 +62,20 @@ export const weekdayOf = (date, i = 0) => {
   return new Date(y, m - 1, d + i).getDay();
 };
 
-/** Temps sur place estimé : par type, et plus long pour les très grands sites (le Louvre n'est pas un musée de quartier). */
-export function baseDuration(cat, links) {
+/**
+ * Temps sur place estimé : par type, et plus long pour les très grands sites (le Louvre n'est pas un musée de quartier).
+ * `p` précise ce qu'on sait du lieu : cité par le guide (`guide`), payant (`fee`), sans visite connue (`facade`).
+ */
+export function baseDuration(cat, links, p = {}) {
+  if (p.facade) return 15;
   if (cat === 'museum') return links >= 100 ? 180 : links >= 40 ? 120 : 90;
-  if (cat === 'castle') return links >= 80 ? 180 : links >= 25 ? 100 : 75;
+  if (cat === 'castle' && p.guide != null && p.fee !== 'Payant' && !p.hours && links < 80) return 60; // le Sénat, le Palais-Royal : façade et cour
+  if (cat === 'castle') return links >= 80 ? 180 : links >= 40 ? 150 : links >= 25 ? 100 : 75;
   if (cat === 'ruins') return links >= 60 ? 150 : 45;
-  if (cat === 'church') return links >= 60 ? 60 : 25;
-  if (cat === 'monument') return links >= 90 ? 90 : 30; // tour Eiffel, Empire State : on y monte
-  if (cat === 'park') return links >= 60 ? 90 : 45;
+  if (cat === 'church') return links >= 60 ? 60 : p.guide && p.fee === 'Payant' ? 40 : 25;
+  if (cat === 'monument') return links >= 90 ? 90 : p.guide && p.fee === 'Payant' ? 45 : 30; // tour Eiffel, Empire State : on y monte
+  if (cat === 'park') return links >= 60 ? 90 : p.guide ? 60 : 45;
+  if (cat === 'square') return p.guide && links >= 20 ? 45 : CATS.square.dur;
   return CATS[cat].dur;
 }
 
@@ -84,14 +90,61 @@ export function markGems(pool) {
   return pool;
 }
 
+const HOST = /^(museum|castle|church|culture|ruins)$/;
+/**
+ * Regroupe ce qui se visite d'un seul tenant : la Giralda avec sa cathédrale, les temples avec le Forum romain.
+ * `links` : couples [partie, ensemble] ; le plus connu des deux doit être l'ensemble, et la partie s'y trouver vraiment
+ * (sauf troisième valeur vraie : accès commun vérifié).
+ */
+export function bundle(pool, links) {
+  const by = new Map(pool.map((p) => [p.id, p]));
+  const inside = new Map();
+  for (const [a, b, sure] of links) {
+    const [p, host] = [by.get(a), by.get(b)];
+    if (!p || !host || p === host || /^(hood|bridge)$/.test(host.cat) || p.cat === 'hood' || (p.cat === 'museum' && /^(square|park)$/.test(host.cat)) || (!sure && p.links > host.links * 1.1)) continue;
+    const m = meters(p, host);
+    if (sure || m <= 120 || (m <= 400 && host.links >= 40 && (HOST.test(host.cat) || (host.cat === 'square' && host.links >= 60)))) inside.set(p.id, host.id);
+  }
+  // plusieurs musées sous un même toit (palais de Chaillot) : autant de billets, donc autant de visites
+  for (const h of new Set(inside.values())) {
+    const own = [...inside].filter(([id, to]) => to === h && by.get(id).cat === 'museum');
+    if (by.get(h).cat !== 'museum' && own.length > 1) for (const [id] of own) inside.delete(id);
+  }
+  const top = (id, n = 0) => (inside.has(id) && n < 5 ? top(inside.get(id), n + 1) : id);
+  const out = pool.filter((p) => top(p.id) === p.id);
+  for (const p of out) {
+    const parts = pool.filter((q) => q !== p && top(q.id) === p.id).sort((a, b) => b.links - a.links);
+    if (!parts.length) continue;
+    const [star] = parts;
+    if (parts.filter((q) => /ruins|church|monument/.test(q.cat)).length >= 6 && p.cat === 'square') { p.cat = 'ruins'; p.dur = baseDuration('ruins', p.links); } // un forum antique
+    if (p.cat === 'monument' && parts.some((q) => q.cat === 'museum')) p.dur = Math.max(p.dur, 75);
+    else if (star.links >= 25 && p.cat !== 'square') p.dur += Math.min(45, Math.round(star.dur / 5) * 5);
+    p.parts = parts.map((q) => q.id);
+    p.with = parts.slice(0, 4).map((q) => q.name);
+    if (star.links >= 25 && star.links >= p.links * 0.65) { p.name = `${p.name} et ${star.name}`; p.with = p.with.slice(1); }
+    p.guide = Math.max(p.guide ?? -1, ...parts.map((q) => q.guide ?? -1));
+    if (p.guide < 0) delete p.guide;
+  }
+  return out;
+}
+
 const liked = (p, likes) => (!likes?.length ? 1 : likes.includes(CATS[p.cat].like) ? 1.5 : 0.6);
 
-/** Notoriété : nombre de langues de Wikipédia qui parlent du lieu (échelle log). */
-export const classicScore = (p, likes) => Math.log2(1 + p.links) * CATS[p.cat].w * liked(p, likes);
+/**
+ * Intérêt pour un visiteur, au-delà de la notoriété : un lieu cité par le guide de voyage passe devant ; là où le guide couvre
+ * la ville (`guide` vaut 0 pour les absents), un lieu qu'il ignore recule, et plus encore si aucune visite n'est connue.
+ */
+export const appeal = (p) => (p.facade ? 0.3 : p.guide ? (p.guide > 1 ? 1.5 : 1.3) * (p.cat === 'culture' && p.fee !== 'Payant' ? 0.5 : 1) : p.guide === 0 ? (p.links >= 60 ? 0.9 : p.cat === 'culture' || p.gem ? 0.4 : 0.6) : 1);
+
+/** Un quartier que le guide recommande vaut une vraie visite. */
+const weight = (p) => (p.cat === 'hood' && p.guide ? 0.95 : CATS[p.cat].w);
+
+/** Notoriété (nombre de langues de Wikipédia, échelle log) pondérée par l'intérêt. */
+export const classicScore = (p, likes) => Math.log2(1 + p.links + (p.guide ? 10 * p.guide : 0)) * weight(p) * liked(p, likes) * appeal(p);
 
 /** Intérêt d'une pépite : lieu documenté et du type qui se découvre bien en flânant. */
 export const gemScore = (p, likes) => (1 + (p.img ? 1.5 : 0) + (p.wiki ? 1 : 0) + (p.desc ? 0.5 : 0) + (p.web ? 0.4 : 0)
-  + (p.hours ? 0.4 : 0) + Math.log2(1 + p.links) * 0.4) * CATS[p.cat].gem * liked(p, likes);
+  + (p.hours ? 0.4 : 0) + (p.guide ? 1.5 + p.guide : 0) + Math.log2(1 + p.links) * 0.4) * CATS[p.cat].gem * liked(p, likes) * appeal(p);
 
 export const score = (p, likes) => (p.gem ? gemScore(p, likes) : classicScore(p, likes) + 2);
 
@@ -340,7 +393,7 @@ function fill(day, hotel, pace, wd, candidates, likes, mix) {
   const over = ticketOver(day, hotel, pace, wd);
   const strict = !day.stops.some((p) => p.booked);
   const near = (p) => Math.min(...[hotel, ...day.stops].map((q) => meters(p, q)));
-  const ranked = candidates.map((p) => ({ p, s: (score(p, likes) * (p.gem ? 0.5 + ratio : 1.5 - ratio)) / (1 + near(p) / 800) }))
+  const ranked = candidates.filter((p) => !p.facade).map((p) => ({ p, s: (score(p, likes) * (p.gem ? 0.5 + ratio : 1.5 - ratio)) / (1 + near(p) / 800) }))
     .sort((a, b) => b.s - a.s).slice(0, 25);
   for (const { p } of ranked) {
     if (day.stops.length >= maxStops(day, pace)) break;
@@ -352,7 +405,7 @@ function fill(day, hotel, pace, wd, candidates, likes, mix) {
 }
 
 /** Valeur d'une visite pour arbitrer entre deux lieux : proportionnelle à sa notoriété, un géant vaut plusieurs petits. */
-const worth = (p, likes) => (1 + p.links) * CATS[p.cat].w * liked(p, likes);
+const worth = (p, likes) => (1 + p.links + (p.guide ? 8 * p.guide : 0)) * weight(p) * liked(p, likes) * appeal(p);
 
 /**
  * Recase les incontournables écartés faute de place : chacun est essayé dans chaque journée, quitte à y remplacer des lieux
@@ -365,7 +418,7 @@ function rescue(days, open, trip, only = null) {
   for (let round = 0; round < 2; round++) {
     let moved = false;
     const planned = used(days);
-    const musts = available({ ...trip, days: [] }).filter((p) => !p.gem && p.cat !== 'bridge' && (!only || only.has(p.id))).sort((a, b) => worth(b, likes) - worth(a, likes)).slice(0, total);
+    const musts = available({ ...trip, days: [] }).filter((p) => !p.gem && !p.facade && p.cat !== 'bridge' && (!only || only.has(p.id))).sort((a, b) => worth(b, likes) - worth(a, likes)).slice(0, total);
     for (const [rank, p] of musts.entries()) {
       if (planned.has(p.id)) continue;
       let best = null;
@@ -411,7 +464,10 @@ function regroup(days, open, trip) {
   const memo = new Map();
   const cost = (stops) => {
     const key = stops.map((p) => p.id).sort().join();
-    if (!memo.has(key)) memo.set(key, legs(hotel, orderStops(hotel, stops)));
+    if (!memo.has(key)) { // deux lieux au même endroit le même jour : on n'y revient pas
+      const pairs = stops.reduce((n, p, i) => n + stops.slice(i + 1).filter((q) => meters(p, q) < 250).length, 0);
+      memo.set(key, legs(hotel, orderStops(hotel, stops)) - pairs * 14);
+    }
     return memo.get(key);
   };
   const shut = (s) => s.items.filter((x) => x.warn).length;
@@ -466,7 +522,7 @@ export function closeBy(trip, i) {
     const x = look(p, 10);
     return x && { ...x, day: j, saves: legs(trip.hotel, d.stops) - legs(trip.hotel, d.stops.filter((q) => q !== p)) - x.more };
   }))).filter((x) => x && x.saves >= 5).sort((a, b) => b.saves - a.saves).slice(0, 2);
-  const extra = available(trip).filter((p) => p.cat !== 'bridge' && (p.links >= 12 || (p.gem && p.img && p.desc))).sort((a, b) => score(b, trip.likes) - score(a, trip.likes)).slice(0, 80).map((p) => look(p, 6)).find(Boolean);
+  const extra = available(trip).filter((p) => p.cat !== 'bridge' && !p.facade && (p.links >= 12 || (p.gem && p.img && p.desc))).sort((a, b) => score(b, trip.likes) - score(a, trip.likes)).slice(0, 80).map((p) => look(p, 6)).find(Boolean);
   return extra ? [...planned, { ...extra, day: -1 }] : planned;
 }
 
@@ -602,7 +658,7 @@ export function planTrip(trip) {
   const open = days.map((_, i) => i).filter((i) => !away.has(i));
   const caps = open.map((i) => Math.max(0, maxStops(days[i], pace) - days[i].stops.length));
   const slots = Math.max(0, caps.reduce((a, b) => a + b, 0) - kept.length);
-  const free = available({ ...trip, days: [{ stops: kept }, ...days] });
+  const free = available({ ...trip, days: [{ stops: kept }, ...days] }).filter((p) => !p.facade); // une façade ne prend pas la place d'une visite
   const nbGems = Math.round(slots * MIXES[mix].gems);
   const top = pick(free.filter((p) => !p.gem), slots - nbGems, (p) => classicScore(p, likes) / (1 + meters(hotel, p) / 30000), kept, trip.nbDays);
   const anchors = [hotel, ...top, ...kept];
@@ -697,6 +753,23 @@ export function excursions(trip, limit = 12) {
   }
   const inPool = new Set(trip.pool.map((p) => p.id));
   return out.filter((p) => !planned.has(p.id) && !trip.banned.includes(p.id) && !inPool.has(p.id)).slice(0, limit);
+}
+
+/** Remplace les lieux connus de la ville par une liste plus à jour, puis refait le programme : choix faits à la main et billets restent. */
+export function refresh(trip, pool) {
+  const host = new Map(pool.flatMap((p) => (p.parts ?? []).map((id) => [id, p])));
+  const by = new Map(pool.map((p) => [p.id, p]));
+  const seen = new Set();
+  const days = trip.days.map((d) => ({ ...d, stops: d.stops.flatMap((p) => {
+    const q = p.booked ? by.get(p.id) : by.get(p.id) ?? host.get(p.id); // un billet garde son lieu exact
+    const id = q?.id ?? p.id;
+    if (seen.has(id)) return [];
+    seen.add(id);
+    if (!q) return [p];
+    const { at, booked, pinned, mine, far } = p;
+    return [Object.assign({ ...q }, ...Object.entries({ at, booked, pinned, mine, far }).filter(([, v]) => v !== undefined).map(([k, v]) => ({ [k]: v })))];
+  }) }));
+  return planTrip({ ...trip, days, pool });
 }
 
 /** Change le rythme d'une seule journée : allège ou étoffe sans toucher aux autres. */

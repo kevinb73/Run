@@ -1,6 +1,7 @@
 // Sources ouvertes, sans clé : Photon (adresses), Overpass / OpenStreetMap (lieux), Wikidata (notoriété, photos), Wikipédia (textes).
-import { CATS, baseDuration, inCity, markGems, meters } from './engine.js';
+import { CATS, baseDuration, bundle, inCity, markGems, meters } from './engine.js';
 import { toFood } from './food.js';
+import { applyGuide, fetchGuide, guideHoods } from './guide.js';
 import { kindOf } from './kinds.js';
 
 const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
@@ -108,6 +109,7 @@ export function toPlaces(elements) {
     out.push({
       id: q || `${e.type[0]}${e.id}`, q, key, name, lat, lon, cat, dur: CATS[cat].dur, links: 0,
       osm: `${e.type[0]}${e.id}`, addr: [t['addr:street'] && [t['addr:housenumber'], t['addr:street']].filter(Boolean).join(' '), t['addr:street'] && [t['addr:postcode'], t['addr:city']].filter(Boolean).join(' ')].filter(Boolean).join(', '),
+      open: !!(t.opening_hours || t.fee || /^(museum|attraction|gallery|viewpoint|zoo|aquarium|theme_park)$/.test(t.tourism || '')),
       hours: t.opening_hours || '', web: webUrl(t.website || t['contact:website']), fee: t.fee === 'no' ? 'Gratuit' : t.fee === 'yes' ? 'Payant' : '',
       pre: (t.wikipedia ? 3 : 0) + (t.tourism === 'attraction' || t.tourism === 'museum' ? 2 : 0) + (t.heritage ? 1 : 0)
         + (t.opening_hours ? 1 : 0) + (t.website ? 1 : 0) + Math.min(3, Object.keys(t).filter((k) => k.startsWith('name:')).length / 4),
@@ -182,6 +184,7 @@ ${INFO_WHERE}
       for (const b of data.results.bindings) {
         const p = byQ.get(b.i.value.split('/').pop());
         if (!p) continue;
+        if (p.lat == null && b.at) [p.lon, p.lat] = b.at.value.match(/-?[\d.]+/g).map(Number);
         if (isHere(b.at?.value, p)) Object.assign(p, infoOf(b, p.name));
         else Object.assign(p, { id: p.osm, q: '' }); // la fiche décrit autre chose : on garde le nom de la carte
       }
@@ -213,7 +216,7 @@ const TYPES = {
   museum: 'Q33506 Q207694 Q17431399 Q16735822 Q2087181', gallery: 'Q1007870', castle: 'Q23413 Q16560 Q57831 Q751876 Q53536964 Q1785071',
   church: 'Q16970 Q2977 Q120560 Q44613 Q160742 Q32815 Q34627 Q56242215 Q1088552 Q317557 Q5393308 Q845945 Q427287 Q842402 Q199451 Q132834 Q697295', square: 'Q174782', market: 'Q330284 Q219760 Q385870',
   monument: 'Q4989906 Q12518 Q82117 Q483453 Q39715 Q143912 Q1930585 Q57346 Q474 Q13218676', ruins: 'Q839954 Q109607', viewpoint: 'Q6017969', bridge: 'Q12280',
-  park: 'Q22698 Q1107656 Q167346 Q22746', beach: 'Q40080', fun: 'Q194195', zoo: 'Q43501 Q2281788', culture: 'Q24354 Q153562 Q7075 Q3469910', street: 'Q219423', attraction: 'Q570116',
+  park: 'Q22698 Q1107656 Q167346 Q22746', beach: 'Q40080', fun: 'Q194195', zoo: 'Q43501 Q2281788', culture: 'Q24354 Q153562 Q7075 Q3469910', street: 'Q219423', attraction: 'Q570116 Q1193438 Q166118',
 };
 // Types trop courants pour être tous proposés : gratte-ciel, sommets, rues… seulement les très célèbres.
 const FAMOUS = [['monument', 48, 'Q11303 Q1021645 Q18142 Q7886778'], ['mount', 25, 'Q8502 Q54050'], ['avenue', 52, 'Q79007 Q7543083 Q21000333']];
@@ -246,7 +249,9 @@ ${INFO_WHERE}
     const cats = b.types.value.split(' ').map((t) => CAT_OF.get(t));
     const cat = [...Object.keys(TYPES), 'mount', 'avenue'].find((k) => cats.includes(k)); // du plus précis au plus vague
     const [x, y] = b.at.value.match(/-?[\d.]+/g).map(Number);
-    return { ...infoOf(b), id: q, q, lat: y, lon: x, cat, dur: CATS[cat].dur, hours: '', web: '', fee: '', pre: 0 };
+    const types = b.types.value.split(' ');
+    const own = types.includes('Q1193438') ? { cat: 'attraction', stay: 60 } : types.includes('Q166118') ? { stay: 60 } : {}; // arènes, archives
+    return { ...infoOf(b), id: q, q, lat: y, lon: x, cat, dur: CATS[cat].dur, hours: '', web: '', fee: '', pre: 0, ...own };
   });
 }
 
@@ -327,7 +332,7 @@ export function merge(wiki, osm) {
     const w = byId.get(p.id);
     if (!w) { byId.set(p.id, p); continue; }
     const cat = w.cat === 'attraction' ? p.cat : w.cat;
-    byId.set(p.id, { ...w, name: w.name || p.name, cat, dur: CATS[cat].dur, hours: p.hours, web: p.web, fee: p.fee, pre: p.pre, addr: p.addr });
+    byId.set(p.id, { ...w, name: w.name || p.name, cat, dur: CATS[cat].dur, hours: p.hours, web: p.web, fee: p.fee, pre: p.pre, addr: p.addr, open: p.open });
   }
   return [...byId.values()];
 }
@@ -357,6 +362,7 @@ export function dedupe(pool) {
   return out;
 }
 
+const ONE_WAY_IN = [['Q2943', 'Q182955', true]]; // la chapelle Sixtine ne se visite que par les musées du Vatican
 /** Sites atteints seulement par un bateau : traversée, contrôles et visite comptés ensemble. */
 const ON_ISLAND = { Q9202: 210 }; // statue de la Liberté
 
@@ -376,29 +382,71 @@ export async function fetchKnown(spot, radius = 5000) {
 }
 
 /** Tous les lieux intéressants autour du logement. */
-export async function fetchPlaces(hotel, radius, onStep = () => {}, home = null) {
+export async function fetchPlaces(hotel, radius, onStep = () => {}, home = null, date = null) {
   onStep('Recherche des lieux autour de ton logement');
-  const [map, famous, ...wikis] = await Promise.allSettled([fromOsm(hotel, radius), once(askFamous, hotel, reach(radius), 'en'), ...around(hotel, radius, ['fr', 'en'])]);
+  const month = date ? +date.slice(5, 7) - 1 : null;
+  const [map, book, hoods, famous, ...wikis] = await Promise.allSettled([fromOsm(hotel, radius), fetchGuide(hotel, month), fetchHoods(hotel, radius), once(askFamous, hotel, reach(radius), 'en'), ...around(hotel, radius, ['fr', 'en'])]);
   const failed = [famous, ...wikis].some((r) => r.status === 'rejected');
   const osm = map.status === 'fulfilled';
   const wiki = withFamous(unique(wikis.flatMap((r) => r.value ?? [])), famous.value ?? []);
   if (!osm && wikis.every((r) => r.status === 'rejected')) throw wikis[0].reason;
   const merged = merge(wiki, osm ? toPlaces(map.value) : []);
-  const all = reach(radius) > radius ? inCity(merged, hotel, home) : merged;
+  const guide = book.value ?? [{ places: [], bold: [] }, { places: [], bold: [] }];
+  const have = new Set(merged.map((p) => p.id));
+  const extra = [...new Map([...guide[0].places, ...guide[1].places].filter((x) => x.see && x.q && !have.has(x.q) && (x.lat == null || meters(x, hotel) < reach(radius))).map((x) => [x.q, x])).values()]
+    .map((x) => { const cat = kindByName(`${x.name} ${x.alt}`); return { id: x.q, q: x.q, osm: `g${x.q}`, name: x.name, lat: x.lat, lon: x.lon, cat, dur: CATS[cat].dur, links: 0, hours: '', web: '', fee: '', pre: 50 }; });
+  const all = [...(reach(radius) > radius ? inCity(merged, hotel, home) : merged), ...extra];
   onStep(`${all.length} lieux trouvés, tri des plus intéressants`);
   const known = all.filter((p) => p.links);
   const partial = all.filter((p) => p.q && !p.links).sort((a, b) => b.pre - a.pre).slice(0, 400);
   const unknown = all.filter((p) => !p.q).sort((a, b) => b.pre - a.pre).slice(0, 80);
   const rated = await enrich(partial);
   if (!rated) partial.forEach((p) => { p.links ||= Math.round(p.pre * 3); }); // notoriété indisponible : indices OSM
-  const pool = dedupe([...known, ...partial, ...unknown].filter((p) => p.name && visitable(p)));
-  for (const p of pool) p.dur = ON_ISLAND[p.id] ?? baseDuration(p.cat, p.links);
+  const found = dedupe([...known, ...partial, ...unknown].filter((p) => p.name && p.lat != null && meters(p, hotel) <= reach(radius) * 1.2 && visitable(p)));
+  const listed = applyGuide(found, guide);
+  const covered = listed >= 10; // le guide couvre vraiment cette ville : son silence veut dire quelque chose
+  for (const p of found) {
+    if (covered && !p.guide) p.guide = 0;
+    if (p.cat === 'attraction' && p.fee !== 'Payant' && /^(biblioth[eè]que|biblioteca|library)\b/i.test(p.name)) p.cat = 'culture';
+    p.facade = p.guide === 0 && !p.open && !p.hours && !p.fee && p.links < 40 && /^(castle|culture)$/.test(p.cat);
+    p.dur = ON_ISLAND[p.id] ?? (p.stay && !p.facade ? p.stay : baseDuration(p.cat, p.links, p));
+  }
+  const said = found.flatMap((h) => (h.has ?? []).flatMap((n) => found.filter((p) => p !== h && meters(p, h) < 300 && sameName(p.name, n)).map((p) => [p.id, h.id])));
+  const pool = bundle(found, [...ONE_WAY_IN, ...said, ...await fetchParts(found).catch(() => [])]);
+  for (const h of guideHoods(hoods.value ?? [], guide)) if (!pool.some((p) => p.id === h.id || (p.cat === 'hood' && sameName(p.name, h.name)))) pool.push({ ...h, dur: baseDuration('hood', h.links) });
   markGems(pool);
   // On garde les plus connus et les meilleures pépites : assez de choix, sans saturer le stockage du téléphone.
   const richness = (p) => (p.img ? 2 : 0) + (p.wiki ? 1 : 0) + (p.desc ? 1 : 0) + CATS[p.cat].gem * 2 + p.pre / 10;
   const top = pool.filter((p) => !p.gem).sort((a, b) => b.links - a.links).slice(0, 150);
   const gems = pool.filter((p) => p.gem).sort((a, b) => richness(b) - richness(a)).slice(0, 180);
-  return { rated: rated && !failed, osm, places: [...top, ...gems].map(({ q, key, pre, osm: _, addr, ...p }) => (addr ? { ...p, addr } : p)) };
+  return { rated: rated && !failed, osm, places: [...top, ...gems].map(({ q, key, pre, osm: _, addr, facade, open, stay, has, ...p }) => ({ ...p, ...(addr ? { addr } : {}), ...(facade ? { facade } : {}) })), guided: covered };
+}
+
+const KIND_WORDS = [['museum', /museum|museo|mus[ée]e|museu|archiv|galler/i], ['church', /cathedral|church|iglesia|[ée]glise|chiesa|igreja|basili|chapel|capilla|convent|monaster/i], ['castle', /palac|palais|palazzo|castle|castillo|ch[âa]teau|castelo|alc[áa]zar/i], ['park', /park|parque|parc|jard[ií]n|garden|giardin/i], ['market', /market|mercado|march[ée]|mercato/i], ['square', /plaza|square|piazza|pra[çc]a/i], ['viewpoint', /viewpoint|mirador|miradouro|belv/i]];
+const kindByName = (n) => KIND_WORDS.find(([, re]) => re.test(n))?.[0] ?? 'attraction';
+const sameName = (a, b) => { const [x, y] = [words(a), words(b)]; return x.length > 0 && y.length > 0 && (x.every((w) => y.includes(w)) || y.every((w) => x.includes(w))); };
+
+/** Couples [partie, ensemble] entre ces lieux : la Giralda fait partie de la cathédrale. */
+async function fetchParts(places) {
+  const ids = places.filter((p) => /^Q\d+$/.test(p.id) && p.links >= 3).map((p) => p.id).slice(0, 400);
+  const known = new Set(ids);
+  const data = await sparql(`SELECT DISTINCT ?a ?b WHERE { VALUES ?a { ${ids.map((q) => `wd:${q}`).join(' ')} } ?a wdt:P361|wdt:P276 ?b. }`);
+  return data.results.bindings.map((b) => [b.a.value.split('/').pop(), b.b.value.split('/').pop()]).filter(([, b]) => known.has(b));
+}
+
+/** Quartiers autour du centre, avec leurs noms ; seuls ceux que le guide met en avant seront retenus. */
+async function fetchHoods({ lat, lon }, radius) {
+  const data = await sparql(`SELECT ?i (SAMPLE(?c) AS ?at) (SAMPLE(?s) AS ?n) (GROUP_CONCAT(DISTINCT ?x; separator="|") AS ?names) ${INFO} WHERE {
+SERVICE wikibase:around { ?i wdt:P625 ?c. bd:serviceParam wikibase:center "Point(${lon.toFixed(4)} ${lat.toFixed(4)})"^^geo:wktLiteral; wikibase:radius "${Math.min(4, radius / 1000)}". }
+VALUES ?t { wd:Q123705 wd:Q2983893 wd:Q75135432 wd:Q1523821 wd:Q3240715 } ?i wdt:P31 ?t; wikibase:sitelinks ?s; rdfs:label ?x. FILTER(?s >= 2 && LANG(?x) IN ("fr", "en", "es", "it", "pt", "de"))
+${INFO_WHERE}
+} GROUP BY ?i`);
+  return data.results.bindings.map((b) => {
+    const [x, y] = b.at.value.match(/-?[\d.]+/g).map(Number);
+    const id = b.i.value.split('/').pop();
+    const names = b.names.value.split('|');
+    return { ...infoOf(b, names[0]), id, lat: y, lon: x, cat: 'hood', names, hours: '', web: '', fee: '' };
+  });
 }
 
 /** Station de métro, tram ou train la plus proche (1,2 km), seulement si Wikidata la déclare en service : les projets y figurent aussi. */

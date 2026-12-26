@@ -10,6 +10,7 @@ const num = (v, min, max) => (typeof v === 'number' && Number.isFinite(v) && v >
 const url = (v) => { const s = text(v, 1000); return /^https?:\/\//i.test(s) ? s : ''; };
 const isDate = (v) => typeof v === 'string' && /^20\d\d-\d\d-\d\d$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().startsWith(v);
 const listOf = (v, n) => (Array.isArray(v) ? v.slice(0, n) : []);
+const some = (l) => (l.length ? l : null);
 const opt = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v != null && v !== false && v !== ''));
 
 function cleanSpot(s) {
@@ -24,7 +25,7 @@ function cleanPlace(p) {
   const at = num(p.at, 0, 1439);
   return {
     id: text(p.id, 60), name: text(p.name), lat, lon, cat: p.cat, dur: num(p.dur, 5, 720) ?? CATS[p.cat].dur, links: num(p.links, 0, 1000) ?? 0, gem: p.gem === true,
-    desc: text(p.desc, 400), hours: text(p.hours, 400), img: url(p.img), web: url(p.web), wiki: url(p.wiki), fee: ['Gratuit', 'Payant'].includes(p.fee) ? p.fee : '',
+    desc: text(p.desc, 400), ...opt({ guide: num(p.guide, 0, 2), facade: p.facade === true, with: some(listOf(p.with, 4).map((x) => text(x)).filter(Boolean)), parts: some(listOf(p.parts, 60).filter((x) => /^Q\d+$/.test(x))) }), hours: text(p.hours, 400), img: url(p.img), web: url(p.web), wiki: url(p.wiki), fee: ['Gratuit', 'Payant'].includes(p.fee) ? p.fee : '',
     ...opt({ mine: num(p.mine, 5, 720), pinned: p.pinned === true, far: p.far === true }), ...(at == null ? {} : { at }),
     ...(p.booked && typeof p.booked === 'object' ? { booked: { date: isDate(p.booked.date) ? p.booked.date : '', at: num(p.booked.at, 0, 1439) } } : {}),
   };

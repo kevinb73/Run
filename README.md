@@ -25,6 +25,7 @@ selon le rythme (tranquille, équilibré, cadencé) et la part de lieux peu tour
 - `js/hours.js` : horaires d'ouverture OSM ; en cas de doute, « inconnu ».
 - `js/food.js` : idées pour les pauses (OSM : cuisine, terrasse, horaires ; pas d'avis ni de prix).
 - `js/pdf.js` : programme en PDF, fabriqué sur le téléphone (jsPDF, police DejaVu).
+- `js/guide.js` : guide libre Wikivoyage, qui fait passer devant ce qui se visite vraiment (horaires, prix, quartiers).
 - `js/booking.js` : billets et réservations. `js/weather.js` : prévisions Open-Meteo et échange de journées.
 - `js/share.js` : copie dans un lien, sauvegarde en fichier. `js/sync.js` : voyages partagés, chiffrés sur le téléphone et fusionnés jour par jour ; service dans `server/flane/` (fonction et table Supabase, déployées à la main).
 - `js/api.js` : Photon/Nominatim (adresses), Wikidata + Wikipédia (notoriété, photos), OpenStreetMap (horaires, petits lieux). Une source en panne n'empêche pas de créer un planning.
