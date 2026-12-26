@@ -27,10 +27,41 @@ function parseTimes(txt) {
   return out;
 }
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const DATE = `(?:${MONTHS.join('|')})(?: \\d{1,2})?`;
+const SEASON = new RegExp(`^(${DATE}(?:-(?:${DATE}|\\d{1,2}))?(?:,${DATE}(?:-(?:${DATE}|\\d{1,2}))?)*)(?::? |:|$)(.*)$`);
+
+/**
+ * Horaires valables à une date ('2027-03-10') : ne garde que les règles de la saison (« Oct-Mar: … »).
+ * '' si une partie n'est pas comprise, 'off' si le lieu est fermé en cette saison.
+ */
+export function atDate(spec, date) {
+  const clean = (spec || '').split('||')[0].replace(/"[^"]*"/g, '').replace(/\s*([,-])\s*/g, '$1').replace(/\s+/g, ' ').trim();
+  const [, month, day] = (date || '').split('-').map(Number);
+  const now = month * 100 + day;
+  const at = (txt, end) => { const [m, d] = txt.split(' '); return (MONTHS.indexOf(m) + 1) * 100 + (d ? +d : end ? 31 : 1); };
+  const out = [];
+  let seasonal = false;
+  for (const rule of clean.split(';').map((r) => r.trim()).filter(Boolean)) {
+    if (/^(?:easter|PH|SH)\b(?!,)/.test(rule)) continue; // jours fériés seuls
+    const m = SEASON.exec(rule);
+    if (!m) { out.push(rule); continue; }
+    if (!date) return '';
+    const spans = m[1].split(',').map((x) => { const [a, b] = x.split('-'); return [at(a), b ? at(/^\d/.test(b) ? `${a.split(' ')[0]} ${b}` : b, true) : at(a, true)]; });
+    if (spans.every(([a, b]) => a === b)) continue; // un jour précis (« Dec 25 off ») : pas une saison
+    seasonal = true;
+    if (spans.some(([a, b]) => (a <= b ? now >= a && now <= b : now >= a || now <= b))) out.push(m[2] || '24/7');
+  }
+  const res = out.join('; ');
+  if (!res) return seasonal ? 'off' : '';
+  return hoursFor(res, 1) ? res : '';
+}
+
 /** Horaires pour un jour de semaine : [[début, fin], …] en minutes, [] si fermé, null si inconnu. */
 export function hoursFor(spec, weekday) {
   if (!spec || weekday == null) return null;
-  const clean = spec.trim().replace(/\s*([,-])\s*/g, '$1').replace(/\s+/g, ' ');
+  const clean = spec.trim().replace(/\s*([,-])\s*/g, '$1').replace(/\s+/g, ' ')
+    .replace(/(\d\d:\d\d|off),(?=(?:Mo|Tu|We|Th|Fr|Sa|Su|PH)\b)/g, '$1;');
   if (clean === '24/7') return [[0, 1440]];
   let result = null;
   let understood = false;
@@ -48,11 +79,11 @@ export function hoursFor(spec, weekday) {
   return understood ? (result ?? []) : null;
 }
 
-/** Peut-on visiter à partir de `at` ? Il faut pouvoir y passer au moins les trois quarts du temps prévu. { state: 'open' | 'closed' | 'unknown', opensAt? } */
+/** Peut-on visiter à partir de `at` ? Il faut pouvoir y passer presque tout le temps prévu : la dernière entrée précède la fermeture. { state: 'open' | 'closed' | 'unknown', opensAt? } */
 export function visitState(spec, weekday, at, dur) {
   const h = hoursFor(spec, weekday);
   if (!h) return { state: 'unknown' };
-  if (h.some(([a, b]) => at >= a && at + Math.max(Math.min(dur, 30), dur * 0.75) <= b)) return { state: 'open' };
+  if (h.some(([a, b]) => at >= a && at + Math.max(Math.min(dur, 30), dur * 0.9) <= b)) return { state: 'open' };
   const next = h.find(([a]) => a > at);
   return { state: 'closed', opensAt: next?.[0], allDay: h.length === 0 };
 }

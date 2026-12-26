@@ -39,7 +39,12 @@ const legText = (l) => (l.mode === 'walk' ? `${l.min} min à pied` : `Environ ${
 const dayDate = (date, i, opt) => { const [y, m, d] = date.split('-').map(Number); return new Date(y, m - 1, d + i).toLocaleDateString('fr-FR', opt).replace(/\b1 (?=\p{L}{3})/u, '1er '); };
 const thumb = (p) => (p.img ? `<img src="${esc(p.img)}" alt="" loading="lazy">` : '<span class="ph"></span>');
 /** Ce que c'est, en clair : le type de lieu, puis sa description. */
-const what = (p) => `${p.gem ? '<span class="gem">Pépite</span> ' : ''}<span class="muted small what">${CATS[p.cat].label}${p.desc && p.cat !== 'custom' ? ` : ${esc(p.desc)}` : ''}</span>${p.facade ? '<span class="small muted what">Vue de l\'extérieur</span>' : ''}`;
+// Version des règles de choix, notée dans chaque voyage : avec ou sans guide. En dessous, l'app propose d'améliorer le programme.
+const [UNCOVERED, COVERED] = [3, 4];
+const long = (s) => new Set(s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []);
+/** Nom affiché sur place, s'il ne se devine pas depuis le nom français (Tour de l'Argent : Torre de la Plata). */
+const local = (p) => (p.local && ![...long(p.local)].some((w) => long(p.name).has(w)) ? `<span class="small what">Sur place : ${esc(p.local)}</span>` : '');
+const what = (p) => `${p.gem ? '<span class="gem">Pépite</span> ' : ''}<span class="muted small what">${CATS[p.cat].label}${p.desc && p.cat !== 'custom' ? ` : ${esc(p.desc)}` : ''}</span>${p.facade ? '<span class="small muted what">Vue de l\'extérieur</span>' : p.look ? '<span class="small muted what">Intérieur non garanti</span>' : ''}${local(p)}`;
 const meta = (p) => `${p.gem ? '<span class="gem">Pépite</span> ' : ''}<span class="muted small">${CATS[p.cat].label}</span>`;
 const mapsPoint = (p) => (p.cat === 'custom' ? `${p.lat},${p.lon}` : `${p.name}, ${p.lat},${p.lon}`);
 const goLink = (p) => `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lon}`;
@@ -318,7 +323,7 @@ async function create(trip) {
     const { places, rated, osm, guided } = await fetchPlaces(trip.city || trip.hotel, trip.radius, (s) => { if ($('#step')) $('#step').textContent = s; }, trip.hotel, trip.date);
     if (run !== making) return; // annulé ou quitté entre-temps
     if (places.length < 3) throw new Error('vide');
-    const done = planTrip({ ...trip, guided: guided ? 2 : 1, checked: true, pool: places, poolCenter: { lat: (trip.city || trip.hotel).lat, lon: (trip.city || trip.hotel).lon } });
+    const done = planTrip({ ...trip, guided: guided ? COVERED : UNCOVERED, checked: true, pool: places, poolCenter: { lat: (trip.city || trip.hotel).lat, lon: (trip.city || trip.hotel).lon } });
     trips = [done, ...trips];
     save();
     navigator.storage?.persist?.().catch(() => {}); // demande au téléphone de ne pas effacer les voyages
@@ -513,7 +518,7 @@ function render() {
       ${missed > 0 ? `<p class="note bad" id="missed">Trop juste pour ton vol : ce programme se termine ${dur(missed)} après l'heure de départ pour l'aéroport.</p>${away ? '' : '<button class="btn" id="fit">Alléger la journée</button>'}` : away ? `<p class="note">Journée d'excursion. Réserve ton billet et vérifie le trajet avant de partir.${plan.over > 15 ? ` Retour tardif, vers ${clock(plan.end)}.` : ''}</p>` : plan.over > 15 && pts.length ? `<p class="note">Journée chargée : elle dépasse de ${dur(plan.over)} le rythme ${PACES[day.pace].label.toLowerCase()}. </p><button class="btn" id="fit">Alléger la journée</button>` : ''}
       <div class="tiles"><button class="tile" id="spare"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></svg>Temps libre</button><button class="tile" id="stayBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 4L3 11l7 3 3 7z"/><path d="M10 14l5-5"/></svg>Dates et vols</button><button class="tile" id="lodge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v8.5h-5.5V14h-5v5.5H4z"/></svg>${t.hotel.area ? 'Où loger ?' : `Logement${score ? ` ${score.note}/10` : ''}`}</button></div>
       ${todo.length || done.length ? `<button class="note far" id="tickets"><span><b>Billets et réservations</b><br><span class="small">${[early && `${early} à réserver tôt`, todo.length - early && `${todo.length - early} à prévoir`, done.length && `${done.length} réservé${done.length > 1 ? 's' : ''}`].filter(Boolean).join(', ')}</span></span><span class="link">Voir</span></button>` : ''}
-      ${!t.guided && !t.light && !t.days.every((d) => !d.stops.length) ? `<div class="note swapday"><p><b>L'app choisit mieux les visites.</b> Elle s'appuie maintenant sur un guide de voyage : durées plus justes, billets communs regroupés, lieux qui se visitent vraiment. Tes ajouts et tes billets sont gardés, pas les autres heures fixées.</p><button class="btn" id="better" ${improving ? 'disabled' : ''}>${improving ? 'Analyse de la ville en cours…' : 'Améliorer mon programme'}</button></div>` : ''}
+      ${!(t.guided >= UNCOVERED) && !t.light && !t.days.every((d) => !d.stops.length) ? `<div class="note swapday"><p><b>L'app choisit mieux les visites.</b> Horaires de la bonne saison, jours de fermeture, grandes visites le matin, vraie balade dans les quartiers. Tes ajouts et tes billets sont gardés, pas les autres heures fixées.</p><button class="btn" id="better" ${improving ? 'disabled' : ''}>${improving ? 'Analyse de la ville en cours…' : 'Améliorer mon programme'}</button></div>` : ''}
       ${rest.length ? `<button class="note far" id="cata"><span><b>À voir, hors programme</b><br><span class="small">${rest.length} lieux repérés, dont ${rest.slice(0, 3).map((p) => esc(p.name)).join(', ')}</span></span><span class="link">Voir</span></button>` : ''}
       ${ideas.length ? `<button class="note far" id="farCard"><span><b>À voir autour de ${esc(t.hotel.city)}</b><br><span class="small">${ideas.map((p) => esc(p.name)).join(', ')}</span></span><span class="link">Voir</span></button>` : ''}</div>
     <ol class="line">${landing ? `<li class="fixed"><span class="t">${clock(t.land)}</span><span>Atterrissage, au ${t.hotel.area ? 'centre-ville' : 'logement'} vers ${clock(t.firstStart)}</span></li>` : ''}${pts.length ? `<li class="fixed"><span class="t">${clock(plan.start)}</span><span>Départ ${t.hotel.area ? 'du centre-ville' : 'de ton logement'}</span></li>` : ''}${plan.items.map((x) => (x.type !== 'stop'
@@ -938,7 +943,7 @@ function about(p, wd) {
   });
   setTimeout(() => { const el = $('#addr'); if (el && current && trip()) { showAddress(el, addrOf(trip(), p)); if (!addrOf(trip(), p)) oneAddress(p, el); } });
   return `${p.img ? `<img class="photo" src="${esc(p.img)}" alt="${esc(p.name)}">` : ''}<p>${meta(p)}${p.fee ? ` <span class="muted small">${p.fee}</span>` : ''}</p><p id="about">${esc(p.desc) || (p.wiki || p.cat === 'custom' ? '' : 'Peu d\'informations sur ce lieu dans les sources de l\'app. Regarde sa fiche sur Maps avant de te décider.')}</p>
-    ${p.with?.length ? `<p class="small"><b>Comprend aussi :</b> ${p.with.map(esc).join(', ')}.</p>` : ''}${p.guide ? '<p class="small muted">Recommandé par le guide Wikivoyage.</p>' : p.facade ? '<p class="note">Je n\'ai trouvé aucune visite intérieure pour ce lieu : à voir de l\'extérieur, sauf si son site officiel dit le contraire.</p>' : ''}
+    ${p.local ? `<p class="small"><b>Nom sur place :</b> ${esc(p.local)}</p>` : ''}${p.look ? '<p class="note">Je n\'ai trouvé ni horaires ni prix : l\'accès intérieur n\'est pas garanti. Compte un arrêt extérieur, sauf si le site officiel annonce des visites.</p>' : ''}${p.soft ? '<p class="small muted">Horaires venant d\'un guide tenu par des bénévoles : vérifie-les avant d\'y aller.</p>' : ''}${p.with?.length ? `<p class="small"><b>Comprend aussi :</b> ${p.with.map(esc).join(', ')}.</p>` : ''}${p.guide ? '<p class="small muted">Recommandé par le guide Wikivoyage.</p>' : p.facade ? '<p class="note">Je n\'ai trouvé aucune visite intérieure pour ce lieu : à voir de l\'extérieur, sauf si son site officiel dit le contraire.</p>' : ''}
     ${p.cat === 'custom' ? '' : `<div class="addr" id="addr" data-id="${esc(p.id)}"><span></span><button class="link" hidden>Copier</button></div>`}
     ${p.cat !== 'custom' && wd != null ? `<p class="small muted">${dayTimes(hoursFor(p.hours, wd))}</p>` : ''}
     <div class="grid2"><a class="btn main" href="${goLink(p)}" target="_blank" rel="noopener">Y aller</a><a class="btn" href="${esc(p.web || p.wiki || infoLink(p))}" target="_blank" rel="noopener">${p.web ? 'Site officiel' : p.wiki ? 'Wikipédia' : 'Voir sur Maps'}</a></div>`;
@@ -1164,6 +1169,7 @@ function staySheet() {
     let next = { ...t, ...stay };
     let msg = 'Dates et vols enregistrés';
     if (stay.date !== t.date || stay.nbDays !== t.nbDays) {
+      if (stay.date.slice(5, 7) !== (t.date || '').slice(5, 7)) delete next.guided; // autre mois, autres horaires : à relire
       next = planTrip(next);
       current.day = Math.min(current.day, stay.nbDays - 1);
     } else {
@@ -1264,7 +1270,7 @@ function redoSheet() {
   open('Refaire le planning', `<form id="rf" class="opts"><p class="muted">Tes ajouts sont gardés, les lieux retirés ne reviennent pas. Tes billets ne bougent pas ; les autres heures fixées sont remises à zéro.</p>
     <fieldset class="field"><legend>Rythme</legend><div class="opts">${radios('pace', PACES, t.pace)}</div></fieldset><fieldset class="field"><legend>Genre de visites</legend><div class="opts">${radios('mix', MIXES, t.mix)}</div></fieldset>
     <button class="btn main wide">Refaire tout le séjour</button></form>${t.banned.length ? `<button class="btn wide" id="unban">Réautoriser les ${t.banned.length} lieux retirés</button>` : ''}`);
-  $('#rf').onsubmit = (e) => { e.preventDefault(); const f = new FormData(e.target); sheet.close(); const next = { ...t, pace: f.get('pace'), mix: f.get('mix') }; if (next.guided >= 2 || next.light) update(planTrip(next), 'Planning refait'); else improve(next); };
+  $('#rf').onsubmit = (e) => { e.preventDefault(); const f = new FormData(e.target); sheet.close(); const next = { ...t, pace: f.get('pace'), mix: f.get('mix') }; if (next.guided >= UNCOVERED || next.light) update(planTrip(next), 'Planning refait'); else improve(next); };
   if ($('#unban')) $('#unban').onclick = () => { sheet.close(); update({ ...t, banned: [] }, 'Lieux réautorisés'); };
 }
 
@@ -1282,9 +1288,8 @@ async function improve(t) {
     const now = trips.find((x) => x.id === t.id);
     if (!now || current?.id !== t.id) return; // écran quitté : rien ne change
     if (JSON.stringify(now.days) !== before(t)) { toast('Programme modifié entre-temps : relance l\'amélioration.'); return; }
-    if (!guided && !now.guided) { patch(t.id, (x) => ({ ...x, guided: 1 })); }
     current.day = Math.min(current.day, t.nbDays - 1);
-    update(refresh({ ...now, pace: t.pace, mix: t.mix, checked: true, guided: guided ? 2 : 1 }, places), guided ? 'Programme amélioré avec le guide' : 'Programme refait, mais le guide ne couvre pas assez cette ville');
+    update(refresh({ ...now, pace: t.pace, mix: t.mix, checked: true, guided: guided ? COVERED : UNCOVERED }, places), guided ? 'Programme amélioré avec le guide' : 'Programme refait, mais le guide ne couvre pas assez cette ville');
   } catch { toast('Le guide ou la carte ne répond pas. Réessaie dans quelques minutes.'); } finally {
     improving = false;
     if ($('#better')) { $('#better').disabled = false; $('#better').textContent = 'Améliorer mon programme'; }

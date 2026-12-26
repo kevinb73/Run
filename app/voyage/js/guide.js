@@ -1,5 +1,6 @@
 // Guide de voyage libre Wikivoyage : ce qui se visite vraiment, avec horaires et prix. Sert à classer les lieux, pas à les remplacer.
 import { meters } from './engine.js';
+import { hoursFor } from './hours.js';
 
 const plain = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const SEE = /^(see|voir|a voir|voir aussi)$/;
@@ -62,8 +63,17 @@ export function guideHours(text, month = null) {
 
 const priceOf = (s) => (!s ? '' : /^(free|gratuit)\b/i.test(s.trim()) ? 'Gratuit' : /[€$£¥]|\d/.test(s) ? 'Payant' : '');
 
+const SHUT = /(?:temporarily|permanently|currently|indefinitely) closed|closed (?:its doors|for (?:\w+ ){0,2}(?:renovation|restoration|refurbishment|repair)|due to|until)|ferm[ée]e? (?:pour (?:travaux|r[ée]novation)|temporairement|d[ée]finitivement|jusqu)/i;
+/** Fermeture annoncée et toujours en cours l'année du séjour : une réouverture passée ou prévue avant l'annule. */
+export function isShut(text, year = null) {
+  const m = SHUT.exec(text);
+  if (!m || /re-?opened|rouvert/i.test(text)) return false;
+  const back = /(?:until|re-?open\w*|jusqu\S*|r[ée]ouv\w*)[^.;]{0,40}?\b(20\d\d)\b/i.exec(text);
+  return !back || !year || +back[1] >= year;
+}
+
 /** Lieux et quartiers cités dans les rubriques « À voir » et « À faire » d'une page du guide. */
-export function parseGuide(wikitext, month = null) {
+export function parseGuide(wikitext, month = null, year = null) {
   const places = [];
   const bold = [];
   const parts = wikitext.split(/^==([^=].*?)==\s*$/m);
@@ -87,6 +97,7 @@ export function parseGuide(wikitext, month = null) {
       places.push({
         name, alt: f.alt || '', q: /^Q\d+$/.test(f.wikidata || '') ? f.wikidata : '', lat: Number.isFinite(lat) ? lat : null, lon: Number.isFinite(lon) ? lon : null, see,
         hours: guideHours(f.hours || '', month), open: !!(f.hours || f.horaire || price), fee: priceOf(price), web: /^https?:\/\//.test(f.url || '') ? f.url : '', addr: (f.address || f.adresse || '').replace(/[[\]{}']/g, '').slice(0, 120),
+        shut: isShut(`${f.hours || ''} ${text}`, year),
         has: [...text.matchAll(/(?:includes?|including|comprend|inclu[ts]?)[^.]{0,30}?'''([^']{3,40})'''/gi)].map((x) => x[1]),
       });
     }
@@ -95,13 +106,13 @@ export function parseGuide(wikitext, month = null) {
 }
 
 /** Pages du guide autour de la ville (une ville peut y être découpée en quartiers), en une demande par langue. */
-export async function fetchGuide({ lat, lon }, month = null) {
+export async function fetchGuide({ lat, lon }, month = null, year = null) {
   const ask = async (lang) => {
     const url = `https://${lang}.wikivoyage.org/w/api.php?format=json&formatversion=2&origin=*&action=query&generator=geosearch&ggscoord=${lat.toFixed(4)}%7C${lon.toFixed(4)}&ggsradius=10000&ggslimit=30&prop=revisions&rvprop=content&rvslots=main`;
     for (let n = 0; ; n++) {
       const res = await fetch(url, { signal: AbortSignal.timeout(20000) });
       const data = res.ok ? await res.json() : null;
-      if (data?.query) return data.query.pages.map((p) => parseGuide(p.revisions?.[0]?.slots?.main?.content ?? '', lang === 'en' ? month : null));
+      if (data?.query) return data.query.pages.map((p) => parseGuide(p.revisions?.[0]?.slots?.main?.content ?? '', lang === 'en' ? month : null, year));
       if (n) throw new Error('Wikivoyage');
       await new Promise((ok) => { setTimeout(ok, 2500); });
     }
@@ -126,7 +137,11 @@ export function applyGuide(pool, [en, fr]) {
       if (!p || (!x.see && !x.q && meters(p, x) > 80)) continue;
       if (!seen[k].has(p.id)) { seen[k].add(p.id); listed++; }
       p.open ||= x.open;
-      p.hours ||= x.hours;
+      if (x.hours) {
+        if (!p.hours) { p.hours = x.hours; p.soft = true; } // horaires de bénévoles : moins sûrs que la carte
+        else if (!p.soft) { const off = [0, 1, 2, 3, 4, 5, 6].filter((d) => hoursFor(x.hours, d)?.length === 0 && hoursFor(p.hours, d)?.length); if (off.length) p.off = off; } // les deux sources se contredisent
+      }
+      p.shut ||= x.shut;
       p.fee ||= x.fee;
       p.web ||= x.web;
       p.addr ||= x.addr;

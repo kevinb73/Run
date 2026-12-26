@@ -1,9 +1,9 @@
 // Flâne : guide de voyage, durées, visites regroupées sous un même billet.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyGuide, guideHoods, guideHours, parseGuide } from '../app/voyage/js/guide.js';
-import { appeal, baseDuration, bundle, classicScore, planTrip, refresh, schedule, weekdayOf } from '../app/voyage/js/engine.js';
-import { hoursFor, visitState } from '../app/voyage/js/hours.js';
+import { applyGuide, guideHoods, guideHours, isShut, parseGuide } from '../app/voyage/js/guide.js';
+import { appeal, baseDuration, bundle, classicScore, doubt, orderStops, planTrip, refresh, schedule, weekdayOf } from '../app/voyage/js/engine.js';
+import { atDate, hoursFor, visitState } from '../app/voyage/js/hours.js';
 import { backup, readBackup } from '../app/voyage/js/share.js';
 
 const hotel = { lat: 37.3886, lon: -5.9953, name: 'Centre', city: 'Séville', area: true };
@@ -103,8 +103,8 @@ test('durées et priorités : le guide passe devant, un bâtiment sans visite se
 });
 
 test('une longue visite ne commence pas une demi-heure avant la fermeture', () => {
-  assert.equal(visitState('Mo-Su 09:30-17:00', 3, 16 * 60 + 20, 90).state, 'closed');
-  assert.equal(visitState('Mo-Su 09:30-17:00', 3, 15 * 60 + 45, 90).state, 'open');
+  assert.equal(visitState('Mo-Su 09:30-17:00', 3, 15 * 60 + 45, 90).state, 'closed');
+  assert.equal(visitState('Mo-Su 09:30-17:00', 3, 15 * 60 + 35, 90).state, 'open');
   assert.equal(visitState('Mo-Su 09:30-17:00', 3, 16 * 60 + 40, 20).state, 'open');
 });
 
@@ -126,4 +126,59 @@ test('améliorer un voyage existant : ajouts et billets gardés, la Giralda rejo
   const [back] = readBackup(backup([next]));
   const c = back.days.flatMap((d) => d.stops).find((p) => p.id === 'Q100');
   assert.deepEqual([c.guide, c.parts], [2, ['Q99']], 'gardé dans la sauvegarde');
+});
+
+test('horaires de saison : la bonne période, fermé hors saison, vide au moindre doute', () => {
+  const spec = 'Oct 1-Mar 31: Mo-Su 09:30-17:00; Apr 1-Sep 30: Mo-Su 09:30-19:00; Jan 1,Dec 25 off; PH off';
+  assert.equal(atDate(spec, '2027-03-07'), 'Mo-Su 09:30-17:00');
+  assert.equal(atDate(spec, '2027-07-07'), 'Mo-Su 09:30-19:00');
+  assert.equal(atDate(spec, null), '', 'sans date, pas de saison');
+  assert.equal(atDate('Apr-Sep Tu-Su 10:00-20:00; Oct-Mar Tu-Su 10:00-18:00', '2027-12-31'), 'Tu-Su 10:00-18:00');
+  assert.equal(atDate('Oct 15-Apr 10 10:00-16:00', '2027-04-10'), '10:00-16:00');
+  assert.equal(atDate('Jul 1-20 10:00-16:00', '2027-07-21'), 'off');
+  assert.deepEqual(hoursFor(atDate('Apr-Oct: Mo-Su 09:00-18:00', '2027-01-10'), 1), [], 'fermé l\'hiver');
+  assert.equal(atDate('Mo-Fr 09:00-18:00', '2027-01-10'), 'Mo-Fr 09:00-18:00');
+  assert.deepEqual(hoursFor('Mo-Fr 10:00-18:00, Sa 10:00-14:00', 6), [[600, 840]]);
+  for (const x of ['sunrise-sunset', 'Mo[1] 10:00-12:00', 'Apr-Oct sunrise-sunset; Nov-Mar 10:00-12:00', '']) assert.equal(atDate(x, '2027-05-05'), '', x);
+});
+
+test('jour de fermeture probable : musée sans horaires sûrs évité le lundi, jamais bloqué si le billet est pris', () => {
+  const museum = place('M', { cat: 'museum' });
+  assert.match(doubt(museum, 1), /lundi/);
+  assert.equal(doubt(museum, 2), '');
+  assert.equal(doubt({ ...museum, hours: 'Mo-Su 10:00-18:00' }, 1), '', 'confirmé par la carte');
+  assert.match(doubt({ ...museum, hours: 'Mo-Su 10:00-18:00', soft: true }, 1), /lundi/, 'dit seulement par le guide');
+  assert.equal(doubt({ ...museum, booked: { date: '', at: 600 } }, 1), '');
+  assert.match(doubt(place('L', { off: [2] }), 2), /fermé/);
+  const pool = Array.from({ length: 24 }, (_, n) => place(`Q${n}`, { lat: hotel.lat + Math.cos(n) * 0.01, lon: hotel.lon + Math.sin(n) * 0.01, cat: n % 3 ? 'monument' : 'museum', links: 60 - n, guide: 1 }));
+  const t = planTrip({ id: 'a', hotel, city: hotel, date: '2027-03-07', nbDays: 4, pace: 'normal', mix: 'mix', likes: [], banned: [], days: [], pool });
+  assert.ok(!t.days[1].stops.some((p) => p.cat === 'museum') && t.days.some((d) => d.stops.some((p) => p.cat === 'museum')));
+});
+
+test('grande visite le matin, quartier recommandé toujours présent', () => {
+  const big = place('B', { cat: 'castle', dur: 150, links: 46, guide: 2, lat: hotel.lat + 0.004 });
+  const small = [1, 2, 3].map((n) => place(`S${n}`, { lat: hotel.lat + n * 0.001 }));
+  const day = { start: 570, end: 1140, pace: 'normal', stops: [] };
+  assert.equal(orderStops(hotel, [...small, big], 3, day, 'normal')[0].id, 'B');
+  const pool = [...Array.from({ length: 30 }, (_, n) => place(`Q${n}`, { links: 90 - n, guide: 2, lat: hotel.lat + n * 0.0006 })), place('H', { cat: 'hood', dur: 90, links: 8, guide: 2 })];
+  for (const mix of ['classic', 'mix', 'local']) {
+    const t = planTrip({ id: 'a', hotel, city: hotel, date: '2027-03-09', nbDays: 4, pace: 'normal', mix, likes: [], banned: [], days: [], pool });
+    assert.ok(t.days.some((d) => d.stops.some((p) => p.id === 'H')), mix);
+  }
+});
+
+test('guide : fermeture annoncée, sources contradictoires, horaires signalés comme moins sûrs', () => {
+  const page = `== See ==
+* {{see | name=Castillo Uno | wikidata=Q1 | content=Currently closed for restoration.}}
+* {{see | name=Museo Dos | wikidata=Q2 | hours=Tue-Sun 10:00-18:00 | content=x}}
+* {{see | name=Torre Tres | wikidata=Q3 | hours=Daily 10:00-18:00 | content=Closed on Mondays in winter}}`;
+  const pool = [place('Q1'), place('Q2', { hours: 'Mo-Su 10:00-18:00' }), place('Q3')];
+  applyGuide(pool, [parseGuide(page), { places: [], bold: [] }]);
+  assert.deepEqual(pool.map((p) => [!!p.shut, p.off, !!p.soft]), [[true, undefined, false], [false, [1], false], [false, undefined, true]]);
+});
+
+test('fermeture : travaux en cours écartés, réouverture et anecdotes ignorées', () => {
+  for (const x of ['Closed for renovation', 'closed its doors in 2025, expected to reopen in 2030', 'Fermé pour travaux', 'closed for a major renovation']) assert.ok(isShut(x, 2027), x);
+  for (const x of ['closed due to a 2010 incident, reopened in May 2017', 'Closed until spring 2022', 'closed for lunch', 'closed on Monday', 'It closed for years']) assert.ok(!isShut(x, 2027), x);
+  assert.ok(!isShut('closed its doors in 2025, expected to reopen in 2030', 2031));
 });

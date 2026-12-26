@@ -35,7 +35,7 @@ export function dayRows(t, i, ideas = () => []) {
       at: clock(x.at), title: x.p.name, main: true,
       detail: `${x.leg.mode === 'walk' ? `${x.leg.min} min à pied` : `Environ ${x.leg.min} min en transports`}, puis ${minutes(x.feast ? x.until - x.at : x.dur)} sur place${x.feast ? ', déjeuner au marché' : x.lunchIn ? ', déjeuner en plus' : ''}`,
       note: [ticketIssue(t, i, x.p, x.at) ? 'Billet à vérifier : il ne correspond pas à ce programme' : x.p.booked ? 'BILLET RÉSERVÉ' : ticketNeed(x.p) ? 'Réservation à prévoir' : '', CATS[x.p.cat].label, x.warn || open || (x.p.cat === 'custom' ? '' : 'Horaires à vérifier')].filter(Boolean).join('. '),
-      desc: [x.p.desc, x.p.with?.length && `Comprend aussi : ${x.p.with.join(', ')}`, x.p.facade && 'À voir de l\'extérieur : aucune visite intérieure trouvée', addr?.text && `${addr.exact ? 'Adresse : ' : 'Près de : '}${addr.text}`].filter(Boolean).join('\n'), link: `https://www.google.com/maps/dir/?api=1&destination=${x.p.lat},${x.p.lon}`,
+      desc: [x.p.local && `Nom sur place : ${x.p.local}`, x.p.desc, x.p.look && 'Intérieur non garanti : ni horaires ni prix trouvés', x.p.with?.length && `Comprend aussi : ${x.p.with.join(', ')}`, x.p.facade && 'À voir de l\'extérieur : aucune visite intérieure trouvée', addr?.text && `${addr.exact ? 'Adresse : ' : 'Près de : '}${addr.text}`].filter(Boolean).join('\n'), link: `https://www.google.com/maps/dir/?api=1&destination=${x.p.lat},${x.p.lon}`,
     });
   }
   if (day.stops.length) rows.push({ at: clock(plan.end), title: `Retour au ${base}`, detail: '' });

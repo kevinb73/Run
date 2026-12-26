@@ -1,5 +1,5 @@
 // Moteur de planning : fonctions pures, sans réseau ni DOM (testées dans tests/voyage.test.mjs).
-import { visitState } from './hours.js';
+import { hoursFor, visitState } from './hours.js';
 
 export const CATS = {
   museum: { label: 'Musée', dur: 90, w: 1.05, gem: 1.1, like: 'musees' },
@@ -64,18 +64,20 @@ export const weekdayOf = (date, i = 0) => {
 
 /**
  * Temps sur place estimé : par type, et plus long pour les très grands sites (le Louvre n'est pas un musée de quartier).
- * `p` précise ce qu'on sait du lieu : cité par le guide (`guide`), payant (`fee`), sans visite connue (`facade`).
+ * `p` précise ce qu'on sait du lieu : cité par le guide (`guide`), payant (`fee`), sans visite connue (`facade`),
+ * bâtiment dont l'accès intérieur n'est pas confirmé (`look`).
  */
 export function baseDuration(cat, links, p = {}) {
   if (p.facade) return 15;
-  if (cat === 'museum') return links >= 100 ? 180 : links >= 40 ? 120 : 90;
+  if (p.look) return links >= 60 ? 40 : p.guide ? 30 : 20;
+  if (cat === 'museum') return links >= 100 ? 180 : links >= 40 ? 120 : links >= 15 ? 90 : 60;
   if (cat === 'castle' && p.guide != null && p.fee !== 'Payant' && !p.hours && links < 80) return 60; // le Sénat, le Palais-Royal : façade et cour
   if (cat === 'castle') return links >= 80 ? 180 : links >= 40 ? 150 : links >= 25 ? 100 : 75;
   if (cat === 'ruins') return links >= 60 ? 150 : 45;
   if (cat === 'church') return links >= 60 ? 60 : p.guide && p.fee === 'Payant' ? 40 : 25;
   if (cat === 'monument') return links >= 90 ? 90 : p.guide && p.fee === 'Payant' ? 45 : 30; // tour Eiffel, Empire State : on y monte
   if (cat === 'park') return links >= 60 ? 90 : p.guide ? 60 : 45;
-  if (cat === 'square') return p.guide && links >= 20 ? 45 : CATS.square.dur;
+  if (cat === 'square') return p.guide ? (links >= 20 ? 45 : 40) : CATS.square.dur;
   return CATS[cat].dur;
 }
 
@@ -122,6 +124,7 @@ export function bundle(pool, links) {
     p.parts = parts.map((q) => q.id);
     p.with = parts.slice(0, 4).map((q) => q.name);
     if (star.links >= 25 && star.links >= p.links * 0.65) { p.name = `${p.name} et ${star.name}`; p.with = p.with.slice(1); }
+    p.links = Math.max(p.links, star.links); // la chapelle Sixtine fait venir au musée, pas l'inverse
     p.guide = Math.max(p.guide ?? -1, ...parts.map((q) => q.guide ?? -1));
     if (p.guide < 0) delete p.guide;
   }
@@ -224,10 +227,11 @@ export function orderStops(hotel, stops, weekday = null, day = null, pace = 'nor
       }
     }
   }
-  if (day && weekday != null) { // même boucle dans l'autre sens si ça évite des portes closes
-    const closed = (r) => schedule({ ...day, stops: r }, hotel, pace, weekday).items.filter((x) => x.warn).length;
-    const back = [...route].reverse();
-    if (closed(back) < closed(route)) route = back;
+  if (day && weekday != null) { // autre sens, ou grande visite d'abord, si ça évite des portes closes ou une grande visite tardive
+    const big = (p) => p.dur >= 120 && (p.guide || p.links >= 40);
+    const cost = (r) => schedule({ ...day, stops: r }, hotel, pace, weekday).items.reduce((n, x) => n + (x.warn ? 1e6 : 0) + (x.p && big(x.p) ? (Math.max(0, x.at - 660) * x.p.dur) / 8 : 0), len(r));
+    const rounds = route.filter(big).flatMap((b) => { const rest = route.filter((p) => p !== b); return [[b, ...rest], [b, ...rest.reverse()]]; });
+    route = [[...route].reverse(), ...rounds].reduce((a, b) => (cost(b) < cost(a) - 1 ? b : a), route);
   }
   return day ? marketAtLunch(route, hotel, day, pace, weekday, len) : route;
 }
@@ -300,7 +304,7 @@ function timeline(day, hotel, pace, weekday, withSnack) {
       t = v.opensAt;
       v = { state: 'open' };
     }
-    const warn = v.state !== 'closed' ? '' : v.allDay ? 'Fermé ce jour-là' : v.opensAt ? `Ouvre à ${clock(v.opensAt)}` : 'Fermé à cette heure';
+    const warn = v.state !== 'closed' ? doubt(p, weekday) : v.allDay ? 'Fermé ce jour-là' : v.opensAt ? `Ouvre à ${clock(v.opensAt)}` : 'Fermé à cette heure';
     const lunchIn = feast || (!ate && t < 735 && t + dur > 870); // longue visite à cheval sur midi : on déjeune sur place
     if (lunchIn) ate = true;
     const stay = feast ? Math.max(dur, P.lunch) : dur + (lunchIn ? P.lunch : 0);
@@ -362,7 +366,15 @@ function cluster(stops, caps, hotel) {
   return groups;
 }
 
-const closedCount = (stops, wd) => stops.filter((p) => visitState(p.hours, wd, 720, 0).allDay).length;
+/** Doute sur l'ouverture ce jour-là : jour de fermeture annoncé par une autre source, ou musée un lundi sans horaires confirmés par la carte. */
+export function doubt(p, wd) {
+  if (wd == null || p.booked) return '';
+  if (p.off?.includes(wd)) return 'Sans doute fermé ce jour-là';
+  return p.cat === 'museum' && wd === 1 && (p.soft || !hoursFor(p.hours, wd)) ? 'Souvent fermé le lundi, à vérifier' : '';
+}
+
+const shutOn = (p, wd) => !!visitState(p.hours, wd, 720, 0).allDay || !!doubt(p, wd);
+const closedCount = (stops, wd) => stops.filter((p) => shutOn(p, wd)).length;
 
 /** Débordement dû aux seuls billets : une entrée à 17 h fait rentrer tard, ce n'est pas une raison pour vider la matinée. */
 function ticketOver(day, hotel, pace, wd) {
@@ -413,7 +425,7 @@ const worth = (p, likes) => (1 + p.links + (p.guide ? 8 * p.guide : 0)) * weight
  */
 function rescue(days, open, trip, only = null) {
   const { hotel, likes, mix } = trip;
-  const keep = (p) => p.pinned || (p.gem && mix !== 'classic' && !only); // un incontournable perdu à cause d'un vol passe avant une pépite
+  const keep = (p) => p.pinned || (((p.gem && mix !== 'classic') || (p.cat === 'hood' && p.guide)) && !only); // un incontournable perdu à cause d'un vol passe avant une pépite
   const total = open.reduce((n, i) => n + maxStops(days[i], days[i].pace), 0);
   for (let round = 0; round < 2; round++) {
     let moved = false;
@@ -659,10 +671,14 @@ export function planTrip(trip) {
   const caps = open.map((i) => Math.max(0, maxStops(days[i], pace) - days[i].stops.length));
   const slots = Math.max(0, caps.reduce((a, b) => a + b, 0) - kept.length);
   const free = available({ ...trip, days: [{ stops: kept }, ...days] }).filter((p) => !p.facade); // une façade ne prend pas la place d'une visite
+  // Un séjour de quelques jours comprend une vraie flânerie dans les quartiers que le guide recommande.
+  const hoods = free.filter((p) => p.cat === 'hood' && p.guide).sort((a, b) => b.links - a.links || meters(hotel, a) - meters(hotel, b))
+    .slice(0, Math.max(0, Math.min(slots, (trip.nbDays >= 5 ? 2 : trip.nbDays >= 3 ? 1 : 0) - kept.filter((p) => p.cat === 'hood').length)));
   const nbGems = Math.round(slots * MIXES[mix].gems);
-  const top = pick(free.filter((p) => !p.gem), slots - nbGems, (p) => classicScore(p, likes) / (1 + meters(hotel, p) / 30000), kept, trip.nbDays);
+  const top = pick(free.filter((p) => !p.gem && !hoods.includes(p)), Math.max(0, slots - nbGems - hoods.length), (p) => classicScore(p, likes) / (1 + meters(hotel, p) / 30000), [...kept, ...hoods], trip.nbDays);
+  top.unshift(...hoods);
   const anchors = [hotel, ...top, ...kept];
-  const gems = pick(free.filter((p) => p.gem), slots - top.length,
+  const gems = pick(free.filter((p) => p.gem && !hoods.includes(p)), slots - top.length,
     (p) => gemScore(p, likes) / (1 + Math.min(...anchors.map((a) => meters(a, p))) / 1200), [...kept, ...top], trip.nbDays);
   const all = [...kept, ...top, ...gems];
   if (!open.length) return { ...trip, days: days.map((d, i) => awayDay(trip, i, away.get(i), pace)) };
@@ -824,7 +840,7 @@ export function spareTime(trip, from, minutes, now = null) {
 export function suggestions(trip, i, { near = null, gemsOnly = false, limit = 20 } = {}) {
   const refs = near ? [near] : [trip.hotel, ...trip.days[i].stops];
   const wd = weekdayOf(trip.date, i);
-  return available(trip).filter((p) => (!gemsOnly || p.gem) && !(near && visitState(p.hours, wd, 720, 0).allDay)) // un remplaçant doit être ouvert ce jour-là
+  return available(trip).filter((p) => (!gemsOnly || p.gem) && !(near && shutOn(p, wd))) // un remplaçant doit être ouvert ce jour-là
     .map((p) => { const m = Math.min(...refs.map((r) => meters(r, p))); return { p, m, s: score(p, trip.likes) / (1 + m / 900) }; })
     .sort((a, b) => b.s - a.s).slice(0, limit);
 }
