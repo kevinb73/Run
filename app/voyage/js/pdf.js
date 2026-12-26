@@ -28,13 +28,14 @@ export function dayRows(t, i, ideas = () => []) {
       rows.push({ at: clock(x.at), title: x.type === 'lunch' ? 'Pause déjeuner' : 'Pause gourmande', detail: minutes(x.dur), note: found.map((p) => `${p.name} : ${foodLabel(p)}`).join('\n') });
       continue;
     }
+    const addr = x.p.addr ? { text: x.p.addr, exact: true } : t.addr?.[x.p.id];
     const h = hoursFor(x.p.hours, wd);
     const open = h?.length ? `Ouvert de ${h.map(([a, b]) => `${clock(a)} à ${clock(b)}`).join(' et de ')}` : '';
     rows.push({
       at: clock(x.at), title: x.p.name, main: true,
       detail: `${x.leg.mode === 'walk' ? `${x.leg.min} min à pied` : `Environ ${x.leg.min} min en transports`}, puis ${minutes(x.feast ? x.until - x.at : x.dur)} sur place${x.feast ? ', déjeuner au marché' : x.lunchIn ? ', déjeuner en plus' : ''}`,
       note: [ticketIssue(t, i, x.p, x.at) ? 'Billet à vérifier : il ne correspond pas à ce programme' : x.p.booked ? 'BILLET RÉSERVÉ' : ticketNeed(x.p) ? 'Réservation à prévoir' : '', CATS[x.p.cat].label, x.warn || open || (x.p.cat === 'custom' ? '' : 'Horaires à vérifier')].filter(Boolean).join('. '),
-      desc: x.p.desc || '', link: `https://www.google.com/maps/dir/?api=1&destination=${x.p.lat},${x.p.lon}`,
+      desc: [x.p.desc, addr?.text && `${addr.exact ? 'Adresse : ' : 'Près de : '}${addr.text}`].filter(Boolean).join('\n'), link: `https://www.google.com/maps/dir/?api=1&destination=${x.p.lat},${x.p.lon}`,
     });
   }
   if (day.stops.length) rows.push({ at: clock(plan.end), title: `Retour au ${base}`, detail: '' });

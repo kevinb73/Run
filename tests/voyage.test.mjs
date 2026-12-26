@@ -116,7 +116,7 @@ test('sources : le planning survit à la panne d’OSM ou de Wikidata, sans perd
       if (isOsm) return { ok: true, json: async () => ({ elements: [osmEl, { ...osmEl, id: 6, lon: 2.371, lat: 48.85, tags: { name: 'Louvre', tourism: 'museum', wikidata: 'Q1', opening_hours: '09:00-18:00' } }] }) };
       const around = String(opts.body.get('query')).includes('nearcoord');
       if (!around && down === 'extra') return { ok: false, status: 429 };
-      return { ok: true, json: async () => ({ results: { bindings: around ? [wikiRow('Q1', 'musée du Louvre', 171)] : [{ i: v('http://www.wikidata.org/entity/Q9'), n: v(3) }] } }) };
+      return { ok: true, json: async () => ({ results: { bindings: around ? [wikiRow('Q1', 'musée du Louvre', 171)] : [{ i: v('http://www.wikidata.org/entity/Q9'), n: v(3), at: v('Point(2.34 48.87)') }] } }) };
     });
     return fetchPlaces({ lat: 48.86, lon: 2.36 }, 5000);
   };

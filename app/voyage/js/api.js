@@ -107,6 +107,7 @@ export function toPlaces(elements) {
     const cat = categorize(t);
     out.push({
       id: q || `${e.type[0]}${e.id}`, q, key, name, lat, lon, cat, dur: CATS[cat].dur, links: 0,
+      osm: `${e.type[0]}${e.id}`, addr: [t['addr:street'] && [t['addr:housenumber'], t['addr:street']].filter(Boolean).join(' '), t['addr:street'] && [t['addr:postcode'], t['addr:city']].filter(Boolean).join(' ')].filter(Boolean).join(', '),
       hours: t.opening_hours || '', web: webUrl(t.website || t['contact:website']), fee: t.fee === 'no' ? 'Gratuit' : t.fee === 'yes' ? 'Payant' : '',
       pre: (t.wikipedia ? 3 : 0) + (t.tourism === 'attraction' || t.tourism === 'museum' ? 2 : 0) + (t.heritage ? 1 : 0)
         + (t.opening_hours ? 1 : 0) + (t.website ? 1 : 0) + Math.min(3, Object.keys(t).filter((k) => k.startsWith('name:')).length / 4),
@@ -127,22 +128,62 @@ async function sparql(query, retry = true) {
   }
 }
 
+/**
+ * La fiche Wikidata décrit-elle bien ce lieu ? La carte renvoie parfois vers son architecte, son sujet ou son enseigne :
+ * une personne n'a pas de position, un siège social est ailleurs.
+ */
+export function isHere(at, p) {
+  const [lon, lat] = (at?.match(/-?[\d.]+/g) ?? []).map(Number);
+  return lat != null && meters({ lat, lon }, p) < 3000;
+}
+
+/** Parmi ces lieux déjà enregistrés, ceux dont la fiche décrit autre chose. */
+export async function fetchMistaken(places) {
+  const list = places.filter((p) => /^Q\d+$/.test(p.id));
+  if (!list.length) return [];
+  const data = await sparql(`SELECT ?i (SAMPLE(?c) AS ?at) WHERE { VALUES ?i { ${list.map((p) => `wd:${p.id}`).join(' ')} } ?i wikibase:sitelinks ?s. OPTIONAL { ?i wdt:P625 ?c. } } GROUP BY ?i`);
+  const at = new Map(data.results.bindings.map((b) => [b.i.value.split('/').pop(), b.at?.value]));
+  return list.filter((p) => at.has(p.id) && !isHere(at.get(p.id), p)); // fiche absente de la réponse : on ne conclut rien
+}
+
+/** Nom du lieu sur la carte, retrouvé par la fiche à laquelle il renvoie à tort. */
+export async function fetchMapName({ id, lat, lon }) {
+  const found = await overpass(`[out:json][timeout:20];nwr(around:500,${lat.toFixed(5)},${lon.toFixed(5)})[wikidata=${id}][name];out tags 1;`);
+  return found[0]?.tags['name:fr'] || found[0]?.tags.name || '';
+}
+
+/** Adresse à ces coordonnées : { name, text, exact }. Exacte seulement si la carte y connaît ce lieu sous ce nom. */
+export async function fetchAddress(p) {
+  const d = await getJson(`https://nominatim.openstreetmap.org/reverse?lat=${p.lat}&lon=${p.lon}&format=jsonv2&accept-language=fr&zoom=18`, {}, 10000);
+  return toAddress(d, p);
+}
+export function toAddress({ name = '', address: a = {} }, p) {
+  const road = a.road || a.pedestrian || a.square || a.footway || a.path || '';
+  const [m, n] = [plain(name), plain(p.name)];
+  const exact = !!m && !!n && (m.includes(n) || n.includes(m));
+  const city = a.city || a.town || a.village || a.municipality || '';
+  const street = [exact && a.house_number !== a.postcode ? a.house_number : '', road].filter(Boolean).join(' ') || a.neighbourhood || a.suburb || '';
+  return { name, text: [street, [a.postcode, city].filter(Boolean).join(' ')].filter(Boolean).join(', '), exact };
+}
+
 /** Complète les lieux connus d'OSM seul. Un lot à la fois : Wikidata refuse les rafales. Un échec n'efface jamais un lieu. */
 async function enrich(places) {
   let ok = true;
   const byQ = new Map(places.map((p) => [p.q, p]));
   const ids = [...byQ.keys()];
   for (let i = 0; i < ids.length; i += 200) {
-    const query = `SELECT ?i (SAMPLE(?s) AS ?n) ${INFO} WHERE {
+    const query = `SELECT ?i (SAMPLE(?s) AS ?n) (SAMPLE(?c) AS ?at) ${INFO} WHERE {
 VALUES ?i { ${ids.slice(i, i + 200).map((q) => `wd:${q}`).join(' ')} }
-?i wikibase:sitelinks ?s.
+?i wikibase:sitelinks ?s. OPTIONAL { ?i wdt:P625 ?c. }
 ${INFO_WHERE}
 } GROUP BY ?i`;
     try {
       const data = await sparql(query);
       for (const b of data.results.bindings) {
         const p = byQ.get(b.i.value.split('/').pop());
-        if (p) Object.assign(p, infoOf(b, p.name));
+        if (!p) continue;
+        if (isHere(b.at?.value, p)) Object.assign(p, infoOf(b, p.name));
+        else Object.assign(p, { id: p.osm, q: '' }); // la fiche décrit autre chose : on garde le nom de la carte
       }
     } catch { ok = false; }
   }
@@ -150,10 +191,11 @@ ${INFO_WHERE}
 }
 
 // Nom, description, photo et article : mêmes champs pour toutes les requêtes Wikidata.
-const INFO = '(SAMPLE(?lf) AS ?l) (SAMPLE(?le) AS ?l2) (SAMPLE(?df) AS ?d) (SAMPLE(?im) AS ?img) (SAMPLE(?ar) AS ?art)';
+const INFO = '(SAMPLE(?lf) AS ?l) (SAMPLE(?le) AS ?l2) (SAMPLE(?df) AS ?d) (SAMPLE(?de) AS ?d2) (SAMPLE(?im) AS ?img) (SAMPLE(?ar) AS ?art)';
 const INFO_WHERE = `OPTIONAL { ?i rdfs:label ?lf. FILTER(LANG(?lf)="fr") }
 OPTIONAL { ?i rdfs:label ?le. FILTER(LANG(?le)="en") }
 OPTIONAL { ?i schema:description ?df. FILTER(LANG(?df)="fr") }
+OPTIONAL { ?i schema:description ?de. FILTER(LANG(?de)="en") }
 OPTIONAL { ?i wdt:P18 ?im. }
 OPTIONAL { ?ar schema:about ?i; schema:isPartOf <https://fr.wikipedia.org/>. }
 FILTER NOT EXISTS { ?i wdt:P576 ?end. FILTER NOT EXISTS { ?i wdt:P571 ?born. FILTER(?born >= ?end) } } FILTER NOT EXISTS { ?i wdt:P3999 [] }
@@ -161,7 +203,7 @@ FILTER NOT EXISTS { ?i wdt:P31 wd:Q19860854 } FILTER NOT EXISTS { ?i wdt:P5816 w
 const infoOf = (b, name = '') => {
   const n = b.l?.value || name || b.l2?.value || '';
   return {
-    name: n && n[0].toUpperCase() + n.slice(1), links: +b.n.value, desc: b.d?.value || '', wiki: b.art?.value || '',
+    name: n && n[0].toUpperCase() + n.slice(1), links: +b.n.value, desc: b.d?.value || b.d2?.value || '', wiki: b.art?.value || '',
     img: b.img ? `${b.img.value.replace(/^http:/, 'https:')}?width=500` : '',
   };
 };
@@ -285,7 +327,7 @@ export function merge(wiki, osm) {
     const w = byId.get(p.id);
     if (!w) { byId.set(p.id, p); continue; }
     const cat = w.cat === 'attraction' ? p.cat : w.cat;
-    byId.set(p.id, { ...w, name: w.name || p.name, cat, dur: CATS[cat].dur, hours: p.hours, web: p.web, fee: p.fee, pre: p.pre });
+    byId.set(p.id, { ...w, name: w.name || p.name, cat, dur: CATS[cat].dur, hours: p.hours, web: p.web, fee: p.fee, pre: p.pre, addr: p.addr });
   }
   return [...byId.values()];
 }
@@ -356,7 +398,7 @@ export async function fetchPlaces(hotel, radius, onStep = () => {}, home = null)
   const richness = (p) => (p.img ? 2 : 0) + (p.wiki ? 1 : 0) + (p.desc ? 1 : 0) + CATS[p.cat].gem * 2 + p.pre / 10;
   const top = pool.filter((p) => !p.gem).sort((a, b) => b.links - a.links).slice(0, 150);
   const gems = pool.filter((p) => p.gem).sort((a, b) => richness(b) - richness(a)).slice(0, 180);
-  return { rated: rated && !failed, osm, places: [...top, ...gems].map(({ q, key, pre, ...p }) => p) };
+  return { rated: rated && !failed, osm, places: [...top, ...gems].map(({ q, key, pre, osm: _, addr, ...p }) => (addr ? { ...p, addr } : p)) };
 }
 
 /** Station de métro, tram ou train la plus proche (1,2 km), seulement si Wikidata la déclare en service : les projets y figurent aussi. */
