@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { hoursFor, visitState } from '../app/voyage/js/hours.js';
-import { planTrip, repaceDay, schedule, spareTime, suggestions, markGems, meters, travel, weekdayOf, baseDuration, flightWindow, countDays, orderStops, insertStop, isFoodMarket, rateLodging, transitRides, excursions, excursionDay, putExcursion, isExcursion, earliest, setVisitTime, idealDays, fullDays, inCity, PACES } from '../app/voyage/js/engine.js';
+import { planTrip, repaceDay, schedule, spareTime, suggestions, markGems, meters, travel, weekdayOf, baseDuration, flightWindow, airportLead, countDays, orderStops, insertStop, isFoodMarket, rateLodging, transitRides, excursions, excursionDay, putExcursion, isExcursion, earliest, setVisitTime, idealDays, fullDays, inCity, PACES } from '../app/voyage/js/engine.js';
 import { readFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dayRows, pdfName } from '../app/voyage/js/pdf.js';
@@ -432,4 +432,10 @@ test('étendue : les petits lieux restent proposés autour d’un grand site ou 
 test('quasi-doublons : deux lieux célèbres voisins au nom proche restent distincts', () => {
   const at = (name, links) => ({ name, links, cat: 'museum', lat: 51.5, lon: -0.12 });
   assert.equal(dedupe([at('National Gallery', 71), at('National Portrait Gallery', 48)]).length, 2);
+});
+
+test('avance à l\'aéroport : 3 h pour un long-courrier, 2 h en Europe et autour', () => {
+  for (const [name, lat, lon, lead] of [['New York', 40.71, -74.01, 180], ['Tokyo', 35.68, 139.69, 180], ['Dubaï', 25.2, 55.27, 180], ['La Réunion', -20.88, 55.45, 180], ['Séville', 37.39, -5.98, 120], ['Istanbul', 41.01, 28.98, 120], ['Marrakech', 31.63, -7.99, 120], ['Tenerife', 28.29, -16.63, 120], ['Reykjavik', 64.15, -21.94, 120]]) assert.equal(airportLead({ lat, lon }), lead, name);
+  assert.equal(flightWindow({ leave: 1200, transfer: 60 }, { lat: 40.71, lon: -74.01 }).lastEnd, 960);
+  assert.equal(flightWindow({ leave: 1200, transfer: 60 }).lastEnd, 1020);
 });

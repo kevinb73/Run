@@ -589,13 +589,16 @@ export function settleIn(trip, p, d) {
 }
 
 // Marges de voyage, en minutes : sortie de l'avion et bagages, puis avance à l'aéroport au retour.
-export const AIRPORT = { out: 45, before: 120 };
+export const AIRPORT = { out: 45, before: 120, longHaul: 180 };
+const PARIS = { lat: 48.8566, lon: 2.3522 };
+/** Avance à l'aéroport au retour : 3 h pour un vol long-courrier (destination à plus de 3 500 km de Paris), 2 h sinon. */
+export const airportLead = (spot) => (spot && meters(PARIS, spot) > 3500000 ? AIRPORT.longHaul : AIRPORT.before);
 
 /** Temps réellement disponible selon les vols : heure de départ possible le 1er jour, heure limite au logement le dernier. */
-export function flightWindow({ land = null, leave = null, transfer = 45 }) {
+export function flightWindow({ land = null, leave = null, transfer = 45 }, spot = null) {
   return {
     firstStart: land == null ? null : land + AIRPORT.out + transfer,
-    lastEnd: leave == null ? null : leave - AIRPORT.before - transfer,
+    lastEnd: leave == null ? null : leave - airportLead(spot) - transfer,
   };
 }
 
