@@ -166,7 +166,7 @@ test('PDF : vols, visites et horaires du programme, nom de fichier propre', () =
   const first = dayRows(t, 0);
   assert.equal(first[0].title, 'Atterrissage');
   assert.deepEqual(first.filter((r) => r.main).map((r) => r.title), t.days[0].stops.map((p) => p.name));
-  assert.deepEqual(dayRows(t, 3).map((r) => r.title), ["Départ pour l'aéroport", 'Décollage']);
+  assert.deepEqual(dayRows(t, 3).map((r) => r.title), ["Départ pour l'aéroport", "Arrivée à l'aéroport", 'Décollage']);
   assert.equal(pdfName({ hotel: { city: 'Séville' }, date: '2027-05-04' }), 'Seville-2027-05-04.pdf');
   assert.equal(pdfName({ hotel: { city: '東京' } }), 'voyage.pdf');
 });
