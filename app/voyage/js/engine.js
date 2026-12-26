@@ -358,19 +358,20 @@ const worth = (p, likes) => (1 + p.links) * CATS[p.cat].w * liked(p, likes);
  * Recase les incontournables écartés faute de place : chacun est essayé dans chaque journée, quitte à y remplacer des lieux
  * nettement moins connus. Ne touche ni aux choix faits à la main, ni aux pépites si on en a demandé.
  */
-function rescue(days, open, trip) {
-  const { hotel, pace, likes, mix } = trip;
-  const keep = (p) => p.pinned || (p.gem && mix !== 'classic');
-  const total = open.reduce((n, i) => n + maxStops(days[i], pace), 0);
+function rescue(days, open, trip, only = null) {
+  const { hotel, likes, mix } = trip;
+  const keep = (p) => p.pinned || (p.gem && mix !== 'classic' && !only); // un incontournable perdu à cause d'un vol passe avant une pépite
+  const total = open.reduce((n, i) => n + maxStops(days[i], days[i].pace), 0);
   for (let round = 0; round < 2; round++) {
     let moved = false;
     const planned = used(days);
-    const musts = available({ ...trip, days: [] }).filter((p) => !p.gem && p.cat !== 'bridge').sort((a, b) => worth(b, likes) - worth(a, likes)).slice(0, total);
+    const musts = available({ ...trip, days: [] }).filter((p) => !p.gem && p.cat !== 'bridge' && (!only || only.has(p.id))).sort((a, b) => worth(b, likes) - worth(a, likes)).slice(0, total);
     for (const [rank, p] of musts.entries()) {
       if (planned.has(p.id)) continue;
       let best = null;
       for (const i of open) {
         const day = days[i];
+        const { pace } = day;
         const wd = weekdayOf(trip.date, i);
         let rest = [...day.stops];
         let lost = 0;
@@ -398,6 +399,117 @@ function rescue(days, open, trip) {
     }
     if (!moved) return;
   }
+}
+
+/** Minutes de trajet d'une journée, départ et retour au logement compris. */
+const legs = (hotel, stops) => (stops.length ? stops.reduce((n, p, i) => n + travel(i ? stops[i - 1] : hotel, p).min, 0) + travel(stops[stops.length - 1], hotel).min : 0);
+
+/** Échange ou déplace des visites entre les journées tant que cela raccourcit les trajets : ce qui est voisin se visite le même jour. */
+function regroup(days, open, trip) {
+  const { hotel, pace } = trip;
+  const free = (p) => p.at == null && !p.booked;
+  const memo = new Map();
+  const cost = (stops) => {
+    const key = stops.map((p) => p.id).sort().join();
+    if (!memo.has(key)) memo.set(key, legs(hotel, orderStops(hotel, stops)));
+    return memo.get(key);
+  };
+  const shut = (s) => s.items.filter((x) => x.warn).length;
+  const settle = (i, stops) => { // ordre définitif, ou null si la journée ne tient plus
+    const day = days[i];
+    const wd = weekdayOf(trip.date, i);
+    const next = orderStops(hotel, stops, wd, day, pace);
+    const [was, now] = [day.stops, next].map((r) => schedule({ ...day, stops: r }, hotel, pace, wd, true));
+    const over = (r) => schedule({ ...day, stops: r }, hotel, pace, wd).over;
+    return now.over <= was.over && over(next) <= over(day.stops) && shut(now) <= shut(was) && !now.items.some((x) => x.late) ? next : null;
+  };
+  for (let round = 0; round < 30; round++) {
+    const options = [];
+    for (const i of open) {
+      for (const j of open) {
+        const [a, b] = [days[i].stops, days[j].stops];
+        if (i === j) continue;
+        const now = cost(a) + cost(b);
+        for (const p of a.filter(free)) {
+          const rest = a.filter((x) => x !== p);
+          if (a.length > b.length && b.length < maxStops(days[j], pace)) options.push({ i, j, a: rest, b: [...b, p], gain: now - cost(rest) - cost([...b, p]) });
+          if (i < j) for (const q of b.filter(free)) { const c = [...rest, q]; const d = [...b.filter((x) => x !== q), p]; options.push({ i, j, a: c, b: d, gain: now - cost(c) - cost(d) }); }
+        }
+      }
+    }
+    const best = options.filter((o) => o.gain >= 4).sort((x, y) => y.gain - x.gain).slice(0, 40).map((o) => ({ ...o, a: settle(o.i, o.a), b: settle(o.j, o.b) })).find((o) => o.a && o.b);
+    if (!best) return;
+    days[best.i].stops = best.a;
+    days[best.j].stops = best.b;
+  }
+}
+
+/**
+ * Ce qui se trouve à deux pas du parcours d'une journée : une visite prévue un autre jour (la faire ici évite d'y revenir),
+ * ou un lieu intéressant hors programme. Le nombre de visites du rythme peut être dépassé, jamais l'heure de fin.
+ */
+export function closeBy(trip, i) {
+  const day = trip.days[i];
+  if (!day.stops.length || day.stops.some((p) => p.far)) return [];
+  const wd = weekdayOf(trip.date, i);
+  const base = legs(trip.hotel, day.stops);
+  const was = schedule(day, trip.hotel, day.pace, wd);
+  const look = (p, max) => {
+    const next = day.stops.map((q) => ({ q, leg: travel(q, p) })).filter((x) => x.leg.mode === 'walk').sort((a, b) => a.leg.min - b.leg.min)[0];
+    if (!next || next.leg.min > max) return null;
+    const stops = insertStop(trip.hotel, day, p, wd, day.pace);
+    const plan = schedule({ ...day, stops }, trip.hotel, day.pace, wd);
+    if (plan.over > 0 || plan.items.some((x) => x.late || (x.warn && x.p === p)) || plan.items.filter((x) => x.warn).length > was.items.filter((x) => x.warn).length) return null;
+    return { p, from: next.q, min: Math.max(1, next.leg.min), end: plan.end, more: legs(trip.hotel, stops) - base };
+  };
+  const planned = trip.days.flatMap((d, j) => (j === i || d.stops.length < 2 ? [] : d.stops.filter((p) => !p.far && !p.booked && p.at == null).map((p) => {
+    const x = look(p, 10);
+    return x && { ...x, day: j, saves: legs(trip.hotel, d.stops) - legs(trip.hotel, d.stops.filter((q) => q !== p)) - x.more };
+  }))).filter((x) => x && x.saves >= 5).sort((a, b) => b.saves - a.saves).slice(0, 2);
+  const extra = available(trip).filter((p) => p.cat !== 'bridge' && (p.links >= 12 || (p.gem && p.img && p.desc))).sort((a, b) => score(b, trip.likes) - score(a, trip.likes)).slice(0, 80).map((p) => look(p, 6)).find(Boolean);
+  return extra ? [...planned, { ...extra, day: -1 }] : planned;
+}
+
+/**
+ * Où caser ce lieu ? Un avis par jour : `state` vaut 'ok', 'swap' (à la place de `out`), 'over' (déborde de `over` min),
+ * 'closed' ou 'none' (vol, excursion). `best` désigne le meilleur jour : proche des autres visites, journée légère, porte ouverte.
+ */
+export function advise(trip, p) {
+  const days = trip.days.map((day, i) => {
+    if (day.stops.some((q) => q.far)) return { i, state: 'none', why: 'excursion' };
+    if (!day.stops.length && !maxStops(day, day.pace)) return { i, state: 'none', why: 'flight' };
+    const wd = weekdayOf(trip.date, i);
+    const base = legs(trip.hotel, day.stops);
+    const was = schedule(day, trip.hotel, day.pace, wd);
+    const attempt = (rest) => {
+      const stops = insertStop(trip.hotel, { ...day, stops: rest }, p, wd, day.pace);
+      const s = schedule({ ...day, stops }, trip.hotel, day.pace, wd);
+      const shut = s.items.filter((x) => x.warn);
+      return { i, stops, end: s.end, over: s.over, more: legs(trip.hotel, stops) - base, warn: shut.find((x) => x.p === p)?.warn || '',
+        fits: s.over <= was.over && !s.items.some((x) => x.late) && shut.every((x) => x.p === p || was.items.some((y) => y.p === x.p && y.warn)) };
+    };
+    const near = day.stops.map((q) => ({ q, leg: travel(q, p) })).sort((a, b) => a.leg.min - b.leg.min)[0] ?? null;
+    const info = { near: near && near.leg.mode === 'walk' && near.leg.min <= 15 ? near : null, count: day.stops.length };
+    const full = attempt(day.stops);
+    if (full.warn) return { ...info, ...full, state: 'closed' };
+    if (full.fits) return { ...info, ...full, state: 'ok', out: [] };
+    const weak = day.stops.filter((q) => !q.pinned && !q.booked && q.at == null).sort((a, b) => worth(a, trip.likes) - worth(b, trip.likes));
+    for (const out of [...weak.map((q) => [q]), weak.slice(0, 2)]) {
+      if (!out.length || out.reduce((n, q) => n + worth(q, trip.likes), 0) > worth(p, trip.likes) * 1.5) continue; // jamais un grand site pour un petit
+      const x = attempt(day.stops.filter((q) => !out.includes(q)));
+      if (x.fits && !x.warn) return { ...info, ...x, state: 'swap', out };
+    }
+    return { ...info, ...full, state: 'over', out: [] };
+  });
+  const cost = (d) => d.more + d.count * 5 + (d.near ? 0 : 10) + (d.state === 'swap' ? 35 + d.out.length * 10 : 0);
+  const good = days.filter((d) => d.state === 'ok' || d.state === 'swap').sort((a, b) => cost(a) - cost(b));
+  return { days, best: good[0]?.i ?? -1 };
+}
+
+/** Applique l'avis d'un jour : le lieu rejoint la journée, à la place des visites annoncées. */
+export function settleIn(trip, p, d) {
+  const stops = d.stops.map((q) => (q === p ? { ...auto(p), pinned: true } : q));
+  return { ...trip, banned: trip.banned.filter((id) => id !== p.id), days: trip.days.map((day, i) => (i === d.i ? { ...day, stops } : day)) };
 }
 
 // Marges de voyage, en minutes : sortie de l'avion et bagages, puis avance à l'aéroport au retour.
@@ -513,9 +625,11 @@ export function planTrip(trip) {
   }
   open.forEach((i, k) => { days[i].stops = [...days[i].stops, ...groups[k]]; trim(days[i], hotel, pace, weekdayOf(trip.date, i), likes); });
   rescue(days, open, trip);
+  regroup(days, open, trip);
   for (const [i, p] of away) days[i] = awayDay(trip, i, p, pace);
   const next = { ...trip, days };
   open.forEach((i) => fill(days[i], hotel, pace, weekdayOf(trip.date, i), available(next), likes, mix));
+  regroup(days, open, trip);
   return next;
 }
 
@@ -599,6 +713,28 @@ export function repaceDay(trip, i, pace) {
   return { ...trip, days };
 }
 
+/** Nouveaux horaires de vol, mêmes dates : le premier et le dernier jour s'ajustent, et les visites marquantes qui en tombent rejoignent un autre jour. */
+export function refly(trip) {
+  let next = trip;
+  for (const i of new Set([0, trip.nbDays - 1])) next = repaceDay(next, i, next.days[i].pace);
+  const left = used(next.days);
+  const lost = trip.days.flatMap((d) => d.stops).filter((p) => !left.has(p.id) && !p.far);
+  if (!lost.length) return { trip: next, lost: [] };
+  const days = next.days.map((d) => ({ ...d }));
+  const pool = [...next.pool.filter((p) => !lost.some((q) => q.id === p.id)), ...lost.map(auto)];
+  rescue(days, days.map((_, i) => i).filter((i) => !days[i].stops.some((p) => p.far)), { ...next, pool }, new Set(lost.map((p) => p.id)));
+  const all = trip.days.flatMap((d) => d.stops).filter((p) => !p.far).sort((a, b) => b.links - a.links);
+  const missing = (list) => { const now = used(list); return all.filter((p) => !now.has(p.id)); };
+  const stars = new Set(all.filter((p) => !p.gem).slice(0, trip.nbDays).map((p) => p.id));
+  const starsOut = (list) => missing(list).filter((p) => stars.has(p.id)).length;
+  // Un géant n'a plus trouvé sa place : on répartit tout à nouveau, sauf si des heures ou un ordre ont été choisis à la main.
+  if (starsOut(days) && !trip.days.some((d) => d.manual || d.stops.some((p) => p.at != null && !p.booked))) {
+    const again = planTrip(trip);
+    if (starsOut(again.days) < starsOut(days)) return { trip: again, lost: missing(again.days) };
+  }
+  return { trip: { ...next, days }, lost: missing(days) };
+}
+
 /** « J'ai un peu de temps » : aller, visite et retour tiennent dans la durée ; pépites d'abord. */
 export function spareTime(trip, from, minutes, now = null) {
   return available(trip).map((p) => {
@@ -614,7 +750,8 @@ export function spareTime(trip, from, minutes, now = null) {
 /** Suggestions pour une journée (ou pour remplacer une étape) : intéressantes et proches du parcours. */
 export function suggestions(trip, i, { near = null, gemsOnly = false, limit = 20 } = {}) {
   const refs = near ? [near] : [trip.hotel, ...trip.days[i].stops];
-  return available(trip).filter((p) => !gemsOnly || p.gem)
+  const wd = weekdayOf(trip.date, i);
+  return available(trip).filter((p) => (!gemsOnly || p.gem) && !(near && visitState(p.hours, wd, 720, 0).allDay)) // un remplaçant doit être ouvert ce jour-là
     .map((p) => { const m = Math.min(...refs.map((r) => meters(r, p))); return { p, m, s: score(p, trip.likes) / (1 + m / 900) }; })
     .sort((a, b) => b.s - a.s).slice(0, limit);
 }

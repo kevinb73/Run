@@ -1,8 +1,9 @@
 // Interface : accueil (questionnaire), planning, feuilles de détail. Tout est stocké sur le téléphone.
 import {
+  advise, closeBy, refly, score as interest, settleIn,
   CATS, PACES, MIXES, LIKES, planTrip, repaceDay, schedule, suggestions, spareTime, orderStops, insertStop, weekdayOf, clock, meters, travel, visitMinutes, flightWindow, countDays, rateLodging, transitRides, excursions, excursionDay, isExcursion, putExcursion, auto, earliest, setVisitTime, idealDays, fullDays, isoPlus,
 } from './engine.js';
-import { searchAddress, fetchPlaces, fetchSummary, fetchFood, fetchStation, fetchFar, fetchKnown, fetchSites } from './api.js';
+import { searchAddress, fetchPlaces, fetchSummary, fetchFood, fetchStation, fetchFar, fetchKnown, fetchSites, fetchAddress, fetchMapName, fetchMistaken } from './api.js';
 import { hoursFor } from './hours.js';
 import { tripPdf } from './pdf.js';
 import { breaks, rankFood, foodLabel } from './food.js';
@@ -37,6 +38,8 @@ const dur = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` $
 const legText = (l) => (l.mode === 'walk' ? `${l.min} min à pied` : `Environ ${l.min} min en transports`);
 const dayDate = (date, i, opt) => { const [y, m, d] = date.split('-').map(Number); return new Date(y, m - 1, d + i).toLocaleDateString('fr-FR', opt).replace(/\b1 (?=\p{L}{3})/u, '1er '); };
 const thumb = (p) => (p.img ? `<img src="${esc(p.img)}" alt="" loading="lazy">` : '<span class="ph"></span>');
+/** Ce que c'est, en clair : le type de lieu, puis sa description. */
+const what = (p) => `${p.gem ? '<span class="gem">Pépite</span> ' : ''}<span class="muted small what">${CATS[p.cat].label}${p.desc && p.cat !== 'custom' ? ` : ${esc(p.desc)}` : ''}</span>`;
 const meta = (p) => `${p.gem ? '<span class="gem">Pépite</span> ' : ''}<span class="muted small">${CATS[p.cat].label}</span>`;
 const mapsPoint = (p) => (p.cat === 'custom' ? `${p.lat},${p.lon}` : `${p.name}, ${p.lat},${p.lon}`);
 const goLink = (p) => `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lon}`;
@@ -498,6 +501,8 @@ function render() {
   const route = away ? `https://www.google.com/maps/dir/?api=1&origin=${t.hotel.lat},${t.hotel.lon}&destination=${away.lat},${away.lon}&travelmode=transit` : pts.length ? `https://www.google.com/maps/dir/?api=1&origin=${t.hotel.lat},${t.hotel.lon}&destination=${t.hotel.lat},${t.hotel.lon}&travelmode=walking&waypoints=${encodeURIComponent(pts.map((p) => `${p.lat},${p.lon}`).join('|'))}` : '';
   const dry = cast ? dryDay(t, i, cast, today) : -1;
   const { todo, done } = ticketList(t);
+  const close = closeBy(t, i);
+  const rest = leftOut(t);
   const early = todo.filter((r) => r.need === 'early').length;
   const unknown = plan.items.filter((x) => x.type === 'stop' && !x.known && x.p.cat !== 'custom' && !['viewpoint', 'square', 'street', 'beach', 'monument', 'avenue', 'mount', 'hood', 'bridge'].includes(x.p.cat)).length;
   $('.trippage').innerHTML = `<div class="dayhead"><h2>${t.date ? esc(dayDate(t.date, i, { weekday: 'long', day: 'numeric', month: 'long' })) : `Jour ${i + 1}`}</h2>
@@ -507,17 +512,23 @@ function render() {
       ${away ? `<p class="note">Journée d'excursion. Réserve ton billet et vérifie le trajet avant de partir.${plan.over > 15 ? ` Retour tardif, vers ${clock(plan.end)}.` : ''}</p>` : plan.over > 15 && pts.length ? `<p class="note">Journée chargée : elle dépasse de ${dur(plan.over)} le rythme ${PACES[day.pace].label.toLowerCase()}. </p><button class="btn" id="fit">Alléger la journée</button>` : ''}
       <div class="tiles"><button class="tile" id="spare"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></svg>Temps libre</button><button class="tile" id="stayBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 4L3 11l7 3 3 7z"/><path d="M10 14l5-5"/></svg>Dates et vols</button><button class="tile" id="lodge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v8.5h-5.5V14h-5v5.5H4z"/></svg>${t.hotel.area ? 'Où loger ?' : `Logement${score ? ` ${score.note}/10` : ''}`}</button></div>
       ${todo.length || done.length ? `<button class="note far" id="tickets"><span><b>Billets et réservations</b><br><span class="small">${[early && `${early} à réserver tôt`, todo.length - early && `${todo.length - early} à prévoir`, done.length && `${done.length} réservé${done.length > 1 ? 's' : ''}`].filter(Boolean).join(', ')}</span></span><span class="link">Voir</span></button>` : ''}
+      ${rest.length ? `<button class="note far" id="cata"><span><b>À voir, hors programme</b><br><span class="small">${rest.length} lieux repérés, dont ${rest.slice(0, 3).map((p) => esc(p.name)).join(', ')}</span></span><span class="link">Voir</span></button>` : ''}
       ${ideas.length ? `<button class="note far" id="farCard"><span><b>À voir autour de ${esc(t.hotel.city)}</b><br><span class="small">${ideas.map((p) => esc(p.name)).join(', ')}</span></span><span class="link">Voir</span></button>` : ''}</div>
     <ol class="line">${landing ? `<li class="fixed"><span class="t">${clock(t.land)}</span><span>Atterrissage, au ${t.hotel.area ? 'centre-ville' : 'logement'} vers ${clock(t.firstStart)}</span></li>` : ''}${pts.length ? `<li class="fixed"><span class="t">${clock(plan.start)}</span><span>Départ ${t.hotel.area ? 'du centre-ville' : 'de ton logement'}</span></li>` : ''}${plan.items.map((x) => (x.type !== 'stop'
     ? breakRow(t, i, x, spots[x.type])
-    : `<li><div class="leg">${legText(x.leg)}${x.free >= 10 ? `, puis ${dur(x.free)} de libre` : ''}${x.i ? `<button class="swap" data-x="${x.i - 1}" aria-label="Intervertir ${esc(pts[x.i - 1].name)} et ${esc(x.p.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 20V5M4 9l4-4 4 4M16 4v15M12 15l4 4 4-4"/></svg>Intervertir</button>` : ''}</div><button class="stop" data-s="${x.i}"><span><span class="t">${clock(x.at)}${x.p.booked ? ' <span class="set">Billet réservé</span>' : x.p.at != null && !x.late ? ' <span class="set">Heure fixée</span>' : ''}</span><h3>${esc(x.p.name)}</h3>${meta(x.p)}<br><span class="small"><b>${dur(x.feast ? x.until - x.at : x.dur)} sur place</b>, jusqu'à ${clock(x.until)}${x.feast ? '. Déjeune sur le marché' : x.lunchIn ? ', déjeuner compris' : ''}</span>${x.late ? `<br><span class="bad small">Impossible d'y être à ${clock(x.p.at)}</span>` : ''}${x.warn ? `<br><span class="bad small">${x.warn}</span>` : ''}${ticketNote(t, i, x)}</span>${thumb(x.p)}</button></li>`)).join('')}
+    : `<li><div class="leg">${legText(x.leg)}${x.free >= 10 ? `, puis ${dur(x.free)} de libre` : ''}${x.i ? `<button class="swap" data-x="${x.i - 1}" aria-label="Intervertir ${esc(pts[x.i - 1].name)} et ${esc(x.p.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 20V5M4 9l4-4 4 4M16 4v15M12 15l4 4 4-4"/></svg>Intervertir</button>` : ''}</div><button class="stop" data-s="${x.i}"><span><span class="t">${clock(x.at)}${x.p.booked ? ' <span class="set">Billet réservé</span>' : x.p.at != null && !x.late ? ' <span class="set">Heure fixée</span>' : ''}</span><h3>${esc(x.p.name)}</h3>${what(x.p)}<span class="small"><b>${dur(x.feast ? x.until - x.at : x.dur)} sur place</b>, jusqu'à ${clock(x.until)}${x.feast ? '. Déjeune sur le marché' : x.lunchIn ? ', déjeuner compris' : ''}</span>${x.late ? `<br><span class="bad small">Impossible d'y être à ${clock(x.p.at)}</span>` : ''}${x.warn ? `<br><span class="bad small">${x.warn}</span>` : ''}${ticketNote(t, i, x)}</span>${thumb(x.p)}</button></li>`)).join('')}
     ${pts.length ? `<li><div class="leg">${legText(plan.back)}</div><div class="fixed"><span class="t">${clock(plan.end)}</span><span>Retour ${t.hotel.area ? 'au centre-ville' : 'au logement'}</span></div></li>` : ''}${leaving ? `<li class="fixed"><span class="t">${clock((t.lastEnd + 1440) % 1440)}</span><span>Départ pour l'aéroport${t.lastEnd < 0 ? ' (la veille)' : ''}</span></li><li class="fixed"><span class="t">${clock(t.leave)}</span><span>Décollage</span></li>` : ''}</ol>
+    ${close.length ? `<section class="close"><h3>À deux pas de ton parcours</h3>${close.map((x, n) => `<div class="sug">${thumb(x.p)}<div><h3>${esc(x.p.name)}</h3><p class="small">À ${x.min} min à pied de ${esc(x.from.name)}</p><p class="small muted">${x.day >= 0 ? `Prévue ${t.date ? dayName(t, x.day) : `le jour ${x.day + 1}`}. La faire ici t'évite environ ${x.saves} min de trajet.` : `${dur(visitMinutes(x.p, day.pace))} sur place.`} Retour vers ${clock(x.end)}.</p></div><button class="btn" data-near="${n}" aria-label="Ajouter ${esc(x.p.name)} à cette journée">Ajouter</button></div>`).join('')}</section>` : ''}
     ${unknown ? `<p class="small muted" style="margin-top:12px">Horaires inconnus pour ${unknown} lieu${unknown > 1 ? 'x' : ''} : vérifie avant d'y aller.</p>` : ''}
     <div class="actions"><button class="btn wide" id="add">Ajouter une visite</button><button class="btn wide" id="far">Excursions autour de la ville</button>${pts.length > 1 && !pts.some((p) => p.at != null) ? '<button class="btn wide" id="opt">Optimiser l\'ordre des visites</button>' : ''}${route ? `<a class="btn wide" href="${esc(route)}" target="_blank" rel="noopener">Ouvrir l'itinéraire dans Google Maps</a>` : ''}<button class="btn wide" id="pdf">Enregistrer le programme en PDF</button><button class="btn wide" id="shareTrip">Partager ce voyage</button></div>
     ${cast ? '<p class="small muted">Météo : <a class="link" href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a></p>' : ''}`;
   $$('[data-pace]').forEach((b) => { b.onclick = () => { if (b.dataset.pace !== day.pace) update(repaceDay(t, i, b.dataset.pace), `Journée en rythme ${PACES[b.dataset.pace].label.toLowerCase()}`); }; });
   $$('[data-eat]').forEach((b) => { b.onclick = () => eatSheet(b.dataset.eat); });
   $$('[data-x]').forEach((b) => { b.onclick = () => update(swapStops(t, i, +b.dataset.x), 'Visites interverties'); });
+  $$('[data-near]').forEach((b) => { b.onclick = () => {
+    const { p, day: from } = close[+b.dataset.near];
+    update(insert(from < 0 ? t : withDay(t, from, t.days[from].stops.filter((q) => q.id !== p.id)), i, p), from < 0 ? `${p.name} ajouté` : `${p.name} avancé, ${dayName(t, from)} est plus léger`);
+  }; });
   $$('[data-s]').forEach((b) => { b.onclick = () => stopSheet(+b.dataset.s); });
   $('#lodge').onclick = () => lodgeSheet();
   $('#stayBtn').onclick = staySheet;
@@ -530,6 +541,7 @@ function render() {
   if ($('#tickets')) $('#tickets').onclick = ticketsSheet;
   if ($('#dry')) $('#dry').onclick = () => update(swapDays(t, i, dry), 'Journées échangées');
   if ($('#farCard')) $('#farCard').onclick = farSheet;
+  if ($('#cata')) $('#cata').onclick = () => cataSheet();
   if ($('#opt')) $('#opt').onclick = () => update(withDay(t, i, orderStops(t.hotel, pts, weekdayOf(t.date, i), { ...day, manual: false }, day.pace), { manual: false }), 'Ordre optimisé');
 
   map.pins.clearLayers();
@@ -544,6 +556,73 @@ function render() {
   loadFar(t.id);
   loadWeather(t.id);
   loadPool(t.id);
+  loadAddresses(t.id);
+  mend(t.id);
+}
+
+/* ---------- Adresses et fiches trompeuses ---------- */
+const addrOf = (t, p) => (p.addr ? { text: p.addr, exact: true } : t.addr?.[p.id]);
+const patch = (id, fn) => { trips = trips.map((x) => (x.id === id ? fn(x) : x)); save(); };
+const addrText = (a) => (!a ? 'Recherche de l\'adresse…' : !a.text ? 'Adresse inconnue : ouvre « Y aller » pour voir le lieu sur la carte.' : `${a.exact ? '' : 'Près de : '}${a.text}`);
+let addrBusy = false;
+/** Adresses des visites du voyage affiché, une par seconde (règle du service), gardées ensuite hors ligne. */
+async function loadAddresses(id) {
+  if (addrBusy) return;
+  addrBusy = true;
+  try {
+    for (;;) {
+      const t = trips.find((x) => x.id === id);
+      if (!t || current?.id !== id) break;
+      const stops = [...t.days[current.day]?.stops ?? [], ...t.days.flatMap((d) => d.stops)]; // la journée affichée d'abord
+      const p = stops.find((s) => s.cat !== 'custom' && !addrOf(t, s));
+      if (!p) break;
+      const { text, exact } = await fetchAddress(p);
+      patch(id, (x) => ({ ...x, addr: { ...x.addr, [p.id]: { text, exact } } }));
+      const el = $('#addr');
+      if (el?.dataset.id === p.id) showAddress(el, { text, exact });
+      await new Promise((ok) => { setTimeout(ok, 1100); });
+    }
+  } catch { /* hors ligne : nouvel essai au prochain affichage */ } finally { addrBusy = false; }
+}
+/** Lieu hors programme : son adresse n'est cherchée que si on ouvre sa fiche. */
+async function oneAddress(p, el) {
+  const { id } = current;
+  if (trip().days.some((d) => d.stops.some((s) => s.id === p.id))) return; // déjà dans la file ci-dessus
+  try {
+    const { text, exact } = await fetchAddress(p);
+    patch(id, (x) => ({ ...x, addr: { ...x.addr, [p.id]: { text, exact } } }));
+    if (el.isConnected) showAddress(el, { text, exact });
+  } catch { if (el.isConnected) showAddress(el, { text: '' }); }
+}
+function showAddress(el, a) {
+  el.querySelector('span').textContent = addrText(a);
+  const b = el.querySelector('button');
+  b.hidden = !a?.text;
+  b.onclick = async () => { try { await navigator.clipboard.writeText(a.text); b.textContent = 'Copiée'; } catch { b.hidden = true; } };
+}
+
+const mended = {};
+/** Voyages créés avant la correction : une visite qui portait le nom de son architecte retrouve le sien. Une seule fois par voyage. */
+async function mend(id) {
+  const t = trips.find((x) => x.id === id);
+  if (!t || t.checked || t.light || mended[id]) return;
+  mended[id] = true;
+  try {
+    const all = [...new Map([...t.pool, ...t.days.flatMap((d) => d.stops)].map((p) => [p.id, p])).values()];
+    const wrong = await fetchMistaken(all);
+    const fixed = new Map();
+    for (const p of wrong.filter((x) => t.days.some((d) => d.stops.some((s) => s.id === x.id)))) {
+      const name = await fetchMapName(p);
+      const a = name ? null : await fetchAddress(p);
+      fixed.set(p.id, { id: `m${p.lat.toFixed(5)},${p.lon.toFixed(5)}`, name: name || `${CATS[p.cat].label}, ${a.text}`, desc: '', img: '', wiki: '', web: '', links: 0 });
+      await new Promise((ok) => { setTimeout(ok, 1100); });
+    }
+    const bad = new Set(wrong.map((p) => p.id));
+    patch(id, (x) => ({ ...x, checked: true, pool: x.pool.filter((p) => !bad.has(p.id)), days: x.days.map((d) => (d.stops.some((s) => fixed.has(s.id)) ? { ...d, stops: d.stops.map((s) => (fixed.has(s.id) ? { ...s, ...fixed.get(s.id) } : s)) } : d)) }));
+    if (!fixed.size) return;
+    soon(id);
+    if (current?.id === id && !sheet.open) { render(); toast('Nom d\'une visite corrigé'); }
+  } catch { mended[id] = false; /* nouvel essai plus tard */ }
 }
 
 /* ---------- Météo ---------- */
@@ -854,7 +933,9 @@ function about(p, wd) {
     const el = $('#about');
     try { const txt = await fetchSummary(p.wiki); if (txt && el?.isConnected) el.textContent = txt; } catch { /* hors ligne : on garde la description courte */ }
   });
-  return `${p.img ? `<img class="photo" src="${esc(p.img)}" alt="${esc(p.name)}">` : ''}<p>${meta(p)}${p.fee ? ` <span class="muted small">${p.fee}</span>` : ''}</p><p id="about">${esc(p.desc)}</p>
+  setTimeout(() => { const el = $('#addr'); if (el && current && trip()) { showAddress(el, addrOf(trip(), p)); if (!addrOf(trip(), p)) oneAddress(p, el); } });
+  return `${p.img ? `<img class="photo" src="${esc(p.img)}" alt="${esc(p.name)}">` : ''}<p>${meta(p)}${p.fee ? ` <span class="muted small">${p.fee}</span>` : ''}</p><p id="about">${esc(p.desc) || (p.wiki || p.cat === 'custom' ? '' : 'Peu d\'informations sur ce lieu dans les sources de l\'app. Regarde sa fiche sur Maps avant de te décider.')}</p>
+    ${p.cat === 'custom' ? '' : `<div class="addr" id="addr" data-id="${esc(p.id)}"><span></span><button class="link" hidden>Copier</button></div>`}
     ${p.cat !== 'custom' && wd != null ? `<p class="small muted">${dayTimes(hoursFor(p.hours, wd))}</p>` : ''}
     <div class="grid2"><a class="btn main" href="${goLink(p)}" target="_blank" rel="noopener">Y aller</a><a class="btn" href="${esc(p.web || p.wiki || infoLink(p))}" target="_blank" rel="noopener">${p.web ? 'Site officiel' : p.wiki ? 'Wikipédia' : 'Voir sur Maps'}</a></div>`;
 }
@@ -883,14 +964,14 @@ const STAYS = [15, 30, 45, 60, 90, 120, 150, 180, 240, 300, 360, 420, 480];
 function stopSheet(k) {
   const t = trip(); const i = current.day; const { stops } = t.days[i]; const p = stops[k];
   const now = visitMinutes(p, t.days[i].pace);
+  const moves = p.far ? null : advise(withDay(t, i, stops.filter((s) => s !== p)), auto(p));
   const at = schedule(t.days[i], t.hotel, t.days[i].pace, weekdayOf(t.date, i)).items.find((x) => x.i === k).at;
   open(p.name, `${timeForm('at', 'Heure d\'arrivée', at, p.at != null)}${about(p, weekdayOf(t.date, i))}
+    <div class="nope"><p><b>Pas envie de cette visite ?</b></p><div class="grid2">${p.booked ? '' : '<button class="btn" id="swap">Remplacer</button>'}<button class="btn" id="rm">Retirer</button></div></div>
     <div class="field"><label for="stay">Temps sur place</label><select id="stay">${[...new Set([...STAYS, now])].sort((a, b) => a - b).map((m) => `<option value="${m}" ${m === now ? 'selected' : ''}>${dur(m)}${m === now && !p.mine ? ' (estimation)' : ''}</option>`).join('')}</select></div>
     ${p.booked ? `<p class="note"><b>Billet réservé</b>${p.booked.date ? ` pour le ${ticketDate(p)}` : ''}${p.booked.at != null ? ` à ${clock(p.booked.at)}` : ''}. Cette visite garde sa place, même si tu refais le planning.</p>` : ticketNeed(p) ? `<p class="note">${NEED_TICKET[ticketNeed(p)]}. Vérifie sur le site officiel.</p>` : ''}
     <button class="btn wide" id="ticket">${p.booked ? 'Modifier le billet' : 'J\'ai un billet'}</button>
-    <div class="grid2">${p.booked ? '' : '<button class="btn" id="swap">Remplacer</button>'}<button class="btn" id="rm">Retirer</button>
-    </div>
-    ${t.nbDays > 1 && !p.booked ? `<div class="field"><label for="move">Déplacer vers un autre jour</label><select id="move"><option value="">Choisir</option>${t.days.map((_, d) => (d === i ? '' : `<option value="${d}">${esc(dayName(t, d))}</option>`)).join('')}</select></div>` : ''}`);
+    ${t.nbDays > 1 && !p.booked ? `<div class="field"><label for="move">Déplacer vers un autre jour</label><select id="move"><option value="">Choisir</option>${t.days.map((_, d) => (d === i ? '' : `<option value="${d}">${esc(dayName(t, d))}${moves ? ({ ok: d === moves.best ? ' : conseillé' : '', swap: ' : déjà bien rempli', over: ' : trop plein', closed: ' : fermé', none: ' : pas de place' })[moves.days[d].state] : ''}</option>`)).join('')}</select></div>` : ''}`);
   bindTime('at', i, at, earliest(t, i, k), (m) => setVisitTime(t, i, k, m), (m) => `${p.name} à ${clock(m)}, journée recalculée`);
   $('#stay').onchange = (e) => { const mine = +e.target.value; sheet.close(); update(withDay(t, i, stops.map((s, n) => (n === k ? { ...s, mine, pinned: true } : s))), `${p.name} : ${dur(mine)} sur place`); };
   const without = stops.filter((_, n) => n !== k);
@@ -903,7 +984,7 @@ function stopSheet(k) {
   if ($('#swap')) $('#swap').onclick = () => {
     if (p.far) { farSheet(); return; }
     const alts = suggestions(t, i, { near: p, limit: 8 });
-    open('Remplacer par', list(alts.map((x) => ({ p: x.p, note: `À ${km(x.m)}` })), 'Choisir'), () => stopSheet(k));
+    open('Remplacer par', `<p class="muted small">Lieux du même secteur, sans ceux que l'on sait fermés ce jour-là. ${esc(p.name)} ne te sera plus proposé.</p>${list(alts.map((x) => ({ p: x.p, note: `${legText(travel(p, x.p))} de ${p.name}, ${dur(visitMinutes(x.p, t.days[i].pace))} sur place` })), 'Choisir')}`, () => stopSheet(k));
     bind(alts.map((x) => x.p), (q) => { update({ ...withDay(t, i, stops.map((s, n) => (n === k ? { ...q, pinned: true } : s))), banned: [...t.banned, p.id] }, `${q.name} remplace ${p.name}`); });
   };
   if ($('#move')) $('#move').onchange = (e) => { if (e.target.value === '') return; const d = +e.target.value; sheet.close(); update(p.far ? putExcursion(t, d, p) : insert(withDay(t, i, without), d, auto(p)), `${p.name} déplacé`); };
@@ -975,6 +1056,79 @@ function spareSheet(minutes = 120, from = null) {
 }
 
 /** PDF en deux temps : l'iPhone n'ouvre le partage que juste après un appui. */
+/* ---------- À voir, hors programme ---------- */
+/** Lieux repérés mais absents du programme, les plus marquants d'abord. */
+function leftOut(t) {
+  const planned = new Set(t.days.flatMap((d) => d.stops.map((p) => p.id)));
+  return t.pool.filter((p) => !planned.has(p.id) && !t.banned.includes(p.id)).sort((a, b) => (a.gem - b.gem) || (a.gem ? interest(b, t.likes) - interest(a, t.likes) : b.links - a.links));
+}
+const cap = (s) => s.replace(/^./, (c) => c.toUpperCase());
+const names = (list) => list.map((p) => p.name).join(' et ');
+/** Avis en une phrase sur un jour. */
+function dayNote(d) {
+  if (d.state === 'none') return d.why === 'excursion' ? 'Journée d\'excursion' : 'Pas assez de temps avec ton vol';
+  if (d.state === 'closed') return d.warn;
+  if (d.state === 'over') return d.over > 0 ? `Journée trop pleine : elle déborderait de ${dur(d.over)}` : 'Décalerait une visite à un moment où elle est fermée, ou un billet';
+  const where = d.near ? `À ${Math.max(1, d.near.leg.min)} min à pied de ${d.near.q.name}` : d.count ? `${d.more > 0 ? `Environ ${d.more} min de trajet en plus` : 'Sur ton chemin'}` : 'Journée libre';
+  return `${where}${d.state === 'swap' ? `, à la place de ${names(d.out)}` : `, retour vers ${clock(d.end)}`}`;
+}
+/** Pourquoi le jour conseillé vaut mieux que celui choisi. */
+function betterDay(t, d, b) {
+  const why = [d.state === 'closed' && 'c\'est ouvert', d.state === 'over' && 'ça tient dans la journée', d.state === 'swap' && b.state === 'ok' && 'aucune visite n\'est à retirer',
+    b.near && `tu seras à ${Math.max(1, b.near.leg.min)} min à pied de ${b.near.q.name}`, b.more + 5 <= d.more && `${d.more - b.more} min de trajet en moins`, b.count < d.count && 'la journée est plus légère'].filter(Boolean).slice(0, 2);
+  return why.length ? `Mieux vaut ${dayName(t, b.i)} : ${why.join(' et ')}.` : `${cap(dayName(t, b.i))} serait un peu mieux équilibré.`;
+}
+let cataKind = 'all';
+function cataSheet(q = '', limit = 20) {
+  const t = trip();
+  const kinds = { all: 'Tout', top: 'Incontournables', gem: 'Pépites', ...LIKES };
+  open(`À voir à ${t.hotel.city}`, `<p class="muted small">Repérés par l'app, mais absents de ton programme. Touche un lieu : je te dis quel jour lui va le mieux.</p>
+    <div class="chips">${Object.entries(kinds).map(([k, l]) => `<button class="chip" data-kind="${k}" aria-pressed="${k === cataKind}">${l}</button>`).join('')}</div>
+    <div class="field"><label for="cfind">Chercher dans la liste</label><input type="search" id="cfind" autocomplete="off" enterkeyhint="search"></div><div id="clist"></div>`);
+  const all = leftOut(t);
+  const norm = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const show = () => {
+    const text = norm($('#cfind').value.trim());
+    const found = all.filter((p) => (cataKind === 'all' || (cataKind === 'top' ? !p.gem : cataKind === 'gem' ? p.gem : CATS[p.cat].like === cataKind)) && (!text || norm(p.name).includes(text)));
+    const rows = found.slice(0, limit);
+    $('#clist').innerHTML = rows.length ? `${rows.map((p, n) => {
+      const { days, best } = advise(t, p);
+      return `<button class="sug pick" data-p="${n}">${thumb(p)}<span><b>${esc(p.name)}</b><br>${what(p)}<span class="small ${best < 0 ? 'muted' : 'good'}">${best < 0 ? 'Aucun jour idéal' : `Idéal ${dayName(t, best)}${days[best].near ? `, à ${Math.max(1, days[best].near.leg.min)} min à pied de ${esc(days[best].near.q.name)}` : ''}`}</span></span></button>`;
+    }).join('')}${found.length > rows.length ? `<button class="btn wide" id="cmore">Afficher plus (${found.length - rows.length})</button>` : ''}` : '<p class="note">Rien à proposer avec ces critères.</p>';
+    $$('[data-p]', sheet).forEach((b) => { b.onclick = () => pickSheet(rows[+b.dataset.p], () => cataSheet($('#cfind')?.value ?? text, limit)); });
+    if ($('#cmore')) $('#cmore').onclick = () => { limit += 20; show(); };
+  };
+  $('#cfind').value = q;
+  $('#cfind').oninput = show;
+  $$('[data-kind]', sheet).forEach((b) => { b.onclick = () => { cataKind = b.dataset.kind; $$('[data-kind]', sheet).forEach((x) => x.setAttribute('aria-pressed', x === b)); limit = 20; show(); }; });
+  show();
+}
+
+/** Un lieu hors programme : sa fiche, puis un avis pour chaque jour. */
+function pickSheet(p, back) {
+  const t = trip();
+  const { days, best } = advise(t, p);
+  let day = best >= 0 ? best : days.find((d) => d.state !== 'none')?.i ?? -1;
+  open(p.name, `${about(p, null)}<fieldset class="field"><legend>Quel jour ?</legend><div class="opts">${days.map((d) => `<label class="opt"><input type="radio" name="pday" value="${d.i}" ${d.i === day ? 'checked' : ''} ${d.state === 'none' ? 'disabled' : ''}><b>${esc(cap(dayName(t, d.i)))}${d.i === best ? ' <span class="set">Conseillé</span>' : ''}</b><span class="small ${['closed', 'over'].includes(d.state) ? 'bad' : 'muted'}">${esc(dayNote(d))}</span></label>`).join('')}</div></fieldset>
+    <p class="note" id="pwarn" role="status" hidden></p><button class="btn main wide" id="pgo"></button>`, back);
+  const show = () => {
+    const d = days[day];
+    const other = d && day !== best && best >= 0;
+    $('#pgo').textContent = d ? `${d.state === 'over' || d.state === 'closed' ? 'Ajouter quand même' : 'Ajouter'} ${dayName(t, day)}` : 'Aucun jour possible';
+    $('#pgo').disabled = !d;
+    $('#pwarn').hidden = !other;
+    if (other) $('#pwarn').textContent = betterDay(t, d, days[best]);
+  };
+  $$('[name=pday]', sheet).forEach((r) => { r.onchange = () => { day = +r.value; show(); }; });
+  show();
+  $('#pgo').onclick = () => {
+    const d = days[day];
+    sheet.close();
+    current.day = day;
+    update(settleIn(t, p, d), `${p.name} ajouté ${dayName(t, day)}${d.out?.length ? `, à la place de ${names(d.out)}` : ''}`);
+  };
+}
+
 async function pdfSheet(t) {
   open('Programme en PDF', '<p id="pdfState" role="status">Préparation du document…</p>');
   let file;
@@ -1004,14 +1158,17 @@ function staySheet() {
     const stay = readStay();
     if (stay.error) { $('#serr').textContent = stay.error; $('#serr').hidden = false; return; }
     let next = { ...t, ...stay };
+    let msg = 'Dates et vols enregistrés';
     if (stay.date !== t.date || stay.nbDays !== t.nbDays) {
       next = planTrip(next);
       current.day = Math.min(current.day, stay.nbDays - 1);
     } else {
-      for (const k of new Set([0, t.nbDays - 1])) next = repaceDay(next, k, next.days[k].pace);
+      const { trip: flown, lost } = refly(next);
+      next = flown;
+      if (lost.length) msg = `Vols enregistrés. Plus au programme : ${lost.slice(0, 2).map((p) => p.name).join(', ')}${lost.length > 2 ? '…' : ''}`;
     }
     sheet.close();
-    update(next, 'Dates et vols enregistrés');
+    update(next, msg);
   };
 }
 
