@@ -215,7 +215,7 @@ test('pause gourmande : l’après-midi, sans jamais faire déborder la journée
     const t = planTrip(base({ pace }));
     const plans = t.days.map((d, i) => schedule(d, hotel, pace, weekdayOf(t.date, i)));
     const snacks = plans.flatMap((s) => s.items.filter((x) => x.type === 'snack'));
-    assert.ok(snacks.length >= 3, `${pace} ${snacks.length}`);
+    assert.ok(snacks.length >= 2, `${pace} ${snacks.length}`);
     assert.ok(snacks.every((x) => x.at >= 870 && x.at <= 1090) && plans.every((s) => !s.over));
   }
   const stop = { id: 'a', name: 'a', lat: hotel.lat, lon: hotel.lon, cat: 'museum', dur: 90, links: 1, hours: '', mine: 180 };

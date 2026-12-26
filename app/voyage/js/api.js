@@ -2,6 +2,7 @@
 import { CATS, baseDuration, bundle, inCity, markGems, meters } from './engine.js';
 import { toFood } from './food.js';
 import { applyGuide, fetchGuide, guideHoods } from './guide.js';
+import { atDate } from './hours.js';
 import { kindOf } from './kinds.js';
 
 const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
@@ -385,7 +386,7 @@ export async function fetchKnown(spot, radius = 5000) {
 export async function fetchPlaces(hotel, radius, onStep = () => {}, home = null, date = null) {
   onStep('Recherche des lieux autour de ton logement');
   const month = date ? +date.slice(5, 7) - 1 : null;
-  const [map, book, hoods, famous, ...wikis] = await Promise.allSettled([fromOsm(hotel, radius), fetchGuide(hotel, month), fetchHoods(hotel, radius), once(askFamous, hotel, reach(radius), 'en'), ...around(hotel, radius, ['fr', 'en'])]);
+  const [map, book, hoods, famous, ...wikis] = await Promise.allSettled([fromOsm(hotel, radius), fetchGuide(hotel, month, date ? +date.slice(0, 4) : null), fetchHoods(hotel, radius), once(askFamous, hotel, reach(radius), 'en'), ...around(hotel, radius, ['fr', 'en'])]);
   const failed = [famous, ...wikis].some((r) => r.status === 'rejected');
   const osm = map.status === 'fulfilled';
   const wiki = withFamous(unique(wikis.flatMap((r) => r.value ?? [])), famous.value ?? []);
@@ -403,28 +404,55 @@ export async function fetchPlaces(hotel, radius, onStep = () => {}, home = null,
   const rated = await enrich(partial);
   if (!rated) partial.forEach((p) => { p.links ||= Math.round(p.pre * 3); }); // notoriété indisponible : indices OSM
   const found = dedupe([...known, ...partial, ...unknown].filter((p) => p.name && p.lat != null && meters(p, hotel) <= reach(radius) * 1.2 && visitable(p)));
+  for (const p of found) p.hours = atDate(p.hours, date); // saison du séjour ; une fiche illisible laisse la place au guide
   const listed = applyGuide(found, guide);
+  const [facts, parts] = await Promise.all([fetchFacts(found, LANG_OF[(home ?? hotel).cc || hotel.cc]).catch(() => null), fetchParts(found).catch(() => [])]);
+  for (const p of found) {
+    const f = facts?.get(p.id);
+    if (f?.off.length && !p.hours) p.off = f.off;
+    if (f?.shut) p.shut = true;
+    if (f?.local && plain(f.local) !== plain(p.name)) p.local = f.local;
+  }
   const covered = listed >= 10; // le guide couvre vraiment cette ville : son silence veut dire quelque chose
   for (const p of found) {
     if (covered && !p.guide) p.guide = 0;
     if (p.cat === 'attraction' && p.fee !== 'Payant' && /^(biblioth[eè]que|biblioteca|library)\b/i.test(p.name)) p.cat = 'culture';
-    p.facade = p.guide === 0 && !p.open && !p.hours && !p.fee && p.links < 40 && /^(castle|culture)$/.test(p.cat);
+    p.facade = p.guide === 0 && !p.hours && !p.fee && p.links < 40 && /^(castle|culture)$/.test(p.cat);
+    p.look = covered && !p.facade && !p.hours && !p.fee && /^(castle|monument|attraction)$/.test(p.cat) && BUILDING.test(`${p.name} ${p.local ?? ''} ${p.desc}`);
     p.dur = ON_ISLAND[p.id] ?? (p.stay && !p.facade ? p.stay : baseDuration(p.cat, p.links, p));
   }
   const said = found.flatMap((h) => (h.has ?? []).flatMap((n) => found.filter((p) => p !== h && meters(p, h) < 300 && sameName(p.name, n)).map((p) => [p.id, h.id])));
-  const pool = bundle(found, [...ONE_WAY_IN, ...said, ...await fetchParts(found).catch(() => [])]);
+  const pool = bundle(found, [...ONE_WAY_IN, ...said, ...parts]).filter((p) => !p.shut);
   for (const h of guideHoods(hoods.value ?? [], guide)) if (!pool.some((p) => p.id === h.id || (p.cat === 'hood' && sameName(p.name, h.name)))) pool.push({ ...h, dur: baseDuration('hood', h.links) });
   markGems(pool);
   // On garde les plus connus et les meilleures pépites : assez de choix, sans saturer le stockage du téléphone.
   const richness = (p) => (p.img ? 2 : 0) + (p.wiki ? 1 : 0) + (p.desc ? 1 : 0) + CATS[p.cat].gem * 2 + p.pre / 10;
   const top = pool.filter((p) => !p.gem).sort((a, b) => b.links - a.links).slice(0, 150);
   const gems = pool.filter((p) => p.gem).sort((a, b) => richness(b) - richness(a)).slice(0, 180);
-  return { rated: rated && !failed, osm, places: [...top, ...gems].map(({ q, key, pre, osm: _, addr, facade, open, stay, has, ...p }) => ({ ...p, ...(addr ? { addr } : {}), ...(facade ? { facade } : {}) })), guided: covered };
+  return { rated: rated && !failed, osm, places: [...top, ...gems].map(({ q, key, pre, osm: _, addr, facade, look, open, shut, stay, has, ...p }) => ({ ...p, ...(look ? { look } : {}), ...(addr ? { addr } : {}), ...(facade ? { facade } : {}) })), guided: covered };
 }
 
 const KIND_WORDS = [['museum', /museum|museo|mus[ée]e|museu|archiv|galler/i], ['church', /cathedral|church|iglesia|[ée]glise|chiesa|igreja|basili|chapel|capilla|convent|monaster/i], ['castle', /palac|palais|palazzo|castle|castillo|ch[âa]teau|castelo|alc[áa]zar/i], ['park', /park|parque|parc|jard[ií]n|garden|giardin/i], ['market', /market|mercado|march[ée]|mercato/i], ['square', /plaza|square|piazza|pra[çc]a/i], ['viewpoint', /viewpoint|mirador|miradouro|belv/i]];
 const kindByName = (n) => KIND_WORDS.find(([, re]) => re.test(n))?.[0] ?? 'attraction';
 const sameName = (a, b) => { const [x, y] = [words(a), words(b)]; return x.length > 0 && y.length > 0 && (x.every((w) => y.includes(w)) || y.every((w) => x.includes(w))); };
+
+// Bâtiments : sans prix ni horaires, rien ne dit qu'on y entre. Les noms anglais et locaux servent quand la description manque.
+const BUILDING = /palais|palace|palac|palazz|h[ôo]tel|b[âa]timent|building|edifi|f[áa]bri|usine|\btours?\b|tower|\btorre|universit|\bparle|assembl|mairie|city hall|si[èe]ge|gratte-ciel|skyscraper|manoir|\bvilla\b/i;
+// Langue des panneaux, pour retrouver sur place un lieu dont le nom est traduit.
+const LANG_OF = { es: 'es', mx: 'es', ar: 'es', cl: 'es', co: 'es', pe: 'es', pt: 'pt', br: 'pt', it: 'it', de: 'de', at: 'de', nl: 'nl', gb: 'en', us: 'en', ie: 'en', au: 'en', nz: 'en', dk: 'da', se: 'sv', no: 'nb', pl: 'pl', cz: 'cs', hu: 'hu', ro: 'ro', hr: 'hr', gr: 'el', tr: 'tr', jp: 'ja' };
+const WEEK = { Q132: 0, Q105: 1, Q127: 2, Q128: 3, Q129: 4, Q130: 5, Q131: 6 };
+
+/** Jours de fermeture, fermeture au public et nom local, selon Wikidata. */
+async function fetchFacts(places, lang) {
+  const ids = places.filter((p) => /^Q\d+$/.test(p.id)).sort((a, b) => b.links - a.links).slice(0, 400).map((p) => `wd:${p.id}`).join(' ');
+  if (!ids) return new Map();
+  const data = await sparql(`SELECT ?i (GROUP_CONCAT(DISTINCT STRAFTER(STR(?o), "entity/"); separator=" ") AS ?off) (GROUP_CONCAT(DISTINCT ?u; separator="|") AS ?use) (SAMPLE(?n) AS ?local) WHERE { VALUES ?i { ${ids} }
+OPTIONAL { ?i wdt:P3026 ?o. } OPTIONAL { ?i wdt:P5817 ?s. ?s rdfs:label ?u. FILTER(LANG(?u) = "en") }${lang ? ` OPTIONAL { ?i rdfs:label ?n. FILTER(LANG(?n) = "${lang}") }` : ''} } GROUP BY ?i`);
+  return new Map(data.results.bindings.map((b) => [b.i.value.split('/').pop(), {
+    off: (b.off?.value ?? '').split(' ').map((q) => WEEK[q]).filter((d) => d != null),
+    shut: /closed/.test(b.use?.value ?? ''), local: (b.local?.value ?? '').replace(/ \([^)]*\)$/, '').replace(/^./, (c) => c.toUpperCase()),
+  }]));
+}
 
 /** Couples [partie, ensemble] entre ces lieux : la Giralda fait partie de la cathédrale. */
 async function fetchParts(places) {
