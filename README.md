@@ -32,11 +32,11 @@ selon le rythme (tranquille, équilibré, cadencé) et la part de lieux peu tour
 
 ## Minuit moins une (jeu du Nouvel An)
 
-`app/minuit/` : application séparée, publiée à l'adresse `…/minuit/`. De 2 à 8 joueurs, chacun sur son téléphone, par un simple lien.
+`app/minuit/` : application séparée, publiée à l'adresse `…/minuit/`. De 2 à 8 joueurs, chacun sur son téléphone, par un simple lien ou un QR code. Six manches, chacune lancée quand tout le monde a touché « J'ai compris ».
 
 - `js/engine.js` : règles (fonctions pures, `tests/minuit.test.mjs`). Le téléphone qui crée la partie la fait tourner ; les autres reçoivent une vue sans les réponses.
 - `js/net.js` : diffusion en direct par Supabase Realtime (canal « broadcast » : aucune table, rien n'est stocké). Réglage dans `js/config.js` ; vide, seul l'essai avec des robots marche.
-- `js/questions.js` : questions générales. Celles sur la famille se saisissent dans l'app et ne vont jamais dans ce dépôt public.
+- `js/questions.js` : toutes les questions, prêtes à jouer. `js/qrcode.js` : qrcode-generator (Kazuhiko Arase, licence MIT), pour rejoindre en scannant.
 
 **Retirer le jeu après le Nouvel An** : tout tient dans un dossier, rien d'autre n'en dépend et rien n'est à nettoyer côté Supabase.
 `git rm -r app/minuit tests/minuit.test.mjs tests/e2e/minuit.e2e.mjs`, supprimer cette section, publier.

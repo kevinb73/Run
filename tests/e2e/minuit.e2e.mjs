@@ -8,10 +8,10 @@ import { createRequire } from 'node:module';
 let pw; try { pw = await import('playwright'); } catch { pw = createRequire(import.meta.url)('playwright'); }
 const chromium = pw.chromium ?? pw.default.chromium;
 const ROOT = resolve(import.meta.dirname, '../../app');
-const TYPE = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2' };
+const TYPE = { '.png': 'image/png', '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2' };
 const SHOTS = process.env.SHOTS;
 
-test('4 joueurs : du lien au gage, avec une coupure en route', { timeout: 240000 }, async () => {
+test('4 joueurs : du lien au classement, avec une coupure en route', { timeout: 240000 }, async () => {
   const srv = createServer(async (q, r) => {
     let p = new URL(q.url, 'http://x').pathname; if (p.endsWith('/')) p += 'index.html';
     try { const b = await readFile(join(ROOT, p)); r.writeHead(200, { 'Content-Type': TYPE[extname(p)] ?? 'application/octet-stream' }); r.end(b); } catch { r.writeHead(404); r.end(); }
@@ -26,7 +26,7 @@ test('4 joueurs : du lien au gage, avec une coupure en route', { timeout: 240000
     p.on('pageerror', (e) => errors.push(e.message)); p.on('dialog', (d) => d.accept());
     await ctx.route('**/js/config.js', (r) => r.fulfill({ contentType: 'text/javascript', body: "export const LIVE = { url: 'https://relais.test', key: 'k' };" }));
     // Attentes raccourcies pour le test.
-    await ctx.route('**/js/engine.js', async (r) => { const t = await (await r.fetch()).text(); r.fulfill({ contentType: 'text/javascript', body: t.replace(/export const T = .*/, 'export const T = { intro: 1500, wrong: 300, boom: 1200, qui: 40000, quiR: 1500, bluffW: 75000, bluffV: 40000, bluffR: 1500, bet: 20000, casQ: 20000, casR: 1500, roundEnd: 1500 };').replace('[20, 45]', '[4, 6]').replace(/\[Math\.max\(8.*?\)\] :/, '[2, 4] :') }); });
+    await ctx.route('**/js/engine.js', async (r) => { const t = await (await r.fetch()).text(); r.fulfill({ contentType: 'text/javascript', body: t.replace(/export const T = .*/, 'export const T = { intro: 0, draw: 20000, say: 20000, reveal: 500, laugh: 20000, laughR: 1200, wrong: 300, boom: 700, qui: 40000, quiR: 1500, bluffW: 75000, bluffV: 40000, bluffR: 1500, bet: 20000, casQ: 20000, casR: 1500, roundEnd: 1500 };').replace(/export const GRACE = .*/, 'export const GRACE = { pass: 1200, less: 300, floor: 150, jitter: 50, wrong: 400, choose: 400 };').replace('[20, 45]', '[2, 4]').replace(/\[Math\.max\(8.*?\)\] :/, '[1, 2] :') }); });
     await ctx.routeWebSocket(/relais\.test/, (ws) => {
       socks.add(ws); ws.onClose(() => socks.delete(ws));
       ws.onMessage((m) => {
@@ -38,46 +38,43 @@ test('4 joueurs : du lien au gage, avec une coupure en route', { timeout: 240000
     });
     return p;
   };
-  const shot = async (p, n) => { if (SHOTS) await p.waitForTimeout(450); if (SHOTS) await p.screenshot({ path: join(SHOTS, `${n}.png`), fullPage: true }); };
+  const shot = async (p, n) => { if (SHOTS) await p.waitForTimeout(n.includes('intro') || n.includes('roundEnd') ? 1000 : 450); if (SHOTS) await p.screenshot({ path: join(SHOTS, `${n}.png`), fullPage: true }); };
   try {
     const ps = [await phone()];
     await ps[0].goto(base); await shot(ps[0], '00-accueil');
-    await ps[0].click('text=Mes questions et mon gage');
-    await ps[0].fill('#q', 'Question <b>maison</b> ?'); await ps[0].fill('#o0', 'oui'); await ps[0].fill('#o1', 'non');
-    await ps[0].click('text=Ajouter la question'); await ps[0].fill('#gage', 'Chanter debout'); await ps[0].click('text=Enregistrer le gage');
-    await shot(ps[0], '01-questions'); await ps[0].click('[data-do=home]');
     await ps[0].fill('#name', 'Alice'); await ps[0].click('text=Créer la partie');
-    const url = (await ps[0].textContent('.url')).trim();
+    const url = ps[0].url();
     for (const n of ['Bruno', 'Chloé', 'David']) { const p = await phone(); await p.goto(url); await p.fill('#name', n); await p.click('text=Rejoindre la partie'); ps.push(p); }
     await ps[0].waitForFunction(() => document.querySelectorAll('.people li').length === 4);
-    await shot(ps[0], '02-salon');
+    await shot(ps[0], '02-salon'); await ps[0].click('.invite'); await shot(ps[0], '03-code'); await ps[0].click('text=Fermer');
     await ps[0].click('text=Lancer la partie');
     const got = new Set(); let cut = false, ended = 0;
-    for (let i = 0; i < 1500 && ended < 4; i++) {
+    for (let i = 0; i < 3000 && ended < 4; i++) {
       ended = 0;
       for (const [k, p] of ps.entries()) {
         const ph = await p.evaluate(() => document.body.dataset.phase);
         if (ph === 'end') ended++;
         const hot = await p.evaluate(() => document.body.classList.contains('hot'));
         const key = ph + (hot ? '-moi' : '');
-        if (!got.has(key)) { got.add(key); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `débordement : ${key}`); await shot(p, `10-${key}`); }
+        if (!got.has(key) || (key === 'intro' && !got.has(`intro-${await p.evaluate(() => document.body.dataset.ground)}`))) { got.add(key); if (ph === 'intro') got.add(`intro-${await p.evaluate(() => document.body.dataset.ground)}`); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `débordement : ${key}`); await shot(p, `10-${key}${ph === 'intro' ? await p.evaluate(() => document.body.dataset.ground) : ''}`); }
         await p.evaluate((name) => {
-          const f = document.querySelector('#lie');
+          const pad = document.querySelector('#pad');
+          if (pad) { const r = pad.getBoundingClientRect(), at = (t, x, y) => (t === 'pointerdown' ? pad : document).dispatchEvent(new PointerEvent(t, { bubbles: true, pointerId: 7, clientX: r.left + x * r.width, clientY: r.top + y * r.height })); at('pointerdown', 0.2, 0.3); for (let i = 1; i < 30; i++) at('pointermove', 0.2 + i / 50, 0.5 + 0.25 * Math.sin(i / 3 + name)); at('pointerup', 0.8, 0.5); if (document.querySelectorAll('.ink.sel').length && Math.random() < 0.5) document.querySelector('[data-do=drawn]').click(); return; }
+          const f = document.querySelector('#lie,#say');
           if (f) { f.value = `bluff de ${name}`; f.dispatchEvent(new Event('input', { bubbles: true })); f.form.requestSubmit(); return; }
           const free = (s) => [...document.querySelectorAll(s)].filter((b) => !b.disabled);
           const any = (a) => a[Math.floor(Math.random() * a.length)]?.click();
           const ph = document.body.dataset.phase;
           if (ph === 'qui') { any(free('[data-k=vote]')); any(free('[data-k=bet]')); free('[data-do=qui]')[0]?.click(); return; }
-          if (['bluffV', 'bet'].includes(ph) && document.querySelector('.sel') && Math.random() < 0.8) return;
-          any(free('[data-do=ans],[data-do=pass],[data-do=bet],[data-do=power],[data-do=gage]'));
+          if (['bluffV', 'bet', 'laugh'].includes(ph) && document.querySelector('.sel') && Math.random() < 0.8) return;
+          any(free('[data-do=ready],[data-do=ans],[data-do=pass],[data-do=bet],[data-do=power]'));
         }, k);
       }
       if (!cut && got.has('qui')) { cut = true; await ps[2].reload(); await ps[2].click('text=Rejoindre la partie'); await ps[0].reload(); await ps[0].click('text=Rejoindre la partie'); }
       await ps[0].waitForTimeout(60);
     }
     assert.equal(ended, 4, `phases vues : ${[...got]}`);
-    await ps[3].waitForSelector('.gage .elu', { timeout: 5000 });
-    for (const k of ['intro', 'bomb', 'bomb-moi', 'boom', 'qui', 'quiR', 'bluffW', 'bluffV', 'bluffR', 'bet', 'casQ', 'casR', 'roundEnd']) assert.ok(got.has(k), `écran ${k} vu`);
+    for (const k of ['intro', 'bomb', 'bomb-moi', 'boom', 'qui', 'quiR', 'bluffW', 'bluffV', 'bluffR', 'bet', 'casQ', 'casR', 'roundEnd', 'draw', 'say', 'reveal', 'laugh', 'laughR']) assert.ok(got.has(k), `écran ${k} vu`);
     await shot(ps[0], '90-fin');
     const ranks = await Promise.all(ps.map((p) => p.textContent('.rank'))); assert.equal(new Set(ranks).size, 1, 'même classement partout');
     await ps[0].click('text=Rejouer'); await ps[3].waitForSelector('text=Tu es à table');

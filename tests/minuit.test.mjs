@@ -1,17 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as G from '../app/minuit/js/engine.js';
-import { QUIZ, CASINO, BLUFF, QUI } from '../app/minuit/js/questions.js';
+import { QUIZ, CASINO, BLUFF, QUI, DESSINS } from '../app/minuit/js/questions.js';
 
 const seeded = (n) => () => { n = (n * 1664525 + 1013904223) % 4294967296; return n / 4294967296; };
 function table(names = ['A', 'B', 'C', 'D'], bot = false) { const s = G.create(); names.forEach((n) => G.join(s, { id: n, name: n, bot })); return s; }
 /** Amène la partie jusqu'à une phase donnée en laissant filer le temps. */
-function until(s, phase, t, rng) { for (let i = 0; i < 1e5 && s.phase !== phase; i++) { t += 200; G.tick(s, t, rng); } assert.equal(s.phase, phase); return t; }
+function until(s, phase, t, rng) { for (let i = 0; i < 1e5 && s.phase !== phase; i++) { t += 200; if (s.phase === 'intro') for (const p of s.players) G.act(s, p.id, { k: 'ready', step: s.step }, t, rng); G.tick(s, t, rng); } assert.equal(s.phase, phase); return t; }
 
 test('questions : 4 choix distincts, pas de doublon', () => {
   for (const x of [...QUIZ, ...CASINO]) { assert.equal(x.o.length, 4, x.q); assert.equal(new Set(x.o).size, 4, x.q); assert.ok(x.q); }
   for (const x of BLUFF) assert.equal(x.o.length, 3, x.q);
-  for (const l of [QUIZ.map((x) => x.q), CASINO.map((x) => x.q), BLUFF.map((x) => x.q), QUI]) assert.equal(new Set(l).size, l.length);
+  for (const l of [QUIZ.map((x) => x.q), CASINO.map((x) => x.q), BLUFF.map((x) => x.q), QUI, DESSINS]) assert.equal(new Set(l).size, l.length);
   assert.ok(QUIZ.length > 100);
 });
 
@@ -62,13 +62,29 @@ test('bombe : bonne réponse, choix, pas de renvoi direct ; mauvaise réponse, o
   assert.equal(G.act(s, b, { k: 'ans', i: s.q.ok, step: old }, t, rng), false);
 });
 
-test('question maison : jamais posée à son auteur', () => {
-  for (let i = 0; i < 40; i++) {
-    const rng = seeded(i + 9), s = table(['A', 'B']);
-    G.join(s, { id: 'A', name: 'A', qs: [{ q: 'maison', o: ['x', 'y'] }] });
-    G.start(s, 0); let t = until(s, 'bomb', 0, rng);
-    for (let k = 0; k < 20; k++) { if (s.phase !== 'bomb') break; if (s.q.q === 'maison') assert.equal(s.holder, 'B'); G.act(s, s.holder, { k: 'ans', i: s.q.ok, step: s.step }, t, rng); }
+test('mèche : jamais d’explosion sans avoir eu le temps de lire et de répondre', () => {
+  for (let i = 0; i < 60; i++) {
+    const s = table(); const rng = seeded(i + 20); G.start(s, 0);
+    let t = until(s, 'bomb', 0, rng);
+    t = s.fuse - 100; s.tick = t; // la bombe est sur le point de sauter
+    G.act(s, s.holder, { k: 'ans', i: s.q.ok, step: s.step }, t, rng);
+    assert.ok(s.passing && s.fuse - t >= G.GRACE.choose);
+    G.act(s, s.holder, { k: 'pass', to: G.targets(s)[0], step: s.step }, t, rng);
+    assert.ok(s.fuse - t >= G.GRACE.pass - G.GRACE.less);
+    t = s.fuse - 100; s.tick = t;
+    const h = s.holder;
+    G.act(s, h, { k: 'ans', i: (s.q.ok + 1) % 4, step: s.step }, t, rng);
+    for (let k = 0; k < 11 && s.phase === 'bomb'; k++) { t += 200; G.tick(s, t, rng); }
+    assert.equal(s.phase, 'boom', 'une mauvaise réponse au dernier instant ne sauve pas');
   }
+});
+
+test('manche : elle démarre quand tout le monde a compris les règles', () => {
+  const s = table(); const rng = seeded(1); G.start(s, 0); G.tick(s, 0, rng);
+  for (const p of 'ABC') assert.ok(G.act(s, p, { k: 'ready', step: s.step }, 100, rng));
+  for (let t = 200; t < 1.8e6; t += 1000) G.tick(s, t, rng);
+  assert.equal(s.phase, 'intro', 'une demi-heure plus tard, on attend toujours D');
+  G.act(s, 'D', { k: 'ready', step: s.step }, 1.8e6, rng); G.tick(s, 1.8e6, rng); assert.equal(s.phase, 'bomb');
 });
 
 test('bluff : vérité refusée, points, pas de vote pour soi', () => {
@@ -118,4 +134,69 @@ test('qui de nous : des voix éparpillées n’élisent personne', () => {
   for (const p of 'ABCD') G.act(s, p, { k: 'qui', vote: p, bet: p, step: s.step }, t);
   G.tick(s, t, rng);
   assert.deepEqual(s.result.top, []); assert.deepEqual(s.pts, { A: 0, B: 0, C: 0, D: 0 });
+});
+
+test('mèche : des joueurs très rapides finissent quand même par sauter', () => {
+  // Cinq secondes par réponse, toujours juste : la bombe ne doit pas tourner sans fin.
+  for (let i = 0; i < 30; i++) {
+    const s = table(); const rng = seeded(i + 3); G.start(s, 0);
+    let t = until(s, 'bomb', 0, rng); const t0 = t; let last = t, h = s.holder;
+    while (s.phase === 'bomb' && t - t0 < 400000) {
+      t += 200; G.tick(s, t, rng); if (s.phase !== 'bomb') break;
+      if (s.holder !== h) { h = s.holder; last = t; }
+      if (t - last >= 5000) { G.act(s, h, { k: 'ans', i: s.q.ok, step: s.step }, t, rng); if (s.passing) G.act(s, h, { k: 'pass', to: G.targets(s)[0], step: s.step }, t, rng); }
+    }
+    assert.equal(s.phase, 'boom'); assert.ok(t - t0 < 240000, `${(t - t0) / 1000} s`);
+  }
+});
+
+test('questions : aucune redite d’une partie à l’autre, y compris celles vues par un invité', () => {
+  let used = []; const spent = [];
+  const quiz = new Set(QUIZ.map(G.key)); assert.equal(quiz.size, QUIZ.length);
+  const seenByGuest = QUIZ.slice(0, 20).map(G.key);
+  for (let g = 0; g < 2; g++) {
+    const rng = seeded(g + 50), s = G.create(used), before = new Set([...used, ...seenByGuest]);
+    for (const n of 'ABCD') G.join(s, { id: n, name: n, bot: n > 'B', seen: n === 'B' ? seenByGuest : [] });
+    let t = 0; G.start(s, t); const shown = new Set(); let step = -1;
+    while (s.phase !== 'end') { t += 200; G.botAct(s, t, rng, () => true); G.tick(s, t, rng); if (s.phase === 'bomb' && s.step !== step) { step = s.step; shown.add(G.key(s.q)); } }
+    // Tant qu'il reste du neuf, on ne ressert rien.
+    const fresh = [...quiz].filter((k) => !before.has(k)).length;
+    assert.ok([...shown].slice(0, fresh).every((k) => !before.has(k)), 'question déjà vue');
+    spent.push(shown.size); used = s.used;
+  }
+  console.log('questions de quiz par partie', spent.join(', '));
+});
+
+test('seul avec des robots : on ne pioche que dans le stock d’essai', () => {
+  const rng = seeded(77), s = G.create(); G.join(s, { id: 'A', name: 'A' }); G.join(s, { id: 'B', name: 'B', bot: true });
+  const trial = new Set([QUIZ, QUI, BLUFF, CASINO, DESSINS].flatMap((l) => l.filter((_, i) => i % 4 === 0).map(G.key)));
+  let t = 0; G.start(s, t);
+  while (s.phase !== 'end') { t += 200; G.botAct(s, t, rng, () => true); G.tick(s, t, rng); }
+  for (const k of s.used) assert.ok(trial.has(k));
+});
+
+test('dessin : chaque feuille passe par quatre mains, le vote rapporte une vie', () => {
+  const s = table(); const rng = seeded(12); G.start(s, 0);
+  let t = until(s, 'draw', 0, rng);
+  const first = G.view(s, t).task, line = [0, 10, 10, 50, 50];
+  assert.equal(new Set(Object.values(first)).size, 4);
+  for (let leg = 0; leg < 4; leg++) {
+    const draw = leg % 2 === 0; assert.equal(s.phase, draw ? 'draw' : 'say');
+    for (const p of 'ABCD') assert.ok(G.act(s, p, draw ? { k: 'draw', d: [line], step: s.step } : { k: 'say', text: `vu par ${p}`, step: s.step }, t));
+    G.tick(s, t, rng);
+  }
+  assert.equal(s.phase, 'reveal');
+  for (const c of s.chains) assert.equal(new Set(c.items.map((x) => x.by)).size, 4);
+  while (s.phase === 'reveal') G.skip(s, t, rng);
+  assert.equal(s.phase, 'laugh');
+  const art = G.view(s, t).art, a = art.findIndex((x) => x.by === 'A'), was = s.players[0].lives;
+  assert.equal(G.act(s, 'A', { k: 'ans', i: a, step: s.step }, t), false);
+  for (const p of 'BCD') G.act(s, p, { k: 'ans', i: a, step: s.step }, t);
+  G.act(s, 'A', { k: 'ans', i: art.findIndex((x) => x.by === 'B'), step: s.step }, t);
+  G.tick(s, t, rng); assert.equal(s.players[0].lives, was + 1);
+});
+
+test('dessin : données douteuses nettoyées', () => {
+  assert.deepEqual(G.cleanDrawing('x'), []); assert.deepEqual(G.cleanDrawing([null, [0, 1], ['"><b>', '9', -5, 900, 'a', 7]]), [[0, 9, 0, 300, 0]]);
+  const big = G.cleanDrawing([...Array(50)].map(() => Array(400).fill(5))); assert.ok(big.flat().length <= 2600); for (const l of big) assert.equal(l.length % 2, 1);
 });

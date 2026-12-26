@@ -1,17 +1,20 @@
 // Moteur du jeu : fonctions pures sur un état JSON. Un seul téléphone (l'hôte) le fait tourner ; les autres reçoivent view().
-import { QUIZ, CASINO, QUI, BLUFF, GAGES } from './questions.js';
+import { QUIZ, CASINO, QUI, BLUFF, DESSINS, BOT_MOTS } from './questions.js';
 
 export const MAX_LIVES = 5;
 export const MAX_PLAYERS = 8;
 export const ROUNDS = [
-  { name: 'Quiz bombe', rule: 'Bonne réponse : tu refiles la bombe. Mauvaise : tu la gardes. Elle explose quand elle veut, et ça coûte une vie.' },
-  { name: 'Qui de nous ?', rule: 'Vote pour quelqu’un, puis parie sur qui le groupe va élire. Les moins bons devins perdent une vie.' },
-  { name: 'Le bluff', rule: 'Invente une fausse réponse crédible, puis trouve la vraie. 2 points pour la vérité, 1 par personne piégée. Les derniers perdent une vie.' },
-  { name: 'Casino', rule: 'Tu vois le thème, tu mises tes vies, puis la question tombe. Bonne réponse : tu gagnes ta mise. Mauvaise : tu la perds.' },
-  { name: 'La finale', rule: 'Les fantômes reviennent avec une vie. La mèche est courte. On joue jusqu’au dernier survivant.' },
+  { name: 'Quiz bombe', how: ['Un seul joueur répond à la fois : celui qui a la bombe.', 'Bonne réponse, il la refile. Mauvaise, il la garde.', 'Quand elle explose, il perd une vie.'] },
+  { name: 'Qui de nous ?', how: ['Tout le monde joue en même temps.', 'Vote pour quelqu’un, puis parie sur qui sera élu.', 'Les moins bons devins perdent une vie.'] },
+  { name: 'Le bluff', how: ['Invente une fausse réponse crédible.', 'Retrouve ensuite la vraie parmi toutes les autres.', '2 points pour la vérité, 1 par personne piégée. Les derniers perdent une vie.'] },
+  { name: 'Le dessin qui dérape', how: ['On te donne une phrase absurde : dessine-la.', 'Le suivant écrit ce qu’il croit y voir, puis un autre le redessine.', 'On découvre le massacre ensemble. Le plus drôle gagne une vie.'] },
+  { name: 'Casino', how: ['Regarde le thème et mise tes vies.', 'La question tombe ensuite, pour tout le monde.', 'Bonne réponse, tu gagnes ta mise. Mauvaise, tu la perds.'] },
+  { name: 'La finale', how: ['La bombe revient, avec une mèche plus courte.', 'Les fantômes reprennent une vie.', 'On joue jusqu’au dernier survivant.'] },
 ];
-export const T = { intro: 14000, wrong: 2000, boom: 5500, qui: 40000, quiR: 7000, bluffW: 75000, bluffV: 40000, bluffR: 12000, bet: 20000, casQ: 20000, casR: 7000, roundEnd: 9000 };
-const COUNT = { bombs: 3, qui: 4, bluff: 3, casino: 3 };
+const LAST = ROUNDS.length - 1;
+// intro: 0 = pas de limite, le jeu attend que tout le monde ait touché « J'ai compris ».
+export const T = { draw: 60000, say: 40000, reveal: 12000, laugh: 30000, laughR: 7000, intro: 0, wrong: 2000, boom: 5500, qui: 40000, quiR: 7000, bluffW: 75000, bluffV: 40000, bluffR: 12000, bet: 20000, casQ: 20000, casR: 7000, roundEnd: 10000 };
+const COUNT = { bombs: 3, qui: 3, bluff: 3, casino: 3 };
 export const POWERS = { shake: 'Séisme', flip: 'Tête en bas', swap: 'Autre question' };
 
 export const clean = (t, n) => String(t ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -22,32 +25,29 @@ const pretty = (t) => { const x = t.replace(/['´`]/g, '’').replace(/[.!…\s]
 const shuffle = (a, rng) => { const r = [...a]; for (let i = r.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [r[i], r[j]] = [r[j], r[i]]; } return r; };
 const one = (a, rng) => a[Math.floor(rng() * a.length)];
 
-export function cleanQuestions(list) {
-  return (Array.isArray(list) ? list : []).slice(0, 30)
-    .map((x) => ({ q: clean(x?.q, 140), o: (Array.isArray(x?.o) ? x.o : []).slice(0, 4).map((t) => clean(t, 60)).filter(Boolean) }))
-    .filter((x) => x.q && x.o.length >= 2 && new Set(x.o.map((t) => t.toLowerCase())).size === x.o.length);
-}
-
-export const create = (used = []) => ({ phase: 'lobby', step: 0, players: [], round: -1, used, until: 0, paused: 0, alias: {} });
+/** Empreinte courte d'une question : chaque téléphone retient celles qu'il a vues sans stocker leur texte. */
+export const key = (x) => { let h = 5381; for (const c of x.q ?? x) h = (h * 33 ^ c.codePointAt(0)) >>> 0; return `k${h.toString(36)}`; };
+const isKey = (k) => typeof k === 'string' && /^k[a-z0-9]{1,7}$/.test(k);
+export const create = (used = []) => ({ ver: 2, phase: 'lobby', step: 0, players: [], round: -1, used: [...new Set(used.map((u) => (isKey(u) ? u : key(u))))], until: 0, paused: 0, alias: {} });
 export const seatOf = (s, id) => (Object.hasOwn(s.alias, id) ? s.alias[id] : id);
 const P = (s, id) => s.players.find((p) => p.id === id);
 const alive = (s) => s.players.filter((p) => p.lives > 0);
 
-export function join(s, { id, name, qs, gage, bot = false }) {
+export function join(s, { id, name, seen, bot = false }) {
   if (typeof id !== 'string' || !/^[\w-]{1,40}$/.test(id)) return false;
   let p = P(s, seatOf(s, id));
   if (!p) {
     if (s.phase !== 'lobby' || s.players.length >= MAX_PLAYERS) return false;
     const color = [0, 1, 2, 3, 4, 5, 6, 7].find((c) => !s.players.some((x) => x.color === c));
-    p = { id, name: '', lives: 3, color, on: true, bot, qs: [], gage: '' };
+    p = { id, name: '', lives: 3, color, on: true, bot };
     s.players.push(p);
   }
   if (s.phase === 'lobby') {
     let n = clean(name, 14) || 'Joueur';
     for (let i = 2; s.players.some((x) => x !== p && x.name.toLowerCase() === n.toLowerCase()); i++) n = `${clean(name, 11) || 'Joueur'} ${i}`;
     p.name = n;
-    if (qs) p.qs = cleanQuestions(qs);
-    if (gage !== undefined) p.gage = clean(gage, 160);
+    // Ce qu'un invité a déjà vu ailleurs est écarté pour toute la table.
+    if (Array.isArray(seen)) s.used = [...new Set([...seen.slice(0, 800).filter((k) => isKey(k) && !s.used.includes(k)), ...s.used])];
   }
   p.on = true;
   return true;
@@ -61,28 +61,30 @@ export function claim(s, id, seat) {
 }
 export const leave = (s, id) => { if (s.phase === 'lobby') s.players = s.players.filter((p) => p.id !== id); };
 
-function pick(s, list, rng) {
-  let free = list.filter((x) => !s.used.includes(x.q ?? x));
-  if (!free.length) { const keys = new Set(list.map((x) => x.q ?? x)); s.used = s.used.filter((k) => !keys.has(k)); free = list; }
-  const x = one(free, rng);
-  s.used.push(x.q ?? x);
+function pick(s, all, rng) {
+  // Seul avec des robots, on pioche dans un petit stock d'essai : le reste garde la surprise pour la vraie partie.
+  const list = s.players.filter((p) => !p.bot).length < 2 ? all.filter((_, i) => i % 4 === 0) : all;
+  let free = list.filter((x) => !s.used.includes(key(x)));
+  // Tout a été vu : on reprend parmi les plus anciennes.
+  if (!free.length) free = [...list].sort((a, b) => s.used.indexOf(key(a)) - s.used.indexOf(key(b))).slice(0, Math.ceil(list.length / 3));
+  const x = one(free, rng), k = key(x);
+  s.used = [...s.used.filter((u) => u !== k), k];
   return x;
 }
 const asQ = (x, rng, extra) => { const o = shuffle(x.o, rng); return { q: x.q, o, ok: o.indexOf(x.o[0]), ...extra }; };
 
 function go(s, phase, now) { s.phase = phase; s.step++; s.until = T[phase] ? now + T[phase] : 0; s.done = {}; }
 
-function dealBomb(s, rng) {
-  // Les questions de la famille passent souvent, mais jamais à la personne qui les a écrites.
-  const own = s.players.flatMap((p) => (p.id === s.holder ? [] : p.qs.map((x) => ({ ...x, by: p.name })))).filter((x) => !s.used.includes(x.q));
-  const x = own.length && rng() < 0.45 ? pick(s, own, rng) : pick(s, QUIZ, rng);
-  s.q = asQ(x, rng, x.by ? { by: x.by } : {});
-  s.passing = false; s.step++;
-}
+/** La mèche est secrète, mais jamais injuste : il reste toujours au moins `ms` pour lire et répondre. */
+const atLeast = (s, now, ms) => { if (s.fuse - now < ms) s.fuse = now + ms; };
+// Le délai garanti raccourcit à chaque passe, sinon des joueurs rapides se la renverraient sans fin.
+export const GRACE = { pass: 9000, less: 600, floor: 4500, jitter: 2500, wrong: 6000, choose: 4500 };
+function dealBomb(s, rng) { s.q = asQ(pick(s, QUIZ, rng), rng); s.passing = false; s.step++; }
 function startBomb(s, now, rng, holder) {
   go(s, 'bomb', now);
-  const last = s.round === 4;
-  const [lo, hi] = last ? [Math.max(8, 13 - s.bombs), Math.max(16, 26 - s.bombs)] : [20, 45];
+  const last = s.round === LAST;
+  const [lo, hi] = last ? [Math.max(9, 13 - s.bombs), Math.max(16, 26 - s.bombs)] : [20, 45];
+  s.turn = s.bombs; s.wrongs = 0; s.passes = 0;
   s.start = now; s.fuse = now + (lo + rng() * (hi - lo)) * 1000;
   s.lock = 0; s.from = null; s.last = null; s.fx = null; s.powers = {};
   s.holder = holder && P(s, holder)?.lives > 0 && P(s, holder).on ? holder : one(alive(s).filter((p) => p.on).length ? alive(s).filter((p) => p.on) : alive(s), rng).id;
@@ -95,9 +97,9 @@ export function targets(s) {
   const notBack = pool.filter((p) => p.id !== s.from);
   return (notBack.length ? notBack : pool).map((p) => p.id);
 }
-function passTo(s, to, rng) { s.from = s.holder; s.holder = to; s.fx = null; s.lock = 0; s.last = null; dealBomb(s, rng); }
+function passTo(s, to, now, rng) { s.from = s.holder; s.holder = to; s.fx = null; s.lock = 0; s.last = null; dealBomb(s, rng); atLeast(s, now, Math.max(GRACE.floor, GRACE.pass - GRACE.less * s.passes++) + rng() * GRACE.jitter); }
 
-function lose(s, p, n = 1) { p.lives = Math.max(0, p.lives - n); if (!p.lives && s.round === 4) s.out.push(p.id); }
+function lose(s, p, n = 1) { p.lives = Math.max(0, p.lives - n); if (!p.lives && s.round === LAST) s.out.push(p.id); }
 
 function startRound(s, now, rng) {
   s.pts = Object.fromEntries(s.players.map((p) => [p.id, 0]));
@@ -105,11 +107,33 @@ function startRound(s, now, rng) {
   if (s.round === 0) startBomb(s, now, rng);
   if (s.round === 1) startQui(s, now, rng);
   if (s.round === 2) startBluff(s, now, rng);
-  if (s.round === 3) startBet(s, now, rng);
-  if (s.round === 4) startBomb(s, now, rng);
+  if (s.round === 3) startDraw(s, now, rng);
+  if (s.round === 4) startBet(s, now, rng);
+  if (s.round === LAST) startBomb(s, now, rng);
 }
 function startQui(s, now, rng) { go(s, 'qui', now); s.q = { q: `Qui de nous ${pick(s, QUI, rng)}` }; s.result = null; }
 function startBluff(s, now, rng) { go(s, 'bluffW', now); const x = pick(s, BLUFF, rng); s.q = { q: x.q, truth: x.o[0], decoys: x.o.slice(1) }; s.result = null; }
+function startDraw(s, now, rng) {
+  s.chains = s.players.map(() => ({ t: pick(s, DESSINS, rng), items: [] }));
+  go(s, 'draw', now);
+}
+/** Au tour n, chaque joueur reçoit la feuille de son voisin : jamais deux fois la même. */
+const sheet = (s, id) => { const n = s.players.length; return s.chains[(s.players.findIndex((p) => p.id === id) - s.chains[0].items.length + n) % n]; };
+const INK = 4;
+export const DRAW = 300;
+/** Un dessin : des traits [couleur, x, y, x, y…]. Tout ce qui dépasse est écarté. */
+export function cleanDrawing(d) {
+  let left = 2600; const out = [];
+  for (const l of Array.isArray(d) ? d : []) {
+    if (!Array.isArray(l) || l.length < 5 || left < 5) continue;
+    const pts = l.slice(1, left - (left % 2 ? 0 : 1)).map((n) => Math.max(0, Math.min(DRAW, Math.round(+n || 0))));
+    if (pts.length % 2) pts.pop();
+    left -= pts.length + 1; out.push([Math.abs(Math.trunc(+l[0] || 0)) % INK, ...pts]);
+  }
+  return out;
+}
+const drawings = (s) => s.chains.flatMap((c) => c.items.filter((x) => x.d?.length));
+
 function startBet(s, now, rng) { go(s, 'bet', now); const x = pick(s, CASINO, rng); s.q = asQ(x, rng, { t: x.t }); s.bets = {}; s.result = null; }
 
 function endRound(s, now) {
@@ -129,10 +153,19 @@ function endRound(s, now) {
   go(s, 'roundEnd', now);
 }
 
+/** Petits titres de fin : ce que chacun a fait de plus remarquable, pour le meilleur et pour le pire. */
+const TITLES = { boom: ['Paratonnerre', 'a sauté le plus souvent'], liar: ['Baron du mensonge', 'a piégé le plus de monde'], fool: ['Grand naïf', 'a gobé le plus de bluffs'], art: ['Artiste incompris', 'a signé le dessin le plus drôle'], star: ['Élu du peuple', 'a récolté le plus de votes'], wrong: ['Roi de l’à-peu-près', 'a donné le plus de mauvaises réponses'] };
+const stat = (s, k, id, n = 1) => { const o = (s.stats ??= {})[k] ??= {}; o[id] = (o[id] ?? 0) + n; };
+function awards(s) {
+  return Object.keys(TITLES).flatMap((k) => {
+    const o = s.stats?.[k] ?? {}, max = Math.max(0, ...Object.values(o)), ids = Object.keys(o).filter((id) => o[id] === max);
+    return max && ids.length === 1 ? [{ t: TITLES[k][0], why: TITLES[k][1], id: ids[0] }] : [];
+  });
+}
 function finish(s, now) {
   const w = alive(s)[0];
   s.rank = [...(w ? [w.id] : []), ...[...s.out].reverse()];
-  s.gage = null;
+  s.awards = awards(s);
   go(s, 'end', now);
 }
 
@@ -141,7 +174,7 @@ function advance(s, now, rng) {
   const ph = s.phase;
   if (ph === 'intro') return startRound(s, now, rng);
   if (ph === 'boom') {
-    if (s.round === 4) return alive(s).length < 2 ? finish(s, now) : startBomb(s, now, rng, s.boom.id);
+    if (s.round === LAST) return alive(s).length < 2 ? finish(s, now) : startBomb(s, now, rng, s.boom.id);
     return s.bombs >= COUNT.bombs || alive(s).length < 2 ? endRound(s, now) : startBomb(s, now, rng, s.boom.id);
   }
   if (ph === 'qui') {
@@ -151,6 +184,7 @@ function advance(s, now, rng) {
     // Des voix éparpillées n'élisent personne.
     const top = max < 2 ? [] : Object.keys(votes).filter((id) => votes[id] === max);
     const good = Object.keys(s.done).filter((id) => top.includes(s.done[id].bet));
+    for (const [id, n] of Object.entries(votes)) stat(s, 'star', id, n);
     for (const id of good) s.pts[id]++;
     s.result = { votes, top, good };
     return go(s, 'quiR', now);
@@ -170,12 +204,33 @@ function advance(s, now, rng) {
     const rows = s.opts.map((o, i) => ({ t: o.t, truth: !o.by, by: o.by ?? [], votes: Object.keys(s.done).filter((id) => s.done[id].i === i) }));
     for (const r of rows) {
       if (r.truth) for (const id of r.votes) s.pts[id] += 2;
-      for (const id of r.by) s.pts[id] += r.votes.length;
+      else for (const id of r.votes) stat(s, 'fool', id);
+      for (const id of r.by) { s.pts[id] += r.votes.length; if (r.votes.length) stat(s, 'liar', id, r.votes.length); }
     }
     s.result = { rows };
     return go(s, 'bluffR', now);
   }
   if (ph === 'bluffR') return ++s.turn < COUNT.bluff ? startBluff(s, now, rng) : endRound(s, now);
+  if (ph === 'draw' || ph === 'say') {
+    const jobs = s.players.map((p) => [sheet(s, p.id), p.id]);
+    for (const [c, id] of jobs) c.items.push(ph === 'draw' ? { by: id, d: s.done[id]?.d ?? [] } : { by: id, t: s.done[id]?.t || 'Aucune idée' });
+    if (s.chains[0].items.length < Math.min(4, s.players.length)) return go(s, ph === 'draw' ? 'say' : 'draw', now);
+    s.turn = 0; s.shown = 0;
+    return go(s, 'reveal', now);
+  }
+  if (ph === 'reveal') {
+    if (s.shown < s.chains[s.turn].items.length) s.shown++;
+    else if (s.turn < s.chains.length - 1) { s.turn++; s.shown = 0; } else return drawings(s).length ? go(s, 'laugh', now) : endRound(s, now);
+    return go(s, 'reveal', now);
+  }
+  if (ph === 'laugh') {
+    const all = drawings(s), n = all.map((_, i) => Object.values(s.done).filter((d) => d.i === i).length), max = Math.max(...n);
+    const win = max ? all.filter((_, i) => n[i] === max) : [];
+    for (const id of new Set(win.map((x) => x.by))) { const p = P(s, id); p.lives = Math.min(MAX_LIVES, p.lives + 1); stat(s, 'art', id); }
+    s.result = { win };
+    return go(s, 'laughR', now);
+  }
+  if (ph === 'laughR') return endRound(s, now);
   if (ph === 'bet') { s.bets = Object.fromEntries(s.players.map((p) => [p.id, s.done[p.id]?.n ?? 0])); return go(s, 'casQ', now); }
   if (ph === 'casQ') {
     const delta = {};
@@ -190,7 +245,7 @@ function advance(s, now, rng) {
   if (ph === 'casR') return ++s.turn < COUNT.casino ? startBet(s, now, rng) : endRound(s, now);
   if (ph === 'roundEnd') {
     s.round++;
-    if (s.round === 4) for (const p of s.players) if (!p.lives) p.lives = 1;
+    if (s.round === LAST) for (const p of s.players) if (!p.lives) p.lives = 1;
     return go(s, 'intro', now);
   }
 }
@@ -198,7 +253,7 @@ function advance(s, now, rng) {
 export const start = (s, now) => {
   if (s.phase !== 'lobby' || s.players.length < 2) return false;
   for (const p of s.players) p.lives = 3;
-  s.round = 0; s.out = []; s.rank = null;
+  s.round = 0; s.out = []; s.rank = null; s.stats = {};
   go(s, 'intro', now);
   return true;
 };
@@ -213,40 +268,34 @@ export function pause(s, now) {
   if (s.paused) { shift(s, now - s.paused); s.paused = 0; s.tick = now; } else s.paused = now;
 }
 
-const COLLECT = ['qui', 'bluffW', 'bluffV', 'bet', 'casQ'];
+const COLLECT = ['intro', 'qui', 'bluffW', 'bluffV', 'bet', 'casQ', 'draw', 'say', 'laugh'];
 const canBet = (p) => Math.max(1, Math.min(3, p.lives)); // un fantôme peut miser son âme : 1 vie à gagner, rien à perdre
 
 /** Action d'un joueur. `step` protège contre les réponses arrivées trop tard. */
 export function act(s, id, a, now, rng = Math.random) {
   const p = P(s, id);
   if (!p || !a || s.paused) return false;
-  if (s.phase === 'end') {
-    if (a.k !== 'gage' || s.gage || id !== s.rank.at(-1)) return false;
-    const pool = s.players.filter((x) => x.id !== id && x.gage).map((x) => ({ t: x.gage, by: x.name }));
-    s.gage = pool.length ? one(pool, rng) : { t: one(GAGES, rng), by: null };
-    s.step++;
-    return true;
-  }
   if (a.k === 'power') {
     if (s.phase !== 'bomb' || p.lives || s.powers[id] || !Object.hasOwn(POWERS, a.p)) return false;
     if (a.p === 'swap' && s.passing) return false;
     s.powers[id] = true;
-    if (a.p === 'swap') { dealBomb(s, rng); s.lock = 0; s.last = null; }
+    if (a.p === 'swap') { dealBomb(s, rng); atLeast(s, now, GRACE.wrong); s.lock = 0; s.last = null; }
     s.fx = { p: a.p, by: id, until: now + 5000 };
     return true;
   }
   if (a.step !== s.step) return false;
   if (s.phase === 'bomb') {
     if (id !== s.holder) return false;
-    if (s.passing) { if (a.k !== 'pass' || !targets(s).includes(a.to)) return false; passTo(s, a.to, rng); return true; }
+    if (s.passing) { if (a.k !== 'pass' || !targets(s).includes(a.to)) return false; passTo(s, a.to, now, rng); return true; }
     if (a.k !== 'ans' || now < s.lock || !Number.isInteger(a.i) || !s.q.o[a.i]) return false;
     if (a.i === s.q.ok) {
       const t = targets(s);
-      if (t.length === 1) passTo(s, t[0], rng); else { s.passing = true; s.step++; }
-    } else { s.last = { i: a.i, ok: s.q.ok }; s.lock = now + T.wrong; s.step++; }
+      if (t.length === 1) passTo(s, t[0], now, rng); else { s.passing = true; s.step++; atLeast(s, now, GRACE.choose); }
+    } else { stat(s, 'wrong', id); s.last = { i: a.i, ok: s.q.ok }; s.lock = now + T.wrong; s.step++; }
     return true;
   }
   if (!COLLECT.includes(s.phase)) return false;
+  if (s.phase === 'intro') { if (a.k !== 'ready' || s.done[id]) return false; s.done[id] = {}; }
   if (s.phase === 'qui') { if (a.k !== 'qui' || !P(s, a.vote) || !P(s, a.bet)) return false; s.done[id] = { vote: a.vote, bet: a.bet }; }
   if (s.phase === 'bluffW') {
     const text = clean(a.text, 60);
@@ -254,6 +303,9 @@ export function act(s, id, a, now, rng = Math.random) {
     s.done[id] = { text };
   }
   if (s.phase === 'bluffV') { if (a.k !== 'ans' || !s.opts[a.i] || s.opts[a.i].by?.includes(id)) return false; s.done[id] = { i: a.i }; }
+  if (s.phase === 'draw') { if (a.k !== 'draw') return false; s.done[id] = { d: cleanDrawing(a.d) }; }
+  if (s.phase === 'say') { const t = clean(a.text, 80); if (a.k !== 'say' || !t) return false; s.done[id] = { t }; }
+  if (s.phase === 'laugh') { const x = drawings(s)[a.i]; if (a.k !== 'ans' || !x || x.by === id) return false; s.done[id] = { i: a.i }; }
   if (s.phase === 'bet') { if (a.k !== 'bet' || !Number.isInteger(a.n) || a.n < 0 || a.n > canBet(p)) return false; s.done[id] = { n: a.n }; }
   if (s.phase === 'casQ') { if (a.k !== 'ans' || s.done[id] || !Number.isInteger(a.i) || !s.q.o[a.i]) return false; s.done[id] = { i: a.i }; }
   return true;
@@ -269,14 +321,14 @@ export function tick(s, now, rng = Math.random) {
   if (s.phase === 'bomb') {
     if (now >= s.fuse) {
       const p = P(s, s.holder);
-      lose(s, p); s.bombs++; s.boom = { id: p.id, dead: !p.lives };
+      lose(s, p); s.bombs++; stat(s, 'boom', p.id); s.boom = { id: p.id, dead: !p.lives, q: s.q.q, a: s.q.o[s.q.ok] };
       go(s, 'boom', now);
       return true;
     }
     let ch = false;
     if (s.fx && now >= s.fx.until) { s.fx = null; ch = true; }
-    if (s.lock && now >= s.lock) { s.lock = 0; s.last = null; dealBomb(s, rng); ch = true; }
-    if (!P(s, s.holder).on) { const t = targets(s).filter((id) => P(s, id).on); if (t.length) { passTo(s, one(t, rng), rng); ch = true; } }
+    if (s.lock && now >= s.lock) { s.lock = 0; s.last = null; dealBomb(s, rng); if (s.wrongs++ < 2) atLeast(s, now, GRACE.wrong); ch = true; }
+    if (!P(s, s.holder).on) { const t = targets(s).filter((id) => P(s, id).on); if (t.length) { passTo(s, one(t, rng), now, rng); ch = true; } }
     return ch;
   }
   const wait = s.players.filter((p) => p.on);
@@ -291,40 +343,47 @@ export function view(s, now) {
   const v = {
     phase: s.phase, step: s.step, round: s.round, paused: !!s.paused, alias: s.alias, turn: s.turn ?? 0,
     left: s.until ? Math.max(0, s.until - ref) : 0, total: T[s.phase] ?? 0,
-    players: s.players.map((p) => ({ id: p.id, name: p.name, lives: p.lives, color: p.color, on: p.on, bot: p.bot, nq: p.qs.length, gage: !!p.gage })),
+    players: s.players.map((p) => ({ id: p.id, name: p.name, lives: p.lives, color: p.color, on: p.on, bot: p.bot })),
   };
   if (s.phase === 'lobby') return v;
   if (s.phase === 'bomb') {
-    Object.assign(v, { holder: s.holder, passing: s.passing, targets: s.passing ? targets(s) : [], q: { q: s.q.q, o: s.q.o, by: s.q.by }, last: s.last, age: ref - s.start, fx: s.fx && { p: s.fx.p, by: s.fx.by }, powers: Object.keys(s.powers) });
+    Object.assign(v, { holder: s.holder, passing: s.passing, targets: s.passing ? targets(s) : [], q: { q: s.q.q, o: s.q.o }, last: s.last, age: ref - s.start, fx: s.fx && { p: s.fx.p, by: s.fx.by }, powers: Object.keys(s.powers) });
   }
   if (s.phase === 'boom') v.boom = s.boom;
   if (COLLECT.includes(s.phase)) v.done = Object.keys(s.done);
   if (s.phase === 'qui' || s.phase === 'quiR' || s.phase === 'bluffW') v.q = { q: s.q.q };
   if (s.phase === 'bluffV') v.q = { q: s.q.q, o: s.opts.map((o) => o.t) };
   if (s.phase === 'bluffR') v.q = { q: s.q.q };
+  if (s.phase === 'draw' || s.phase === 'say') v.task = Object.fromEntries(s.players.map((p) => { const c = sheet(s, p.id), x = c.items.at(-1); return [p.id, s.phase === 'say' ? x.d : x?.t ?? c.t]; }));
+  if (s.phase === 'reveal') { const c = s.chains[s.turn]; v.chain = { t: c.t, items: c.items.slice(0, s.shown), more: s.shown < c.items.length, n: s.chains.length }; }
+  if (s.phase === 'laugh') v.art = drawings(s);
+  if (s.phase === 'laughR') v.result = s.result;
   if (s.phase === 'bet') v.q = { t: s.q.t };
   if (s.phase === 'casQ') { v.q = { t: s.q.t, q: s.q.q, o: s.q.o }; v.bets = s.bets; }
   if (s.phase === 'casR') { v.q = { t: s.q.t, q: s.q.q, o: s.q.o, ok: s.q.ok }; v.bets = s.bets; }
   if (['quiR', 'bluffR', 'casR', 'roundEnd'].includes(s.phase)) { v.result = s.result; v.pts = s.pts; }
-  if (s.phase === 'end') { v.rank = s.rank; v.gage = s.gage; }
+  if (s.phase === 'roundEnd' || s.phase === 'end') v.used = s.used;
+  if (s.phase === 'end') { v.rank = s.rank; v.awards = s.awards; }
   return v;
 }
 
 /** Robots d'essai : jouent au hasard, pour tester seul. */
-export function botAct(s, now, rng = Math.random) {
+export function botAct(s, now, rng = Math.random, plays = (p) => p.bot) {
   let ch = false;
   for (const p of s.players) {
-    if (!p.bot || rng() > 0.09) continue;
+    if (!plays(p) || rng() > 0.09) continue;
     const step = s.step, right = rng() < 0.6;
     if (s.phase === 'bomb') {
       if (p.id === s.holder) ch = act(s, p.id, s.passing ? { k: 'pass', to: one(targets(s), rng), step } : { k: 'ans', i: right ? s.q.ok : Math.floor(rng() * s.q.o.length), step }, now, rng) || ch;
       else if (!p.lives && rng() < 0.1) ch = act(s, p.id, { k: 'power', p: one(Object.keys(POWERS), rng) }, now, rng) || ch;
     } else if (COLLECT.includes(s.phase) && !s.done[p.id]) {
       const who = () => one(s.players, rng).id;
-      const a = { qui: () => ({ k: 'qui', vote: who(), bet: who() }), bluffW: () => ({ k: 'lie', text: one(s.q.decoys, rng) }), bluffV: () => ({ k: 'ans', i: Math.floor(rng() * s.opts.length) }),
-        bet: () => ({ k: 'bet', n: Math.floor(rng() * (canBet(p) + 1)) }), casQ: () => ({ k: 'ans', i: right ? s.q.ok : Math.floor(rng() * s.q.o.length) }) }[s.phase]();
+      const a = { intro: () => ({ k: 'ready' }), qui: () => ({ k: 'qui', vote: who(), bet: who() }), bluffW: () => ({ k: 'lie', text: one(s.q.decoys, rng) }), bluffV: () => ({ k: 'ans', i: Math.floor(rng() * s.opts.length) }),
+        bet: () => ({ k: 'bet', n: Math.floor(rng() * (canBet(p) + 1)) }), laugh: () => ({ k: 'ans', i: Math.floor(rng() * drawings(s).length) }), say: () => ({ k: 'say', text: one(BOT_MOTS, rng) }),
+        draw: () => ({ k: 'draw', d: [...Array(5)].map(() => { let x = 50 + rng() * 200, y = 50 + rng() * 200, a = rng() * 6; return [Math.floor(rng() * INK), ...[...Array(26)].flatMap(() => { a += (rng() - 0.4) * 1.3; x += Math.cos(a) * 11; y += Math.sin(a) * 11; return [x, y]; })]; }) }),
+        casQ: () => ({ k: 'ans', i: right ? s.q.ok : Math.floor(rng() * s.q.o.length) }) }[s.phase]();
       ch = act(s, p.id, { ...a, step }, now, rng) || ch;
-    } else if (s.phase === 'end' && !s.gage && s.rank.at(-1) === p.id) ch = act(s, p.id, { k: 'gage' }, now, rng) || ch;
+    }
   }
   return ch;
 }
