@@ -1,6 +1,6 @@
 // Programme en PDF, fabriqué sur le téléphone : rien n'est envoyé nulle part. Les bibliothèques ne se chargent qu'à la demande.
 import { AIRPORT, CATS, schedule, weekdayOf, clock } from './engine.js';
-import { hoursFor } from './hours.js';
+import { hoursFor, hoursGap } from './hours.js';
 import { breaks, foodLabel } from './food.js';
 import { ticketNeed, ticketIssue } from './booking.js';
 
@@ -25,17 +25,18 @@ export function dayRows(t, i, ideas = () => []) {
   for (const x of plan.items) {
     if (x.type !== 'stop') {
       const found = ideas(i, spots[x.type], x.type);
-      rows.push({ at: clock(x.at), title: x.type === 'lunch' ? 'Pause déjeuner' : 'Pause gourmande', detail: minutes(x.dur), note: found.map((p) => `${p.name} : ${foodLabel(p)}`).join('\n') });
+      rows.push({ at: clock(x.at), title: x.type === 'lunch' ? 'Pause déjeuner' : 'Pause gourmande', detail: `Jusqu'à ${clock(x.at + x.dur)} (${minutes(x.dur)})`, note: found.map((p) => `${p.name} : ${foodLabel(p)}`).join('\n') });
       continue;
     }
     const addr = x.p.addr ? { text: x.p.addr, exact: true } : t.addr?.[x.p.id];
     const h = hoursFor(x.p.hours, wd);
-    const open = h?.length ? `Ouvert de ${h.map(([a, b]) => `${clock(a)} à ${clock(b)}`).join(' et de ')}` : '';
+    const open = h?.length ? `Ouvert de ${h.map(([a, b]) => `${clock(a)} à ${clock(b)}`).join(' et de ')}${x.p.soft ? ' selon le guide, à confirmer' : ''}` : '';
+    if (x.leg.min > 0) rows.push({ at: '', title: x.leg.mode === 'walk' ? `Trajet : ${x.leg.min} min à pied` : `Trajet : environ ${x.leg.min} min en transports`, detail: '', leg: true });
     rows.push({
       at: clock(x.at), title: x.p.name, main: true,
-      detail: `${x.leg.mode === 'walk' ? `${x.leg.min} min à pied` : `Environ ${x.leg.min} min en transports`}, puis ${minutes(x.feast ? x.until - x.at : x.dur)} sur place${x.feast ? ', déjeuner au marché' : x.lunchIn ? ', déjeuner en plus' : ''}`,
-      note: [ticketIssue(t, i, x.p, x.at) ? 'Billet à vérifier : il ne correspond pas à ce programme' : x.p.booked ? 'BILLET RÉSERVÉ' : ticketNeed(x.p) ? 'Réservation à prévoir' : '', CATS[x.p.cat].label, x.warn || open || (x.p.cat === 'custom' ? '' : 'Horaires à vérifier')].filter(Boolean).join('. '),
-      desc: [x.p.local && `Nom sur place : ${x.p.local}`, x.p.desc, x.p.look && 'Intérieur non garanti : ni horaires ni prix trouvés', x.p.with?.length && `Comprend aussi : ${x.p.with.join(', ')}`, x.p.facade && 'À voir de l\'extérieur : aucune visite intérieure trouvée', addr?.text && `${addr.exact ? 'Adresse : ' : 'Près de : '}${addr.text}`].filter(Boolean).join('\n'), link: `https://www.google.com/maps/dir/?api=1&destination=${x.p.lat},${x.p.lon}`,
+      detail: `Arrivée ${clock(x.at)}, départ ${clock(x.until)} : ${minutes(x.feast ? x.until - x.at : x.dur)} sur place${x.feast ? ', déjeuner au marché' : x.lunchIn ? ', déjeuner en plus' : ''}`,
+      note: [ticketIssue(t, i, x.p, x.at) ? 'Billet à vérifier : il ne correspond pas à ce programme' : x.p.booked ? 'BILLET RÉSERVÉ' : ticketNeed(x.p) ? 'Réservation à prévoir' : '', CATS[x.p.cat].label, x.warn || open || hoursGap(x.p)].filter(Boolean).join('. '),
+      desc: [x.p.local && `Nom sur place : ${x.p.local}`, x.p.desc, x.p.look && 'Vue de l\'extérieur : ni horaires ni prix trouvés, intérieur non garanti', x.p.with?.length && `Comprend aussi : ${x.p.with.join(', ')}`, x.p.facade && 'À voir de l\'extérieur : aucune visite intérieure trouvée', addr?.text && `${addr.exact ? 'Adresse : ' : 'Près de : '}${addr.text}`].filter(Boolean).join('\n'), link: `https://www.google.com/maps/dir/?api=1&destination=${x.p.lat},${x.p.lon}`, web: x.p.web || '',
     });
   }
   if (day.stops.length) rows.push({ at: clock(plan.end), title: `Retour au ${base}`, detail: '' });
@@ -63,7 +64,8 @@ export function buildPdf(t, JsPDF, fonts, ideas) {
   write(t.date ? `Du ${dateText(t.date, 0, { day: 'numeric', month: 'long' })} au ${dateText(t.date, t.nbDays - 1, full)}` : `${t.nbDays} jours`, PAGE.x, 30, 12, [255, 255, 255]);
   if (!t.hotel.area) write(split(`Logement : ${[t.hotel.name, t.hotel.detail].filter(Boolean).join(', ')}`, 10, 174)[0], PAGE.x, 37, 10, [255, 255, 255]);
 
-  let y = 56;
+  write('L\'heure à gauche est l\'heure d\'arrivée sur place. Le trajet est indiqué juste avant.', PAGE.x, 53, 9, MUTED);
+  let y = 64;
   const x = PAGE.x + 24;
   const width = PAGE.w - x - PAGE.x;
   t.days.forEach((_, i) => {
@@ -82,7 +84,7 @@ export function buildPdf(t, JsPDF, fonts, ideas) {
       write(r.at, PAGE.x, y, 10.5, r.main ? INK : MUTED, r.main ? 'bold' : 'normal');
       for (const l of r.title) { write(l, x, y, r.main ? 12 : 10.5, r.main ? INK : MUTED, r.main ? 'bold' : 'normal'); y += 5.2; }
       for (const l of r.small) { write(l, x, y, 9, MUTED); y += 4.2; }
-      if (r.link) { doc.setFont('Text', 'normal').setFontSize(9).setTextColor(...LINK); doc.textWithLink('Itinéraire sur Google Maps', x, y, { url: r.link }); y += 4.2; }
+      if (r.link) { doc.setFont('Text', 'normal').setFontSize(9).setTextColor(...LINK); doc.textWithLink('Itinéraire sur Google Maps', x, y, { url: r.link }); if (r.web) doc.textWithLink('Site officiel', x + 48, y, { url: r.web }); y += 4.2; }
       y += 3.5;
     }
     y += 7;
@@ -90,7 +92,7 @@ export function buildPdf(t, JsPDF, fonts, ideas) {
   const n = doc.getNumberOfPages();
   for (let p = 1; p <= n; p++) {
     doc.setPage(p);
-    write(`Page ${p} sur ${n}. Durées et trajets estimés. Données : OpenStreetMap, Wikidata.`, PAGE.x, 290, 8, MUTED);
+    write(`Page ${p} sur ${n}. Durées et trajets estimés. Horaires non officiels${t.readOn ? ` relevés le ${dateText(t.readOn, 0, full)}` : ''} (OpenStreetMap, Wikivoyage, Wikidata) : à confirmer.`, PAGE.x, 290, 8, MUTED);
   }
   return doc;
 }

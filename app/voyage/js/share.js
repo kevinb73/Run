@@ -25,7 +25,7 @@ function cleanPlace(p) {
   const at = num(p.at, 0, 1439);
   return {
     id: text(p.id, 60), name: text(p.name), lat, lon, cat: p.cat, dur: num(p.dur, 5, 720) ?? CATS[p.cat].dur, links: num(p.links, 0, 1000) ?? 0, gem: p.gem === true,
-    desc: text(p.desc, 400), ...opt({ guide: num(p.guide, 0, 2), facade: p.facade === true, look: p.look === true, soft: p.soft === true, local: text(p.local), off: some(listOf(p.off, 7).filter((d) => Number.isInteger(d) && d >= 0 && d < 7)), with: some(listOf(p.with, 4).map((x) => text(x)).filter(Boolean)), parts: some(listOf(p.parts, 60).filter((x) => /^Q\d+$/.test(x))) }), hours: text(p.hours, 400), img: url(p.img), web: url(p.web), wiki: url(p.wiki), fee: ['Gratuit', 'Payant'].includes(p.fee) ? p.fee : '',
+    desc: text(p.desc, 400), ...opt({ guide: num(p.guide, 0, 2), facade: p.facade === true, look: p.look === true, star: p.star === true, soft: p.soft === true, local: text(p.local), off: some(listOf(p.off, 7).filter((d) => Number.isInteger(d) && d >= 0 && d < 7)), with: some(listOf(p.with, 4).map((x) => text(x)).filter(Boolean)), parts: some(listOf(p.parts, 60).filter((x) => /^Q\d+$/.test(x))) }), hours: text(p.hours, 400), img: url(p.img), web: url(p.web), wiki: url(p.wiki), fee: ['Gratuit', 'Payant'].includes(p.fee) ? p.fee : '',
     ...opt({ mine: num(p.mine, 5, 720), pinned: p.pinned === true, far: p.far === true }), ...(at == null ? {} : { at }),
     ...(p.booked && typeof p.booked === 'object' ? { booked: { date: isDate(p.booked.date) ? p.booked.date : '', at: num(p.booked.at, 0, 1439) } } : {}),
   };

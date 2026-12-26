@@ -2,7 +2,7 @@
 import { countDays, isoPlus, placeTicket } from './engine.js';
 
 /** Sites dont les entrées partent souvent bien avant la visite (identifiants Wikidata). Liste indicative : le site officiel fait foi. */
-const EARLY = new Set(('Q9202 Q202175 Q131354 Q243 Q19675 Q193193 Q28924 Q2946 Q48435 Q212867 Q461371 Q207870 Q47476 Q498261 Q165366 Q224124 Q10285 Q182955 Q2943 Q841506 '
+const EARLY = new Set(('Q9188 Q11245 Q9202 Q202175 Q131354 Q243 Q19675 Q193193 Q28924 Q2946 Q48435 Q212867 Q461371 Q207870 Q47476 Q498261 Q165366 Q224124 Q10285 Q182955 Q2943 Q841506 '
   + 'Q51252 Q10855544 Q191739 Q128910 Q244952 Q62378 Q42182 Q27924395 Q151897 Q11819 Q131330 Q189883 Q12495 Q80290 Q947907 Q2663377 Q1395431 Q857763 Q676203 Q192493 Q4152 Q69513 Q9141').split(' '));
 const PAID = ['museum', 'castle', 'zoo', 'expo', 'ruins'];
 const FREE_FAR = ['park', 'mount', 'beach', 'viewpoint', 'hood', 'square', 'avenue', 'bridge', 'custom', 'church'];
