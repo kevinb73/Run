@@ -38,6 +38,9 @@ selon le rythme (tranquille, équilibré, cadencé) et la part de lieux peu tour
 - `js/net.js` : diffusion en direct par Supabase Realtime (canal « broadcast » : aucune table, rien n'est stocké). Réglage dans `js/config.js` ; vide, seul l'essai avec des robots marche.
 - `js/questions.js` : questions générales. Celles sur la famille se saisissent dans l'app et ne vont jamais dans ce dépôt public.
 
+**Retirer le jeu après le Nouvel An** : tout tient dans un dossier, rien d'autre n'en dépend et rien n'est à nettoyer côté Supabase.
+`git rm -r app/minuit tests/minuit.test.mjs tests/e2e/minuit.e2e.mjs`, supprimer cette section, publier.
+
 ## Installer sur iPhone
 
 1. Le dépôt est publié via GitHub Pages (workflow `.github/workflows/pages.yml`, branche `main`).

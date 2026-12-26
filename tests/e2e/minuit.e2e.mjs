@@ -38,14 +38,14 @@ test('4 joueurs : du lien au gage, avec une coupure en route', { timeout: 240000
     });
     return p;
   };
-  const shot = async (p, n) => { if (SHOTS) await p.screenshot({ path: join(SHOTS, `${n}.png`), fullPage: true }); };
+  const shot = async (p, n) => { if (SHOTS) await p.waitForTimeout(450); if (SHOTS) await p.screenshot({ path: join(SHOTS, `${n}.png`), fullPage: true }); };
   try {
     const ps = [await phone()];
     await ps[0].goto(base); await shot(ps[0], '00-accueil');
     await ps[0].click('text=Mes questions et mon gage');
     await ps[0].fill('#q', 'Question <b>maison</b> ?'); await ps[0].fill('#o0', 'oui'); await ps[0].fill('#o1', 'non');
     await ps[0].click('text=Ajouter la question'); await ps[0].fill('#gage', 'Chanter debout'); await ps[0].click('text=Enregistrer le gage');
-    await shot(ps[0], '01-questions'); await ps[0].click('text=Retour');
+    await shot(ps[0], '01-questions'); await ps[0].click('[data-do=home]');
     await ps[0].fill('#name', 'Alice'); await ps[0].click('text=Créer la partie');
     const url = (await ps[0].textContent('.url')).trim();
     for (const n of ['Bruno', 'Chloé', 'David']) { const p = await phone(); await p.goto(url); await p.fill('#name', n); await p.click('text=Rejoindre la partie'); ps.push(p); }

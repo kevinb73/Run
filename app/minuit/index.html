@@ -6,14 +6,19 @@
   <title>Minuit moins une</title>
   <meta name="description" content="Le jeu du Nouvel An : quatre épreuves, une finale, une bombe.">
   <meta name="robots" content="noindex">
-  <meta name="theme-color" content="#10183a">
+  <meta name="theme-color" content="#0c2e26">
   <meta property="og:title" content="Minuit moins une">
   <meta property="og:description" content="Rejoins la partie !">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💣</text></svg>">
+  <meta property="og:image" content="https://kevinb73.github.io/Run/minuit/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="icon.png">
+  <link rel="apple-touch-icon" href="icon.png">
+  <link rel="preload" href="fonts/bodoni.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body data-ground="home">
   <main id="view"></main>
+  <canvas id="fx" aria-hidden="true"></canvas>
   <div id="toast" role="status" hidden></div>
   <script type="module" src="js/app.js"></script>
 </body>

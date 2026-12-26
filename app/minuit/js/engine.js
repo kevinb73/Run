@@ -4,11 +4,11 @@ import { QUIZ, CASINO, QUI, BLUFF, GAGES } from './questions.js';
 export const MAX_LIVES = 5;
 export const MAX_PLAYERS = 8;
 export const ROUNDS = [
-  { name: 'Quiz bombe', icon: '💣', rule: 'Bonne réponse : tu refiles la bombe. Mauvaise : tu la gardes. Elle explose quand elle veut, et ça coûte une vie.' },
-  { name: 'Qui de nous ?', icon: '👀', rule: 'Vote pour quelqu’un, puis parie sur qui le groupe va élire. Les moins bons devins perdent une vie.' },
-  { name: 'Le bluff', icon: '🎭', rule: 'Invente une fausse réponse crédible, puis trouve la vraie. 2 points pour la vérité, 1 par personne piégée. Les derniers perdent une vie.' },
-  { name: 'Casino', icon: '🎰', rule: 'Tu vois le thème, tu mises tes vies, puis la question tombe. Bonne réponse : tu gagnes ta mise. Mauvaise : tu la perds.' },
-  { name: 'La finale', icon: '🔥', rule: 'Les fantômes reviennent avec une vie. La mèche est courte. On joue jusqu’au dernier survivant.' },
+  { name: 'Quiz bombe', rule: 'Bonne réponse : tu refiles la bombe. Mauvaise : tu la gardes. Elle explose quand elle veut, et ça coûte une vie.' },
+  { name: 'Qui de nous ?', rule: 'Vote pour quelqu’un, puis parie sur qui le groupe va élire. Les moins bons devins perdent une vie.' },
+  { name: 'Le bluff', rule: 'Invente une fausse réponse crédible, puis trouve la vraie. 2 points pour la vérité, 1 par personne piégée. Les derniers perdent une vie.' },
+  { name: 'Casino', rule: 'Tu vois le thème, tu mises tes vies, puis la question tombe. Bonne réponse : tu gagnes ta mise. Mauvaise : tu la perds.' },
+  { name: 'La finale', rule: 'Les fantômes reviennent avec une vie. La mèche est courte. On joue jusqu’au dernier survivant.' },
 ];
 export const T = { intro: 14000, wrong: 2000, boom: 5500, qui: 40000, quiR: 7000, bluffW: 75000, bluffV: 40000, bluffR: 12000, bet: 20000, casQ: 20000, casR: 7000, roundEnd: 9000 };
 const COUNT = { bombs: 3, qui: 4, bluff: 3, casino: 3 };
