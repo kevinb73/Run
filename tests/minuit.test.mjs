@@ -1,17 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as G from '../app/minuit/js/engine.js';
-import { QUIZ, CASINO, BLUFF, QUI, DESSINS } from '../app/minuit/js/questions.js';
+import { QUIZ, BLUFF, QUI, DESSINS, MIMES } from '../app/minuit/js/questions.js';
 
 const seeded = (n) => () => { n = (n * 1664525 + 1013904223) % 4294967296; return n / 4294967296; };
 function table(names = ['A', 'B', 'C', 'D'], bot = false) { const s = G.create(); names.forEach((n) => G.join(s, { id: n, name: n, bot })); return s; }
 /** Amène la partie jusqu'à une phase donnée en laissant filer le temps. */
-function until(s, phase, t, rng) { for (let i = 0; i < 1e5 && s.phase !== phase; i++) { t += 200; if (s.phase === 'intro') for (const p of s.players) G.act(s, p.id, { k: 'ready', step: s.step }, t, rng); G.tick(s, t, rng); } assert.equal(s.phase, phase); return t; }
+function until(s, phase, t, rng) { for (let i = 0; i < 1e5 && s.phase !== phase; i++) { t += 200; if (s.phase === 'mimeGo') G.act(s, s.guess, { k: 'go', step: s.step }, t, rng); if (s.phase === 'intro') for (const p of s.players) G.act(s, p.id, { k: 'ready', step: s.step }, t, rng); G.tick(s, t, rng); } assert.equal(s.phase, phase); return t; }
 
 test('questions : 4 choix distincts, pas de doublon', () => {
-  for (const x of [...QUIZ, ...CASINO]) { assert.equal(x.o.length, 4, x.q); assert.equal(new Set(x.o).size, 4, x.q); assert.ok(x.q); }
+  for (const x of QUIZ) { assert.equal(x.o.length, 4, x.q); assert.equal(new Set(x.o).size, 4, x.q); assert.ok(x.q); }
   for (const x of BLUFF) assert.equal(x.o.length, 3, x.q);
-  for (const l of [QUIZ.map((x) => x.q), CASINO.map((x) => x.q), BLUFF.map((x) => x.q), QUI, DESSINS]) assert.equal(new Set(l).size, l.length);
+  for (const l of [QUIZ.map((x) => x.q), BLUFF.map((x) => x.q), QUI, DESSINS, MIMES]) assert.equal(new Set(l).size, l.length);
   assert.ok(QUIZ.length > 100);
 });
 
@@ -41,10 +41,6 @@ test('la vue ne trahit rien', () => {
   assert.equal(v.q.ok, undefined); assert.ok(!JSON.stringify(v).includes('fuse'));
   t = until(s, 'bluffW', t, rng);
   assert.ok(!JSON.stringify(G.view(s, t)).includes(s.q.truth));
-  t = until(s, 'bet', t, rng);
-  assert.equal(G.view(s, t).q.q, undefined);
-  t = until(s, 'casQ', t, rng);
-  assert.equal(G.view(s, t).q.ok, undefined);
 });
 
 test('bombe : bonne réponse, choix, pas de renvoi direct ; mauvaise réponse, on garde', () => {
@@ -169,7 +165,7 @@ test('questions : aucune redite d’une partie à l’autre, y compris celles vu
 
 test('seul avec des robots : on ne pioche que dans le stock d’essai', () => {
   const rng = seeded(77), s = G.create(); G.join(s, { id: 'A', name: 'A' }); G.join(s, { id: 'B', name: 'B', bot: true });
-  const trial = new Set([QUIZ, QUI, BLUFF, CASINO, DESSINS].flatMap((l) => l.filter((_, i) => i % 2 === 0).map(G.key)));
+  const trial = new Set([QUIZ, QUI, BLUFF, MIMES, DESSINS].flatMap((l) => l.filter((_, i) => i % 2 === 0).map(G.key)));
   let t = 0; G.start(s, t);
   while (s.phase !== 'end') { t += 200; G.botAct(s, t, rng, () => true); G.tick(s, t, rng); }
   for (const k of s.used) assert.ok(trial.has(k));
@@ -213,4 +209,29 @@ test('questions : aucune redite pendant trois essais d’affilée avec des robot
     assert.ok(g > 1 || !shown.some((q) => had.has(G.key(q))), 'redite entre deux essais');
     used = s.used;
   }
+});
+
+test('mime : seuls les mimes valident, un double appui ne compte qu’une fois, chacun devine à son tour', () => {
+  const s = table(); const rng = seeded(31); G.start(s, 0);
+  let t = until(s, 'mimeGo', 0, rng); const turns = [];
+  assert.equal(G.act(s, 'B', { k: 'go', step: s.step }, t, rng), false);
+  for (let k = 0; k < 4; k++) {
+    turns.push(s.guess); assert.equal(G.view(s, t).word, null);
+    t = until(s, 'mime', t, rng); t += 1000;
+    const step = s.step, g = s.guess, [x, y] = 'ABCD'.replace(g, '');
+    assert.equal(G.act(s, g, { k: 'word', ok: true, step }, t, rng), false, 'celui qui devine ne valide pas');
+    assert.ok(G.act(s, x, { k: 'word', ok: true, step }, t, rng));
+    assert.equal(G.act(s, y, { k: 'word', ok: true, step }, t, rng), false);
+    assert.equal(G.act(s, y, { k: 'word', ok: true, step: s.step }, t + 200, rng), false, 'appui involontaire sur le mot suivant');
+    assert.ok(G.act(s, y, { k: 'word', ok: false, step: s.step }, t + 1000, rng));
+    assert.equal(s.pts[g], 1);
+    t = until(s, 'mimeR', t, rng); if (k < 3) { do { t += 200; G.tick(s, t, rng); } while (s.phase === 'mimeR'); }
+  }
+  assert.deepEqual(turns, ['A', 'B', 'C', 'D']);
+});
+
+test('mime : si celui qui devine a disparu, on passe au suivant', () => {
+  const s = table(); const rng = seeded(32); G.start(s, 0);
+  const t = until(s, 'mimeGo', 0, rng); s.players[0].on = false; G.tick(s, t, rng);
+  assert.equal(s.phase, 'mimeGo'); assert.equal(s.guess, 'B');
 });

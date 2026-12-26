@@ -1,5 +1,5 @@
 // Moteur du jeu : fonctions pures sur un état JSON. Un seul téléphone (l'hôte) le fait tourner ; les autres reçoivent view().
-import { QUIZ, CASINO, QUI, BLUFF, DESSINS, BOT_MOTS } from './questions.js';
+import { QUIZ, MIMES, QUI, BLUFF, DESSINS, BOT_MOTS } from './questions.js';
 
 export const MAX_LIVES = 5;
 export const MAX_PLAYERS = 8;
@@ -8,13 +8,13 @@ export const ROUNDS = [
   { name: 'Qui de nous ?', how: ['Tout le monde joue en même temps.', 'Vote pour quelqu’un, puis parie sur qui sera élu.', 'Les moins bons devins perdent une vie.'] },
   { name: 'Le bluff', how: ['Invente une fausse réponse crédible.', 'Retrouve ensuite la vraie parmi toutes les autres.', '2 points pour la vérité, 1 par personne piégée. Les derniers perdent une vie.'] },
   { name: 'Le dessin qui dérape', how: ['On te donne une phrase absurde : dessine-la.', 'Le suivant écrit ce qu’il croit y voir, puis un autre le redessine.', 'On découvre le massacre ensemble. Le plus drôle gagne une vie.'] },
-  { name: 'Casino', how: ['Regarde le thème et mise tes vies.', 'La question tombe ensuite, pour tout le monde.', 'Bonne réponse, tu gagnes ta mise. Mauvaise, tu la perds.'] },
+  { name: 'Mime express', how: ['Chacun son tour devine : il pose son téléphone et regarde les autres.', 'Le mot s’affiche chez tous les autres, qui le miment sans parler.', 'Il a trouvé ? Un mime touche « Trouvé ! » et le mot suivant arrive. Celui qui en devine le moins perd une vie.'] },
   { name: 'La finale', how: ['La bombe revient, avec une mèche plus courte.', 'Les fantômes reprennent une vie.', 'On joue jusqu’au dernier survivant.'] },
 ];
 const LAST = ROUNDS.length - 1;
 // intro: 0 = pas de limite, le jeu attend que tout le monde ait touché « J'ai compris ».
-export const T = { draw: 60000, say: 40000, reveal: 12000, laugh: 30000, laughR: 7000, intro: 0, wrong: 2000, boom: 5500, qui: 40000, quiR: 7000, bluffW: 75000, bluffV: 40000, bluffR: 12000, bet: 20000, casQ: 20000, casR: 7000, roundEnd: 10000 };
-const COUNT = { bombs: 3, qui: 3, bluff: 3, casino: 3 };
+export const T = { draw: 60000, say: 40000, reveal: 12000, laugh: 30000, laughR: 7000, intro: 0, wrong: 2000, boom: 5500, qui: 40000, quiR: 7000, bluffW: 75000, bluffV: 40000, bluffR: 12000, mimeGo: 0, mime: 60000, mimeR: 9000, roundEnd: 10000 };
+const COUNT = { bombs: 3, qui: 3, bluff: 3 };
 export const POWERS = { shake: 'Séisme', flip: 'Tête en bas', swap: 'Autre question' };
 
 export const clean = (t, n) => String(t ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -28,7 +28,7 @@ const one = (a, rng) => a[Math.floor(rng() * a.length)];
 /** Empreinte courte d'une question : chaque téléphone retient celles qu'il a vues sans stocker leur texte. */
 export const key = (x) => { let h = 5381; for (const c of x.q ?? x) h = (h * 33 ^ c.codePointAt(0)) >>> 0; return `k${h.toString(36)}`; };
 const isKey = (k) => typeof k === 'string' && /^k[a-z0-9]{1,7}$/.test(k);
-export const create = (used = []) => ({ ver: 2, phase: 'lobby', step: 0, players: [], round: -1, used: [...new Set(used.map((u) => (isKey(u) ? u : key(u))))], until: 0, paused: 0, alias: {} });
+export const create = (used = []) => ({ ver: 3, phase: 'lobby', step: 0, players: [], round: -1, used: [...new Set(used.map((u) => (isKey(u) ? u : key(u))))], until: 0, paused: 0, alias: {} });
 export const seatOf = (s, id) => (Object.hasOwn(s.alias, id) ? s.alias[id] : id);
 const P = (s, id) => s.players.find((p) => p.id === id);
 const alive = (s) => s.players.filter((p) => p.lives > 0);
@@ -108,7 +108,7 @@ function startRound(s, now, rng) {
   if (s.round === 1) startQui(s, now, rng);
   if (s.round === 2) startBluff(s, now, rng);
   if (s.round === 3) startDraw(s, now, rng);
-  if (s.round === 4) startBet(s, now, rng);
+  if (s.round === 4) startMime(s, now);
   if (s.round === LAST) startBomb(s, now, rng);
 }
 function startQui(s, now, rng) { go(s, 'qui', now); s.q = { q: `Qui de nous ${pick(s, QUI, rng)}` }; s.result = null; }
@@ -134,12 +134,13 @@ export function cleanDrawing(d) {
 }
 const drawings = (s) => s.chains.flatMap((c) => c.items.filter((x) => x.d?.length));
 
-function startBet(s, now, rng) { go(s, 'bet', now); const x = pick(s, CASINO, rng); s.q = asQ(x, rng, { t: x.t }); s.bets = {}; s.result = null; }
+function startMime(s, now) { s.guess = s.players[s.turn].id; s.words = []; s.word = null; go(s, 'mimeGo', now); }
+const nextWord = (s, now, rng) => { s.word = pick(s, MIMES, rng); s.lock = now + 800; s.step++; };
 
 function endRound(s, now) {
   const before = Object.fromEntries(s.players.map((p) => [p.id, p.lives]));
   let losers = [], back = [];
-  if (s.round === 1 || s.round === 2) {
+  if ([1, 2, 4].includes(s.round)) {
     const v = s.players.map((p) => s.pts[p.id]);
     const min = Math.min(...v), max = Math.max(...v);
     if (min !== max) {
@@ -154,7 +155,7 @@ function endRound(s, now) {
 }
 
 /** Petits titres de fin : ce que chacun a fait de plus remarquable, pour le meilleur et pour le pire. */
-const TITLES = { boom: ['Paratonnerre', 'a sauté le plus souvent'], liar: ['Baron du mensonge', 'a piégé le plus de monde'], fool: ['Grand naïf', 'a gobé le plus de bluffs'], art: ['Artiste incompris', 'a signé le dessin le plus drôle'], star: ['Élu du peuple', 'a récolté le plus de votes'], wrong: ['Roi de l’à-peu-près', 'a donné le plus de mauvaises réponses'] };
+const TITLES = { boom: ['Paratonnerre', 'a sauté le plus souvent'], liar: ['Baron du mensonge', 'a piégé le plus de monde'], fool: ['Grand naïf', 'a gobé le plus de bluffs'], art: ['Artiste incompris', 'a signé le dessin le plus drôle'], seer: ['Voyant extralucide', 'a deviné le plus de mimes'], star: ['Élu du peuple', 'a récolté le plus de votes'], wrong: ['Roi de l’à-peu-près', 'a donné le plus de mauvaises réponses'] };
 const stat = (s, k, id, n = 1) => { const o = (s.stats ??= {})[k] ??= {}; o[id] = (o[id] ?? 0) + n; };
 function awards(s) {
   return Object.keys(TITLES).flatMap((k) => {
@@ -231,18 +232,9 @@ function advance(s, now, rng) {
     return go(s, 'laughR', now);
   }
   if (ph === 'laughR') return endRound(s, now);
-  if (ph === 'bet') { s.bets = Object.fromEntries(s.players.map((p) => [p.id, s.done[p.id]?.n ?? 0])); return go(s, 'casQ', now); }
-  if (ph === 'casQ') {
-    const delta = {};
-    for (const p of s.players) {
-      const n = s.bets[p.id], ok = s.done[p.id]?.i === s.q.ok, was = p.lives;
-      if (n) p.lives = ok ? Math.min(MAX_LIVES, was + n) : Math.max(0, was - n);
-      delta[p.id] = { ok, d: p.lives - was };
-    }
-    s.result = { delta };
-    return go(s, 'casR', now);
-  }
-  if (ph === 'casR') return ++s.turn < COUNT.casino ? startBet(s, now, rng) : endRound(s, now);
+  if (ph === 'mimeGo') { go(s, 'mime', now); return nextWord(s, now, rng); }
+  if (ph === 'mime') { s.words.push({ t: s.word, ok: false }); s.lock = 0; return go(s, 'mimeR', now); }
+  if (ph === 'mimeR') return ++s.turn < s.players.length ? startMime(s, now) : endRound(s, now);
   if (ph === 'roundEnd') {
     s.round++;
     if (s.round === LAST) for (const p of s.players) if (!p.lives) p.lives = 1;
@@ -268,8 +260,7 @@ export function pause(s, now) {
   if (s.paused) { shift(s, now - s.paused); s.paused = 0; s.tick = now; } else s.paused = now;
 }
 
-const COLLECT = ['intro', 'qui', 'bluffW', 'bluffV', 'bet', 'casQ', 'draw', 'say', 'laugh'];
-const canBet = (p) => Math.max(1, Math.min(3, p.lives)); // un fantôme peut miser son âme : 1 vie à gagner, rien à perdre
+const COLLECT = ['intro', 'qui', 'bluffW', 'bluffV', 'draw', 'say', 'laugh'];
 
 /** Action d'un joueur. `step` protège contre les réponses arrivées trop tard. */
 export function act(s, id, a, now, rng = Math.random) {
@@ -294,6 +285,14 @@ export function act(s, id, a, now, rng = Math.random) {
     } else { stat(s, 'wrong', id); s.last = { i: a.i, ok: s.q.ok }; s.lock = now + T.wrong; s.step++; }
     return true;
   }
+  if (s.phase === 'mimeGo') { if (a.k !== 'go' || id !== s.guess) return false; advance(s, now, rng); return true; }
+  if (s.phase === 'mime') {
+    // Un seul appui compte, même si deux mimes touchent « Trouvé ! » en même temps.
+    if (a.k !== 'word' || id === s.guess || now < s.lock) return false;
+    s.words.push({ t: s.word, ok: !!a.ok }); if (a.ok) { s.pts[s.guess]++; stat(s, 'seer', s.guess); }
+    nextWord(s, now, rng);
+    return true;
+  }
   if (!COLLECT.includes(s.phase)) return false;
   if (s.phase === 'intro') { if (a.k !== 'ready' || s.done[id]) return false; s.done[id] = {}; }
   if (s.phase === 'qui') { if (a.k !== 'qui' || !P(s, a.vote) || !P(s, a.bet)) return false; s.done[id] = { vote: a.vote, bet: a.bet }; }
@@ -306,8 +305,6 @@ export function act(s, id, a, now, rng = Math.random) {
   if (s.phase === 'draw') { if (a.k !== 'draw') return false; s.done[id] = { d: cleanDrawing(a.d) }; }
   if (s.phase === 'say') { const t = clean(a.text, 80); if (a.k !== 'say' || !t) return false; s.done[id] = { t }; }
   if (s.phase === 'laugh') { const x = drawings(s)[a.i]; if (a.k !== 'ans' || !x || x.by === id) return false; s.done[id] = { i: a.i }; }
-  if (s.phase === 'bet') { if (a.k !== 'bet' || !Number.isInteger(a.n) || a.n < 0 || a.n > canBet(p)) return false; s.done[id] = { n: a.n }; }
-  if (s.phase === 'casQ') { if (a.k !== 'ans' || s.done[id] || !Number.isInteger(a.i) || !s.q.o[a.i]) return false; s.done[id] = { i: a.i }; }
   return true;
 }
 
@@ -331,6 +328,7 @@ export function tick(s, now, rng = Math.random) {
     if (!P(s, s.holder).on) { const t = targets(s).filter((id) => P(s, id).on); if (t.length) { passTo(s, one(t, rng), now, rng); ch = true; } }
     return ch;
   }
+  if (s.phase === 'mimeGo' && !P(s, s.guess).on) { if (++s.turn < s.players.length) startMime(s, now); else endRound(s, now); return true; }
   const wait = s.players.filter((p) => p.on);
   if ((COLLECT.includes(s.phase) && wait.length && wait.every((p) => s.done[p.id])) || (s.until && now >= s.until)) { advance(s, now, rng); return true; }
   return false;
@@ -358,10 +356,8 @@ export function view(s, now) {
   if (s.phase === 'reveal') { const c = s.chains[s.turn]; v.chain = { t: c.t, items: c.items.slice(0, s.shown), more: s.shown < c.items.length, n: s.chains.length }; }
   if (s.phase === 'laugh') v.art = drawings(s);
   if (s.phase === 'laughR') v.result = s.result;
-  if (s.phase === 'bet') v.q = { t: s.q.t };
-  if (s.phase === 'casQ') { v.q = { t: s.q.t, q: s.q.q, o: s.q.o }; v.bets = s.bets; }
-  if (s.phase === 'casR') { v.q = { t: s.q.t, q: s.q.q, o: s.q.o, ok: s.q.ok }; v.bets = s.bets; }
-  if (['quiR', 'bluffR', 'casR', 'roundEnd'].includes(s.phase)) { v.result = s.result; v.pts = s.pts; }
+  if (s.phase.startsWith('mime')) Object.assign(v, { guess: s.guess, word: s.phase === 'mime' ? s.word : null, words: s.words, pts: s.pts });
+  if (['quiR', 'bluffR', 'roundEnd'].includes(s.phase)) { v.result = s.result; v.pts = s.pts; }
   if (s.phase === 'roundEnd' || s.phase === 'end') v.used = s.used;
   if (s.phase === 'end') { v.rank = s.rank; v.awards = s.awards; }
   return v;
@@ -379,11 +375,13 @@ export function botAct(s, now, rng = Math.random, plays = (p) => p.bot) {
     } else if (COLLECT.includes(s.phase) && !s.done[p.id]) {
       const who = () => one(s.players, rng).id;
       const a = { intro: () => ({ k: 'ready' }), qui: () => ({ k: 'qui', vote: who(), bet: who() }), bluffW: () => ({ k: 'lie', text: one(s.q.decoys, rng) }), bluffV: () => ({ k: 'ans', i: Math.floor(rng() * s.opts.length) }),
-        bet: () => ({ k: 'bet', n: Math.floor(rng() * (canBet(p) + 1)) }), laugh: () => ({ k: 'ans', i: Math.floor(rng() * drawings(s).length) }), say: () => ({ k: 'say', text: one(BOT_MOTS, rng) }),
+        laugh: () => ({ k: 'ans', i: Math.floor(rng() * drawings(s).length) }), say: () => ({ k: 'say', text: one(BOT_MOTS, rng) }),
         draw: () => ({ k: 'draw', d: [...Array(5)].map(() => { let x = 50 + rng() * 200, y = 50 + rng() * 200, a = rng() * 6; return [Math.floor(rng() * INK), ...[...Array(26)].flatMap(() => { a += (rng() - 0.4) * 1.3; x += Math.cos(a) * 11; y += Math.sin(a) * 11; return [x, y]; })]; }) }),
-        casQ: () => ({ k: 'ans', i: right ? s.q.ok : Math.floor(rng() * s.q.o.length) }) }[s.phase]();
+      }[s.phase]();
       ch = act(s, p.id, { ...a, step }, now, rng) || ch;
-    }
+    } else if (s.phase === 'mimeGo' && p.id === s.guess) ch = act(s, p.id, { k: 'go', step }, now, rng) || ch;
+    // Un robot ne touche à rien si une vraie personne mime : c'est à elle de dire si c'est trouvé.
+    else if (s.phase === 'mime' && p.id !== s.guess && !s.players.some((x) => x.id !== s.guess && x.on && !plays(x)) && rng() < 0.12) ch = act(s, p.id, { k: 'word', ok: rng() < 0.75, step }, now, rng) || ch;
   }
   return ch;
 }

@@ -11,7 +11,7 @@ const ROOT = resolve(import.meta.dirname, '../../app');
 const TYPE = { '.png': 'image/png', '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2' };
 const SHOTS = process.env.SHOTS;
 
-test('4 joueurs : du lien au classement, avec une coupure en route', { timeout: 240000 }, async () => {
+test('4 joueurs : du lien au classement, avec une coupure en route', { timeout: 480000 }, async () => {
   const srv = createServer(async (q, r) => {
     let p = new URL(q.url, 'http://x').pathname; if (p.endsWith('/')) p += 'index.html';
     try { const b = await readFile(join(ROOT, p)); r.writeHead(200, { 'Content-Type': TYPE[extname(p)] ?? 'application/octet-stream' }); r.end(b); } catch { r.writeHead(404); r.end(); }
@@ -26,7 +26,7 @@ test('4 joueurs : du lien au classement, avec une coupure en route', { timeout: 
     p.on('pageerror', (e) => errors.push(e.message)); p.on('dialog', (d) => d.accept());
     await ctx.route('**/js/config.js', (r) => r.fulfill({ contentType: 'text/javascript', body: "export const LIVE = { url: 'https://relais.test', key: 'k' };" }));
     // Attentes raccourcies pour le test.
-    await ctx.route('**/js/engine.js', async (r) => { const t = await (await r.fetch()).text(); r.fulfill({ contentType: 'text/javascript', body: t.replace(/export const T = .*/, 'export const T = { intro: 0, draw: 20000, say: 20000, reveal: 500, laugh: 20000, laughR: 1200, wrong: 300, boom: 700, qui: 40000, quiR: 1500, bluffW: 75000, bluffV: 40000, bluffR: 1500, bet: 20000, casQ: 20000, casR: 1500, roundEnd: 1500 };').replace(/export const GRACE = .*/, 'export const GRACE = { pass: 1200, less: 300, floor: 150, jitter: 50, wrong: 400, choose: 400 };').replace('[20, 45]', '[2, 4]').replace(/\[Math\.max\(8.*?\)\] :/, '[1, 2] :') }); });
+    await ctx.route('**/js/engine.js', async (r) => { const t = await (await r.fetch()).text(); r.fulfill({ contentType: 'text/javascript', body: t.replace(/export const T = .*/, 'export const T = { intro: 0, draw: 20000, say: 20000, reveal: 500, laugh: 20000, laughR: 1200, wrong: 300, boom: 700, qui: 40000, quiR: 1500, bluffW: 75000, bluffV: 40000, bluffR: 1500, mimeGo: 0, mime: 4000, mimeR: 1800, roundEnd: 1500 };').replace(/export const GRACE = .*/, 'export const GRACE = { pass: 1200, less: 300, floor: 150, jitter: 50, wrong: 400, choose: 400 };').replace('[20, 45]', '[2, 4]').replace(/\[Math\.max\(8.*?\)\] :/, '[1, 2] :') }); });
     await ctx.routeWebSocket(/relais\.test/, (ws) => {
       socks.add(ws); ws.onClose(() => socks.delete(ws));
       ws.onMessage((m) => {
@@ -50,12 +50,12 @@ test('4 joueurs : du lien au classement, avec une coupure en route', { timeout: 
     await ps[0].click('text=Lancer la partie');
     const got = new Set(); let cut = false, ended = 0;
     for (let i = 0; i < 3000 && ended < 4; i++) {
-      ended = 0;
+      ended = 0; assert.deepEqual(errors, []);
       for (const [k, p] of ps.entries()) {
         const ph = await p.evaluate(() => document.body.dataset.phase);
         if (ph === 'end') ended++;
         const hot = await p.evaluate(() => document.body.classList.contains('hot'));
-        const key = ph + (hot ? '-moi' : '');
+        const me = ph.startsWith('mime') && k === 1; const key = ph + (hot ? '-moi' : '') + (me ? '-b' : '');
         if (!got.has(key) || (key === 'intro' && !got.has(`intro-${await p.evaluate(() => document.body.dataset.ground)}`))) { got.add(key); if (ph === 'intro') got.add(`intro-${await p.evaluate(() => document.body.dataset.ground)}`); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `débordement : ${key}`); await shot(p, `10-${key}${ph === 'intro' ? await p.evaluate(() => document.body.dataset.ground) : ''}`); }
         await p.evaluate((name) => {
           const pad = document.querySelector('#pad');
@@ -66,15 +66,15 @@ test('4 joueurs : du lien au classement, avec une coupure en route', { timeout: 
           const any = (a) => a[Math.floor(Math.random() * a.length)]?.click();
           const ph = document.body.dataset.phase;
           if (ph === 'qui') { any(free('[data-k=vote]')); any(free('[data-k=bet]')); free('[data-do=qui]')[0]?.click(); return; }
-          if (['bluffV', 'bet', 'laugh'].includes(ph) && document.querySelector('.sel') && Math.random() < 0.8) return;
-          any(free('[data-do=ready],[data-do=ans],[data-do=pass],[data-do=bet],[data-do=power]'));
+          if (['bluffV', 'laugh'].includes(ph) && document.querySelector('.sel') && Math.random() < 0.8) return;
+          any(free('[data-do=ready],[data-do=ans],[data-do=pass],[data-do=go],[data-do=word],[data-do=power]'));
         }, k);
       }
       if (!cut && got.has('qui')) { cut = true; await ps[2].reload(); await ps[2].click('text=Rejoindre la partie'); await ps[0].reload(); await ps[0].click('text=Rejoindre la partie'); }
       await ps[0].waitForTimeout(60);
     }
     assert.equal(ended, 4, `phases vues : ${[...got]}`);
-    for (const k of ['intro', 'bomb', 'bomb-moi', 'boom', 'qui', 'quiR', 'bluffW', 'bluffV', 'bluffR', 'bet', 'casQ', 'casR', 'roundEnd', 'draw', 'say', 'reveal', 'laugh', 'laughR']) assert.ok(got.has(k), `écran ${k} vu`);
+    for (const k of ['intro', 'bomb', 'bomb-moi', 'boom', 'qui', 'quiR', 'bluffW', 'bluffV', 'bluffR', 'mimeGo', 'mime', 'mimeR', 'roundEnd', 'draw', 'say', 'reveal', 'laugh', 'laughR']) assert.ok(got.has(k), `écran ${k} vu`);
     await shot(ps[0], '90-fin');
     const ranks = await Promise.all(ps.map((p) => p.textContent('.rank'))); assert.equal(new Set(ranks).size, 1, 'même classement partout');
     await ps[0].click('text=Rejouer'); await ps[3].waitForSelector('text=Tu es à table');

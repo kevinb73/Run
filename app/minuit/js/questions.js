@@ -534,55 +534,51 @@ Quelle plante accroche-t-on pour s'embrasser au Nouvel An ?|Le gui|Le houx|Le li
 Quelle capitale organise un célèbre feu d'artifice du Nouvel An près de Big Ben ?|Londres|Berlin|Madrid|Rome
 Sur quelle place de New York une boule descend-elle à minuit ?|Times Square|Central Park|Union Square|Wall Street
 Quel pays européen fête le Nouvel An après Paris, à cause du décalage horaire ?|Le Portugal|L'Italie|La Grèce|La Pologne
+Quel pays a le plus de fuseaux horaires, territoires compris ?|La France|La Russie|Les États-Unis|Le Royaume-Uni
+Quelle est la capitale de la Nouvelle-Zélande ?|Wellington|Auckland|Christchurch|Hamilton
+Quel est le plus petit pays d'Afrique continentale ?|La Gambie|Le Togo|Le Lesotho|Djibouti
+Combien de temps environ a duré la guerre de Cent Ans ?|116 ans|100 ans|87 ans|99 ans
+Qui était président de la République avant François Mitterrand ?|Valéry Giscard d'Estaing|Georges Pompidou|Charles de Gaulle|Jacques Chirac
+En quelle année la guillotine a-t-elle servi pour la dernière fois en France ?|1977|1939|1958|1981
+Quel mammifère pond des œufs ?|L'ornithorynque|La chauve-souris|Le tatou|Le paresseux
+Quelle est la couleur de la peau de l'ours polaire ?|Noire|Blanche|Rose|Grise
+De quelle couleur est le sang d'une pieuvre ?|Bleu|Rouge|Vert|Transparent
+Quel film d'animation a révélé Woody et Buzz en 1995 ?|Toy Story|Shrek|Le Monde de Nemo|1001 pattes
+Qui a réalisé Le Fabuleux Destin d'Amélie Poulain ?|Jean-Pierre Jeunet|Luc Besson|Michel Gondry|Cédric Klapisch
+Combien d'Oscars Titanic a-t-il gagnés ?|11|9|7|14
+Quelle noix utilise-t-on dans le vrai pesto genovese ?|Le pignon de pin|La noisette|L'amande|La pistache
+Botaniquement, laquelle est une baie ?|La banane|La fraise|La framboise|La mûre
+De quel pays vient le croissant, dans sa version ancêtre, le kipferl ?|L'Autriche|La Turquie|L'Italie|La Belgique
+Combien de temps dure un match de rugby à XV, hors pauses ?|80 minutes|90 minutes|60 minutes|70 minutes
+Quel pays a gagné le plus de Coupes du monde de foot masculines ?|Le Brésil|L'Allemagne|L'Italie|L'Argentine
+Combien de points vaut un tir réussi derrière l'arc au basket ?|3|2|4|1
+Quel est l'élément le plus abondant dans l'univers ?|L'hydrogène|L'oxygène|Le carbone|L'hélium
+Combien d'os a un adulte ?|206|186|226|300
+Combien de temps environ la lumière du Soleil met-elle pour arriver sur Terre ?|8 minutes|8 secondes|1 heure|1 jour
+Quel compositeur, presque sourd, a écrit la 9e Symphonie avec l'Ode à la joie ?|Beethoven|Mozart|Bach|Chopin
+Quel instrument a des pédales, des cordes et se joue pincé ?|La harpe|Le piano|Le violoncelle|La guitare
+Avec quelle chanson Céline Dion a-t-elle gagné l'Eurovision 1988 ?|Ne partez pas sans moi|Pour que tu m'aimes encore|My Heart Will Go On|D'amour ou d'amitié
+Quelle est la capitale du Kazakhstan ?|Astana|Almaty|Tachkent|Bakou
+Quel est le plus grand lac d'Afrique ?|Le lac Victoria|Le lac Tchad|Le lac Tanganyika|Le lac Malawi
+En quelle année Constantinople est-elle prise par les Ottomans ?|1453|1492|1204|1515
+En quelle année a eu lieu la bataille de Marignan ?|1515|1415|1610|1572
+Combien d'estomacs, ou compartiments, a une vache ?|4|2|3|1
+Combien de temps dure environ la gestation d'une éléphante ?|22 mois|9 mois|12 mois|30 mois
+Qui a réalisé Psychose ?|Alfred Hitchcock|Stanley Kubrick|Orson Welles|Billy Wilder
+Quel acteur joue Gladiator dans le film de 2000 ?|Russell Crowe|Mel Gibson|Brad Pitt|Gerard Butler
+Quelle épice est, au poids, la plus chère du monde ?|Le safran|La vanille|La cardamome|La cannelle
+Combien de litres contient une bouteille de champagne jéroboam ?|3 litres|1,5 litre|6 litres|9 litres
+Dans quelle ville ont eu lieu les premiers Jeux olympiques modernes ?|Athènes|Paris|Londres|Rome
+Combien de temps dure un round de boxe professionnelle masculine ?|3 minutes|2 minutes|5 minutes|4 minutes
+Quelle planète est la plus chaude du système solaire ?|Vénus|Mercure|Mars|Jupiter
+Quel est le symbole chimique du potassium ?|K|P|Po|Pt
+De quel pays vient le groupe A-ha ?|La Norvège|La Suède|Le Danemark|L'Islande
+Quel musicien était surnommé Satchmo ?|Louis Armstrong|Miles Davis|Duke Ellington|Ray Charles
 `);
 QUIZ.find((x) => x.o[0] === 'Assane Diop').q = 'Quel personnage Omar Sy joue-t-il dans la série Lupin ?';
 QUIZ.find((x) => x.o[0] === "D'Écosse").q = "D'où vient « Auld Lang Syne », chanté à minuit dans beaucoup de pays ?";
 QUIZ.find((x) => x.o[0] === 'Un mammifère').q = 'À quelle famille appartient le cachalot ?';
 QUIZ.find((x) => x.o[0] === 'Le Nouvel An lunaire').q = 'Quelle fête tombe entre fin janvier et fin février ?';
-
-// Manche casino : on voit le thème avant de miser. Format : thème | question | bonne | trois mauvaises.
-export const CASINO = `
-Géographie|Quel pays a le plus de fuseaux horaires, territoires compris ?|La France|La Russie|Les États-Unis|Le Royaume-Uni
-Géographie|Quelle est la capitale de la Nouvelle-Zélande ?|Wellington|Auckland|Christchurch|Hamilton
-Géographie|Quel est le plus petit pays d'Afrique continentale ?|La Gambie|Le Togo|Le Lesotho|Djibouti
-Histoire|Combien de temps environ a duré la guerre de Cent Ans ?|116 ans|100 ans|87 ans|99 ans
-Histoire|Qui était président de la République avant François Mitterrand ?|Valéry Giscard d'Estaing|Georges Pompidou|Charles de Gaulle|Jacques Chirac
-Histoire|En quelle année la guillotine a-t-elle servi pour la dernière fois en France ?|1977|1939|1958|1981
-Animaux|Quel mammifère pond des œufs ?|L'ornithorynque|La chauve-souris|Le tatou|Le paresseux
-Animaux|Quelle est la couleur de la peau de l'ours polaire ?|Noire|Blanche|Rose|Grise
-Animaux|De quelle couleur est le sang d'une pieuvre ?|Bleu|Rouge|Vert|Transparent
-Cinéma|Quel film d'animation a révélé Woody et Buzz en 1995 ?|Toy Story|Shrek|Le Monde de Nemo|1001 pattes
-Cinéma|Qui a réalisé Le Fabuleux Destin d'Amélie Poulain ?|Jean-Pierre Jeunet|Luc Besson|Michel Gondry|Cédric Klapisch
-Cinéma|Combien d'Oscars Titanic a-t-il gagnés ?|11|9|7|14
-Gastronomie|Quelle noix utilise-t-on dans le vrai pesto genovese ?|Le pignon de pin|La noisette|L'amande|La pistache
-Gastronomie|Botaniquement, laquelle est une baie ?|La banane|La fraise|La framboise|La mûre
-Gastronomie|De quel pays vient le croissant, dans sa version ancêtre, le kipferl ?|L'Autriche|La Turquie|L'Italie|La Belgique
-Sport|Combien de temps dure un match de rugby à XV, hors pauses ?|80 minutes|90 minutes|60 minutes|70 minutes
-Sport|Quel pays a gagné le plus de Coupes du monde de foot masculines ?|Le Brésil|L'Allemagne|L'Italie|L'Argentine
-Sport|Combien de points vaut un tir réussi derrière l'arc au basket ?|3|2|4|1
-Sciences|Quel est l'élément le plus abondant dans l'univers ?|L'hydrogène|L'oxygène|Le carbone|L'hélium
-Sciences|Combien d'os a un adulte ?|206|186|226|300
-Sciences|Combien de temps environ la lumière du Soleil met-elle pour arriver sur Terre ?|8 minutes|8 secondes|1 heure|1 jour
-Musique|Quel compositeur, presque sourd, a écrit la 9e Symphonie avec l'Ode à la joie ?|Beethoven|Mozart|Bach|Chopin
-Musique|Quel instrument a des pédales, des cordes et se joue pincé ?|La harpe|Le piano|Le violoncelle|La guitare
-Musique|Avec quelle chanson Céline Dion a-t-elle gagné l'Eurovision 1988 ?|Ne partez pas sans moi|Pour que tu m'aimes encore|My Heart Will Go On|D'amour ou d'amitié
-Géographie|Quelle est la capitale du Kazakhstan ?|Astana|Almaty|Tachkent|Bakou
-Géographie|Quel est le plus grand lac d'Afrique ?|Le lac Victoria|Le lac Tchad|Le lac Tanganyika|Le lac Malawi
-Histoire|En quelle année Constantinople est-elle prise par les Ottomans ?|1453|1492|1204|1515
-Histoire|En quelle année a eu lieu la bataille de Marignan ?|1515|1415|1610|1572
-Animaux|Combien d'estomacs, ou compartiments, a une vache ?|4|2|3|1
-Animaux|Combien de temps dure environ la gestation d'une éléphante ?|22 mois|9 mois|12 mois|30 mois
-Cinéma|Qui a réalisé Psychose ?|Alfred Hitchcock|Stanley Kubrick|Orson Welles|Billy Wilder
-Cinéma|Quel acteur joue Gladiator dans le film de 2000 ?|Russell Crowe|Mel Gibson|Brad Pitt|Gerard Butler
-Gastronomie|Quelle épice est, au poids, la plus chère du monde ?|Le safran|La vanille|La cardamome|La cannelle
-Gastronomie|Combien de litres contient une bouteille de champagne jéroboam ?|3 litres|1,5 litre|6 litres|9 litres
-Sport|Dans quelle ville ont eu lieu les premiers Jeux olympiques modernes ?|Athènes|Paris|Londres|Rome
-Sport|Combien de temps dure un round de boxe professionnelle masculine ?|3 minutes|2 minutes|5 minutes|4 minutes
-Sciences|Quelle planète est la plus chaude du système solaire ?|Vénus|Mercure|Mars|Jupiter
-Sciences|Quel est le symbole chimique du potassium ?|K|P|Po|Pt
-Musique|De quel pays vient le groupe A-ha ?|La Norvège|La Suède|Le Danemark|L'Islande
-Musique|Quel musicien était surnommé Satchmo ?|Louis Armstrong|Miles Davis|Duke Ellington|Ray Charles
-`.trim().split('\n').map((l) => { const [t, q, ...o] = l.split('|'); return { t, q, o }; });
 
 // « Qui de nous… ? »
 export const QUI = `
@@ -729,3 +725,146 @@ Un roi assis sur des toilettes en or
 Un mouton qui compte des humains pour dormir
 `.trim().split('\n');
 export const BOT_MOTS = ['Une pomme de terre en colère', 'Mon voisin un lundi matin', 'Un canard, ou un avion', 'La tour Eiffel après l’apéro', 'Quelqu’un qui a perdu ses clés', 'Un spaghetti géant', 'Tonton en vacances', 'Une chaise qui s’enfuit'];
+// Mime express : à mimer sans parler. Des scènes plutôt que des mots, pour que ce soit drôle à regarder.
+export const MIMES = `
+Un pingouin
+Un gorille
+Une poule qui pond
+Un serpent
+Un kangourou
+Un crabe
+Un paresseux
+Un chat qui se lave
+Un chien qui attend sa balle
+Un flamant rose
+Une autruche
+Un moustique
+Un éléphant
+Un poisson hors de l'eau
+Un homard dans une casserole
+Quelqu'un qui monte un meuble
+Quelqu'un qui a marché sur un Lego
+Quelqu'un qui cherche ses lunettes sur sa tête
+Quelqu'un qui n'a pas de réseau
+Quelqu'un qui a trop mangé
+Quelqu'un qui mange un piment
+Quelqu'un coincé dans un pull
+Quelqu'un qui marche contre le vent
+Quelqu'un qui rate son bus
+Quelqu'un qui essaie de tuer un moustique la nuit
+Quelqu'un qui pousse une porte où il faut tirer
+Quelqu'un qui porte des talons pour la première fois
+Quelqu'un qui se gare en créneau
+Quelqu'un qui fait un selfie raté
+Quelqu'un qui ouvre un cadeau décevant
+Quelqu'un qui entre dans une piscine glacée
+Quelqu'un qui a des fourmis dans la jambe
+Quelqu'un qui s'endort en réunion
+Quelqu'un qui passe la sécurité à l'aéroport
+Quelqu'un qui fait semblant de travailler
+Quelqu'un qui se bat avec une imprimante
+Quelqu'un qui plie un drap-housse
+Quelqu'un qui ouvre une bouteille de champagne
+Quelqu'un qui fait la queue aux toilettes
+Quelqu'un qui goûte un plat immonde poliment
+Quelqu'un qui perd à la machine à sous
+Quelqu'un qui glisse sur une peau de banane
+Quelqu'un qui change une couche
+Quelqu'un qui prend une photo de groupe
+Quelqu'un qui a oublié son code
+Quelqu'un qui épile ses jambes à la cire
+Quelqu'un qui descend une piste noire
+Quelqu'un qui mange des spaghettis
+Quelqu'un qui coupe des oignons
+Quelqu'un qui retourne une crêpe
+Quelqu'un qui promène dix chiens
+Quelqu'un qui a une abeille autour de la tête
+Quelqu'un qui se rase
+Quelqu'un qui danse seul dans sa cuisine
+Un bébé qui apprend à marcher
+Un chirurgien
+Un chef d'orchestre
+Un catcheur
+Un surfeur
+Un sumo
+Un boxeur
+Un escrimeur
+Un haltérophile
+Un cow-boy
+Un ninja
+Un pirate
+Un zombie
+Un vampire
+Un robot en panne
+Un astronaute
+Un mannequin de défilé
+Un maître nageur
+Un prof de yoga
+Un prof de zumba
+Un serveur débordé
+Un coiffeur
+Un dentiste
+Un magicien
+Un policier qui fait la circulation
+Un pilote d'avion
+Une hôtesse de l'air qui montre les issues
+Un DJ
+Un guitariste de rock
+Un pianiste passionné
+Un batteur
+Un chanteur d'opéra
+Un torero
+Un jongleur
+Un funambule
+Un archéologue
+Un peintre
+Un sculpteur
+Un arbitre de foot
+Un gardien de but
+Un joueur de tennis
+Un joueur de golf
+Un joueur de pétanque
+Un joueur de curling
+Un cavalier
+Un cycliste dans une montée
+Un plongeur sous-marin
+Un trampoline
+Le karaoké
+Le limbo
+La Macarena
+La danse des canards
+Le petit train de mariage
+Le tango
+Le Père Noël dans la cheminée
+La Statue de la Liberté
+La tour Eiffel
+Le Penseur de Rodin
+La Joconde
+King Kong
+Dark Vador
+Spider-Man
+Superman
+Harry Potter
+Charlie Chaplin
+Michael Jackson
+Titanic, à l'avant du bateau
+Tarzan
+Pinocchio
+La Belle au bois dormant
+Le Petit Chaperon rouge
+Un feu d'artifice
+Le compte à rebours de minuit
+La bise du Nouvel An
+Une machine à laver
+Un grille-pain
+Une fontaine
+Un essuie-glace
+Un réveil le lundi matin
+Une crêpe
+Un popcorn
+Un ascenseur
+Des montagnes russes
+Un embouteillage
+Une tempête de neige
+Un volcan
+`.trim().split('\n');

@@ -27,7 +27,7 @@ const EMBLEM = [
   () => `<svg viewBox="0 0 160 110" aria-hidden="true">${[42, 118].map((x) => `<path class="iv" d="M${x - 38} 55Q${x} 6 ${x + 38} 55Q${x} 104 ${x - 38} 55Z"/><circle class="gr" cx="${x + 8}" cy="55" r="19"/><circle class="ch" cx="${x + 13}" cy="49" r="6"/>`).join('')}</svg>`,
   () => '<svg viewBox="0 0 160 110" aria-hidden="true"><path class="iv" d="M6 26C34 12 60 16 80 28C100 16 126 12 154 26C156 62 138 90 112 90C96 90 90 74 80 74S64 90 48 90C22 90 4 62 6 26Z"/><path class="gr" d="M28 48C42 36 58 40 66 54C52 64 36 62 28 48ZM132 48C118 36 102 40 94 54C108 64 124 62 132 48Z"/><path class="ln" d="M80 28V10M80 28L62 8M80 28L98 8"/></svg>',
   () => '<svg viewBox="0 0 160 110" aria-hidden="true"><path class="ln" fill="none" d="M8 92C28 60 40 104 58 84S84 66 92 88"/><g transform="rotate(42 112 48)"><path class="iv" d="M100 -6H124V70L112 92L100 70Z"/><path class="ch" d="M100 -6H124V10H100Z"/><path class="gr" d="M108.500 84L112 92L115.500 84Z"/></g></svg>',
-  () => `<svg viewBox="0 0 120 120" aria-hidden="true"><circle class="iv" cx="60" cy="60" r="56"/>${[0, 60, 120, 180, 240, 300].map((a) => `<path class="gr" d="M48 5H72L69 21H51Z" transform="rotate(${a} 60 60)"/>`).join('')}<circle class="gr" cx="60" cy="60" r="34"/><path class="ch" d="M60 36L78 60L60 84L42 60Z"/></svg>`,
+  () => '<svg viewBox="0 0 130 120" aria-hidden="true"><circle class="iv" cx="65" cy="20" r="15"/><path class="body" d="M65 44V76M65 50L36 34L22 8M65 50L96 60L112 40M65 76L40 90L46 114M65 76L88 92L84 114"/><path class="ln" d="M8 22L2 14M34 4L38 -4M120 26L127 18"/></svg>',
   () => clock(59),
 ];
 export const emblem = (i) => `<div class="emblem e${i}">${EMBLEM[i]()}</div>`;

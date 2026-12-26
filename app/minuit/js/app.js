@@ -93,7 +93,8 @@ function react() {
     if (k.phase === 'boom' && prev.phase !== 'boom') { snd.boom(); A.burst('boom'); }
     else if (k.phase === 'bomb' && mine && prev.holder !== k.holder) { snd.got(); navigator.vibrate?.(120); }
     else if (k.phase === 'bomb' && prev.holder === seat()) { if (k.last && !prev.last) snd.bad(); else if (!mine || v.passing) snd.good(); }
-    else if (k.phase === 'casR') (v.result.delta[seat()]?.ok ? snd.good : snd.bad)();
+    else if (k.phase === 'mime' && prev.phase === 'mime') (v.words.at(-1)?.ok ? snd.good : snd.tick)();
+    else if (k.phase === 'mimeR') { snd.bad(); navigator.vibrate?.(300); }
     else if (k.phase === 'end' && prev.phase !== 'end') { snd.fanfare(); A.burst('end'); }
     else if (['quiR', 'bluffR', 'intro', 'laughR'].includes(k.phase) && k.phase !== prev.phase || k.phase === 'reveal') snd.got();
   }
@@ -107,6 +108,7 @@ const bar = () => '<div class="bar" aria-hidden="true"><i id="bar"></i></div>';
 function status() {
   const say = (t, c = '') => `<p class="turn-is ${c}" role="status">${t}</p>`;
   if (v.phase === 'bomb') return v.holder === seat() ? say(v.passing ? 'À toi de choisir' : 'À toi de jouer', 'go') : say('Ce n’est pas ton tour');
+  if (v.phase === 'mimeGo' || v.phase === 'mime') return v.guess === seat() ? say('À toi de deviner', 'go') : say('Tu mimes, sans parler', 'go');
   if (!v.done) return '';
   if (!v.done.includes(seat())) return say(v.phase === 'intro' ? 'Nouveau jeu' : 'Tout le monde joue', 'go');
   const n = v.players.filter((p) => p.on && !v.done.includes(p.id));
@@ -125,7 +127,7 @@ function countdown() {
 function home() {
   const invited = location.hash.slice(1);
   const old = load('host');
-  const resume = !invited && old?.s?.ver === 2 && Date.now() - old.at < 12 * 3600e3 && old.s.phase !== 'end' && old.s.players.length > 1;
+  const resume = !invited && old?.s?.ver === 3 && Date.now() - old.at < 12 * 3600e3 && old.s.phase !== 'end' && old.s.players.length > 1;
   return `<div class="cover">${A.clock(59, 'live')}<h1>Minuit <em>moins une</em></h1><p class="count">${countdown()}</p></div>
   <form data-form="name"><label for="name">Ton prénom</label><input id="name" maxlength="14" autocomplete="given-name" value="${esc(draft.name ?? me.name)}" required>
   ${invited ? '<button class="big">Rejoindre la partie</button><button type="button" class="link mid" data-do="solo">Plutôt créer ma partie</button>' : '<button class="big">Créer la partie</button>'}</form>
@@ -174,18 +176,18 @@ function bluffW() {
 const pts = () => people((p) => `<b class="num">${v.pts[p.id]}</b> pt${v.pts[p.id] > 1 ? 's' : ''}`);
 /** Les cinq minutes de la partie, pour savoir où l'on en est. */
 const track = (n) => `<ol class="track">${HOURS.map((h, i) => `<li class="${i < n ? 'past' : i === n ? 'now' : ''}"><i></i>${h}</li>`).join('')}</ol>`;
-const STEPS = { bomb: 3, qui: 3, quiR: 3, bluffW: 3, bluffV: 3, bluffR: 3, bet: 3, casQ: 3, casR: 3 };
+const STEPS = { bomb: 3, qui: 3, quiR: 3, bluffW: 3, bluffV: 3, bluffR: 3, mimeGo: -1, mime: -1, mimeR: -1 };
 function where() {
   if (v.phase === 'reveal') return `<p class="where"><b>Le massacre</b><small>${v.turn + 1} sur ${v.chain.n}</small></p>`;
   if (v.round < 0 || ['intro', 'end', 'roundEnd', 'boom'].includes(v.phase)) return '';
-  const n = v.round === 5 ? 0 : STEPS[v.phase];
+  const k = v.round === 5 ? 0 : STEPS[v.phase], n = k === -1 ? v.players.length : k; // -1 : un tour par joueur
   return `<p class="where"><b>${G.ROUNDS[v.round].name}</b>${n ? `<small>${v.turn + 1} sur ${n}</small>` : ''}</p>`;
 }
 const SCREENS = {
   lobby, bomb, qui, bluffW,
   intro: () => {
     const r = G.ROUNDS[v.round], ok = v.done.includes(seat());
-    return `<div class="intro">${A.emblem(v.round)}<p class="hour">Manche ${v.round + 1}</p><h1>${r.name}</h1></div><ol class="how">${r.how.map((t, i) => `<li><b class="num">${i + 1}</b><span>${t}</span></li>`).join('')}</ol>
+    return `<div class="intro">${A.emblem(v.round)}<p class="hour">Manche ${v.round + 1}</p><h1>${r.name}</h1></div><ol class="how">${r.how.map((t, i) => `<li><b class="num">${i + 1}</b><span>${tx(t)}</span></li>`).join('')}</ol>
     <button class="big stick" data-do="ready" ${ok ? 'disabled' : ''}>${ok ? 'Tu es prêt' : 'J’ai compris'}</button><div class="crew">${v.players.filter((p) => p.on).map((p) => `<span class="${v.done.includes(p.id) ? 'yes' : ''}">${token(p)}<small>${v.done.includes(p.id) ? 'prêt' : 'lit…'}</small></span>`).join('')}</div>${track(v.round)}`;
   },
   boom: () => `<div class="blast" aria-hidden="true">Boum</div><h2>${v.boom.id === seat() ? 'Tu as sauté.' : `${nm(v.boom.id)} a sauté.`}</h2><p>${v.boom.dead ? 'Plus de vie : bienvenue chez les fantômes.' : 'Une vie en moins.'}</p><p class="answer"><small>${tx(v.boom.q)}</small><b>${tx(v.boom.a)}</b></p>${people()}`,
@@ -198,14 +200,20 @@ const SCREENS = {
   reveal: () => `<div class="chain"><p class="soft">Au départ, il fallait dessiner</p><p class="elu">${tx(v.chain.t)}</p>${v.chain.items.map((x) => (x.d ? `<div class="it"><p>${nm(x.by)} dessine</p>${x.d.length ? A.sketch(x.d) : '<p class="elu">Rien du tout</p>'}</div>` : `<div class="it"><p>${nm(x.by)} y voit</p><p class="elu">« ${esc(x.t)} »</p></div>`)).join('')}</div>${host ? `<button class="big stick" data-do="skip">${v.chain.more ? 'La suite' : v.turn + 1 < v.chain.n ? 'Phrase suivante' : 'Au vote'}</button>` : ''}`,
   laugh: () => `${bar()}<h2 class="q">Lequel t’a fait le plus rire ?</h2><div class="gal">${v.art.map((x, i) => `<button data-do="ans" data-i="${i}" class="${draft.i === i ? 'sel' : ''}" ${x.by === seat() ? 'disabled' : ''}>${A.sketch(x.d)}<span>${x.by === seat() ? 'Le tien' : esc(pl(x.by).name)}</span></button>`).join('')}</div>`,
   laughR: () => `${bar()}${v.result.win.length ? `<h1>Une vie pour ${esc(pl(v.result.win[0].by).name)}</h1>${v.result.win.length > 1 ? `<p>À égalité : ${names([...new Set(v.result.win.map((x) => x.by))])}. Tout le monde y gagne une vie.</p>` : ''}${v.result.win.map((x) => A.sketch(x.d)).join('')}` : '<h1>Personne n’a voté</h1>'}`,
-  bet: () => {
-    const p = pl(seat()), max = Math.max(1, Math.min(3, p.lives)), done = v.done.includes(seat());
-    return `${bar()}<div class="mid"><p class="soft">Prochain thème</p><h1>${esc(v.q.t)}</h1></div><h3 class="mid">${p.lives ? 'Combien de vies tu mises ?' : 'Tu n’as rien à perdre : mise ton âme pour revenir.'}</h3><div class="chips">${[...Array(max + 1).keys()].map((n) => `<button class="chip ${draft.n === n ? 'sel' : ''}" data-do="bet" data-n="${n}" aria-pressed="${draft.n === n}">${n}</button>`).join('')}</div>${people()}`;
+  mimeGo: () => (v.guess === seat()
+    ? `<div class="intro">${token(pl(seat()))}<h1>C’est toi qui devines</h1><p>Pose ton téléphone et regarde les autres. Dis tout ce qui te passe par la tête : tu as 60 secondes.</p></div><button class="big" data-do="go">C’est parti</button>`
+    : `<div class="intro">${token(pl(v.guess))}<h1>${esc(pl(v.guess).name)} devine</h1><p>Toi, tu mimes. Lève-toi et garde ton téléphone en main : le mot va s’y afficher. Interdit de parler !</p></div><p class="soft mid">Départ quand ${nm(v.guess)} sera prêt.</p>`),
+  mime: () => {
+    const n = v.words.filter((w) => w.ok).length, score = `<p class="mid soft"><b class="num">${n}</b> trouvé${n > 1 ? 's' : ''}</p>`;
+    if (v.guess === seat()) return `${bar()}<div class="intro grow"><h1 class="huge">Regarde<br>les autres</h1>${score}</div>`;
+    return `${bar()}<div class="word"><h1>${tx(v.word)}</h1></div>${score}<button class="big found" data-do="word" data-ok="1">Trouvé !</button><button class="sec" data-do="word">Passer</button>`;
   },
-  casQ: () => { const done = v.done.includes(seat()), n = v.bets[seat()] ?? 0; return `${bar()}<p class="tag">${esc(v.q.t)}, ${n ? `mise : ${n} vie${n > 1 ? 's' : ''}` : 'sans mise'}</p><h2 class="q">${tx(v.q.q)}</h2>${options(v.q.o, (i) => (draft.i === i ? 'sel' : ''), done ? 'disabled' : '')}`; },
-  casR: () => `${bar()}<h2 class="q">${tx(v.q.q)}</h2>${options(v.q.o, (i) => (i === v.q.ok ? 'ok' : v.q.o.length ? 'dim' : ''), 'disabled')}${people((p) => { const d = v.result.delta[p.id]; return `${d?.d ? `<b class="num">${d.d > 0 ? '+' : '−'}${Math.abs(d.d)}</b>` : `<small>${d?.ok ? 'juste' : 'raté'}</small>`} ${A.cups(p.lives)}`; })}`,
+  mimeR: () => {
+    const ok = v.words.filter((w) => w.ok);
+    return `<div class="mid"><p class="hour">Temps écoulé</p><h1>${ok.length} pour ${esc(pl(v.guess).name)}</h1></div><ul class="words">${v.words.map((w) => `<li class="${w.ok ? 'yes' : ''}">${tx(w.t)}</li>`).join('')}</ul>${pts()}`;
+  },
   roundEnd: () => {
-    const two = v.round === 1 || v.round === 2, next = G.ROUNDS[v.round + 1];
+    const two = [1, 2, 4].includes(v.round), next = G.ROUNDS[v.round + 1];
     return `<div class="mid"><p class="hour">Manche ${v.round + 1} terminée</p><h1>${G.ROUNDS[v.round].name}</h1></div>${two ? `<p class="mid">${v.result.losers.length ? `Une vie en moins : ${names(v.result.losers)}` : 'Personne ne perd de vie.'}</p>${v.result.back.length ? `<p class="mid">De retour parmi les vivants : ${names(v.result.back)}</p>` : ''}` : ''}
     ${people(two ? (p) => `<small>${v.pts[p.id]} pt${v.pts[p.id] > 1 ? 's' : ''}</small> ${A.cups(p.lives)}` : undefined)}<div class="next">${A.emblem(v.round + 1)}<span><small>Prochain jeu</small><b>${next.name}</b></span></div>${bar()}`;
   },
@@ -253,7 +261,7 @@ function draw() {
   document.body.classList.toggle('hot', hot);
   $('meta[name=theme-color]').content = GROUND[ground];
   // Les animations d'entrée ne jouent qu'à l'arrivée sur un nouvel écran.
-  const key = `${screen}|${!!draft.qr}|${ph}|${v?.turn}|${v?.round}|${hot ? v.step : ''}`;
+  const key = `${screen}|${!!draft.qr}|${ph}|${v?.turn}|${v?.round}|${hot || ph === 'mime' ? v.step : ''}`;
   if (key !== shown) { shown = key; scrollTo(0, 0); document.body.classList.add('enter'); clearTimeout(enterT); enterT = setTimeout(() => document.body.classList.remove('enter'), 900); }
   if (next === html) return;
   const f = document.activeElement?.id, sel = document.activeElement?.selectionStart;
@@ -269,6 +277,8 @@ let nextTick = 0;
   if (screen !== 'game' || !v || v.paused) return;
   const el = $('#bar'), dt = performance.now() - vAt;
   if (el && v.total) el.style.transform = `scaleX(${Math.max(0, Math.min(1, (v.left - dt) / v.total))})`;
+  // Dix dernières secondes du mime : tic-tac sur tous les téléphones.
+  if (v.phase === 'mime' && v.left - dt < 10000 && v.left > dt && performance.now() > nextTick) { snd.tick(); nextTick = performance.now() + 1000; }
   if (v.phase === 'bomb') {
     const age = v.age + dt, gap = Math.max(220, 900 - age * 0.018);
     $('#bomb')?.style.setProperty('--beat', `${Math.round(gap / 100) * 100}ms`);
@@ -337,14 +347,15 @@ const DO = {
   power: (d) => act({ k: 'power', p: d.p }),
   set: (d) => { draft[d.k] = d.id; },
   qui: () => act({ k: 'qui', vote: draft.vote, bet: draft.bet }),
-  bet: (d) => { draft.n = +d.n; act({ k: 'bet', n: +d.n }); },
+  go: () => act({ k: 'go' }),
+  word: (d) => act({ k: 'word', ok: !!d.ok }),
 };
 const FORMS = {
   name: () => {
     me.name = G.clean($('#name').value, 14); save('me', me);
     if (!me.name) return;
     const c = location.hash.slice(1), old = load('host');
-    if (c && old?.code === c && old.s.ver === 2) { old.s.tick = old.at; enter(c, old.s); } else if (c) enter(c); else enter(newCode(), G.create([...load('seen', []), ...(old?.s?.used ?? [])]));
+    if (c && old?.code === c && old.s.ver === 3) { old.s.tick = old.at; enter(c, old.s); } else if (c) enter(c); else enter(newCode(), G.create([...load('seen', []), ...(old?.s?.used ?? [])]));
   },
   say: () => { draft.say = G.clean($('#say').value, 80); act({ k: 'say', text: draft.say }); },
   lie: () => { draft.lie = G.clean($('#lie').value, 60); const n = v.step; act({ k: 'lie', text: draft.lie }); setTimeout(() => { if (v?.step === n && v.phase === 'bluffW' && !v.done.includes(seat())) toast('Trop proche de la vérité ! Invente autre chose.'); }, 1200); },
