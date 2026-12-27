@@ -5,6 +5,7 @@ import { loadStatus, manualActivities, extraSportActivities, muscuActivities, wa
 import { readinessAdvice, readinessNeedsRefresh, formClass, LEVEL_FR, HRV_FR } from '../engine/readiness.js';
 import { api } from '../garmin.js';
 import { buildRecap } from '../engine/recap.js';
+import { weeklySports } from '../engine/monthly.js';
 import { painAdvice } from '../engine/pain.js';
 import { daysBetween, addDays } from '../engine/dates.js';
 import { esc, pace, duration, dateLong, dateShort } from '../format.js';
@@ -241,6 +242,26 @@ export function logActivitySheet(date) {
   });
 }
 
+// Carte « Tes sports cette semaine » : valorise ce que le futsal/arbitrage apportent (vraies calories
+// Garmin quand dispo), sans les compter comme des courses. Ne s'affiche que s'il y a eu un sport.
+function weekSportsCard(t) {
+  const week = currentWeek(state.plan, t);
+  if (!week) return '';
+  const ws = weeklySports(state, week.start, addDays(week.start, 7));
+  if (!ws.items.length) return '';
+  const rows = ws.items.map((i) => {
+    const label = SPORTS[i.kind]?.label ?? i.kind;
+    const tag = i.estimated ? '<span class="muted small">estimé</span>' : '<span class="muted small">mesuré</span>';
+    return `<div class="row between"><span>${sportIcon(i.kind)} ${esc(label)} · ${i.min} min</span><span>${i.kcal} kcal ${tag}</span></div>`;
+  }).join('');
+  return `<section class="card">
+    <h2>🔥 Tes sports cette semaine</h2>
+    ${rows}
+    <div class="row between" style="margin-top:.4rem"><strong>Total</strong><strong>${ws.totalKcal} kcal ≈ ${ws.grammes} g</strong></div>
+    <p class="muted small">Ces dépenses soutiennent ta perte de poids — et donc, indirectement, ton 10 km.${ws.anyEstimated ? ' « estimé » = sport noté sans montre.' : ''}</p>
+  </section>`;
+}
+
 export function renderToday() {
   const p = state.plan;
   const t = today();
@@ -307,6 +328,7 @@ export function renderToday() {
     ${missed.length ? `<section class="card warn"><p><strong>${missed.length} séance(s) passée(s) sans retour.</strong> Indique si tu les as faites : c'est ce qui permet d'adapter le plan.</p>${missed.map((s) => sessionCard(s)).join('')}</section>` : ''}
     ${feelPrompt(t)}
     ${celebrationCard(t)}
+    ${weekSportsCard(t)}
     ${strengthToday(t)}
     ${muscuCard(t)}
     <header class="cycle-strip">${hero}</header>

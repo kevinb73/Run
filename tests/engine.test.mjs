@@ -854,6 +854,37 @@ test('bilan mensuel : course, futsal, arbitrage, renfo, calories, sans double co
   assert.equal(monthLabel('2026-11'), 'novembre 2026');
 });
 
+test('carte sports hebdo : vraies calories Garmin, estimation en secours, sans double comptage', async () => {
+  const { weeklySports } = await import('../app/js/engine/monthly.js');
+  const start = '2026-12-21', end = '2026-12-28'; // semaine [start, end)
+  const st = {
+    weight: { latest: { kg: 111 } },
+    acts: {
+      10: { id: 10, date: '2026-12-23', type: 'indoor_soccer', durationSec: 80 * 60, calories: 800 }, // futsal mesuré
+      11: { id: 11, date: '2026-12-26', type: 'basketball', durationSec: 90 * 60, calories: 650 },     // arbitrage mesuré
+      12: { id: 12, date: '2026-12-15', type: 'indoor_soccer', durationSec: 60 * 60, calories: 500 },  // hors semaine → exclu
+      13: { id: 13, date: '2026-12-24', type: 'running', durationSec: 20 * 60, calories: 200 },        // course → exclue
+    },
+    extraSports: [
+      { date: '2026-12-23', kind: 'futsal', sportMin: 80, done: true }, // doublon d'une activité Garmin → ignoré
+      { date: '2026-12-25', kind: 'futsal', sportMin: 60, done: true }, // manuel sans montre → estimé
+      { date: '2026-12-22', kind: 'futsal', sportMin: 50, done: false }, // non fait → ignoré
+    ],
+  };
+  const ws = weeklySports(st, start, end);
+  assert.equal(ws.items.length, 3, 'futsal + arbitrage Garmin + futsal manuel ; course, hors-semaine, doublon et non-fait exclus');
+  const fut = ws.items.find((i) => i.date === '2026-12-23');
+  assert.equal(fut.kind, 'futsal'); assert.equal(fut.kcal, 800); assert.equal(fut.estimated, false);
+  const ref = ws.items.find((i) => i.date === '2026-12-26');
+  assert.equal(ref.kind, 'referee'); assert.equal(ref.kcal, 650); assert.equal(ref.estimated, false);
+  const man = ws.items.find((i) => i.date === '2026-12-25');
+  assert.equal(man.kind, 'futsal'); assert.equal(man.estimated, true); assert.ok(man.kcal > 0, 'calories estimées > 0');
+  assert.equal(ws.totalKcal, 800 + 650 + man.kcal);
+  assert.equal(ws.grammes, Math.round(ws.totalKcal / 7.7));
+  assert.ok(ws.anyEstimated);
+  assert.deepEqual(weeklySports({}, start, end), { items: [], totalKcal: 0, grammes: 0, anyEstimated: false }, 'état vide : pas de plantage');
+});
+
 test('records, jalons, série : calcul et nouveautés à célébrer', async () => {
   const { computeRecords, newAchievements, streak } = await import('../app/js/engine/records.js');
   const plan = generatePlan({ ...fit, fitnessGoal: 'regular', durationWeeks: 12, weeklyKm: 5, longestRunKm: 3, days: [0, 3, 6], longRunDay: 6 }, { today: TODAY });
