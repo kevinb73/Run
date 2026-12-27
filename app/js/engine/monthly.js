@@ -6,6 +6,7 @@
 
 import { todayISO } from './dates.js';
 import { kcalFactor, latestWeightKg } from './weight.js';
+import { watchSportKind } from './load.js';
 
 const SOCCER = /soccer|football|futsal/i;
 const STRENGTH = /strength|fitness_equipment/i;
@@ -118,6 +119,46 @@ export function monthlySummary(st, month, today = todayISO()) {
   else if (cur.strengthPlanned) lines.push(`Aucun renforcement ce mois-ci sur ${cur.strengthPlanned} proposés : c'est ta meilleure assurance contre les blessures, même 1 par semaine compte.`);
   if (cur.total.kcal >= 1000) lines.push(`${cur.total.kcal.toLocaleString('fr-FR')} kcal dépensées à l'entraînement, soit l'équivalent énergétique d'environ ${(cur.total.kcal / 7700).toFixed(1).replace('.', ',')} kg de graisse (ordre de grandeur : la balance dépend surtout de l'alimentation).`);
   return { cur, prev, delta: d, lines };
+}
+
+const SPORT_EST_KCAL_MIN = { futsal: 10, referee: 9, hiit: 10 };
+
+/**
+ * Sports hors course et muscu faits sur la période [start, end) : vraies calories Garmin quand la
+ * montre était portée, sinon estimation (durée × intensité × facteur poids). Alimente la carte
+ * « Tes sports cette semaine » : on valorise ce que le futsal/arbitrage apportent, sans les compter
+ * comme des courses. `end` est exclusif (même convention que la semaine dans l'accueil).
+ * @param st { acts, extraSports, weight }
+ * @returns { items:[{date,kind,min,kcal,estimated,source}], totalKcal, grammes, anyEstimated }
+ */
+export function weeklySports(st, start, end) {
+  const empty = { items: [], totalKcal: 0, grammes: 0, anyEstimated: false };
+  if (!start || !end) return empty;
+  const inRange = (d) => d && d >= start && d < end;
+  const wf = kcalFactor(latestWeightKg(st?.weight));
+  const est = (kind, min) => Math.round(min * (SPORT_EST_KCAL_MIN[kind] ?? 7) * wf);
+  const items = [];
+  const seen = new Set(); // "date|kind" : l'activité Garmin prime sur une saisie manuelle du même jour
+  // 1. Activités Garmin reconnues comme sport (référence : vraies calories mesurées)
+  for (const a of Object.values(st?.acts ?? {})) {
+    const kind = watchSportKind(a.type);
+    if (!kind || !inRange(a.date)) continue;
+    const min = Math.round((a.durationSec ?? 0) / 60);
+    const real = a.calories != null && a.calories > 0;
+    items.push({ date: a.date, kind, min, kcal: real ? Math.round(a.calories) : est(kind, min), estimated: !real, source: 'garmin' });
+    seen.add(`${a.date}|${kind}`);
+  }
+  // 2. Sports libres notés à la main (estimation), sauf doublon d'une activité Garmin du même jour
+  for (const x of (st?.extraSports ?? [])) {
+    const kind = x?.kind === 'referee' ? 'referee' : x?.kind === 'hiit' ? 'hiit' : 'futsal';
+    if (!x?.done || !(x.sportMin > 0) || !inRange(x.date) || seen.has(`${x.date}|${kind}`)) continue;
+    const min = Math.round(x.sportMin);
+    items.push({ date: x.date, kind, min, kcal: est(kind, min), estimated: true, source: 'manuel' });
+    seen.add(`${x.date}|${kind}`);
+  }
+  items.sort((a, b) => a.date.localeCompare(b.date));
+  const totalKcal = items.reduce((s, i) => s + i.kcal, 0);
+  return { items, totalKcal, grammes: Math.round(totalKcal / 7.7), anyEstimated: items.some((i) => i.estimated) };
 }
 
 /** Mois couverts par les données (du plus ancien au mois en cours). */

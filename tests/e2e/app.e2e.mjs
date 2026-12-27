@@ -113,6 +113,19 @@ test('alerte « sport rapprochés » : nomme le vrai sport (futsal, pas arbitrag
   noErrors(p);
 });
 
+test('carte « Tes sports cette semaine » : affiche les vraies calories Garmin, pas une estimation', async () => {
+  const p = await newPage(env.browser);
+  await seed(p, { now: '2026-11-18T18:00:00', mutate: `
+    st.acts = Object.assign(st.acts || {}, { 777: { id: 777, date: '2026-11-18', type: 'indoor_soccer', name: 'Futsal', durationSec: 4800, calories: 812 } });` });
+  const card = p.locator('.card', { hasText: 'Tes sports cette semaine' });
+  await card.waitFor({ timeout: 2000 });
+  const txt = await card.innerText();
+  assert.match(txt, /812 kcal/, 'affiche les vraies calories Garmin mesurées');
+  assert.match(txt, /mesuré/, 'les calories Garmin sont marquées « mesuré »');
+  assert.match(txt, /Futsal/i, 'le sport est nommé');
+  noErrors(p);
+});
+
 test('Mes jours : recalcul de la suite, résumé mis à jour', async () => {
   const p = await newPage(env.browser);
   await seed(p, { route: '#/profile' });
