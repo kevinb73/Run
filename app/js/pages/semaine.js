@@ -5,7 +5,7 @@ import { currentWeek } from '../engine/adapt.js';
 import { esc, dateShort } from '../format.js';
 import { addDays, mondayOf, weekday } from '../engine/dates.js';
 import { watchSports, LOAD_LABELS } from '../engine/load.js';
-import { allSessions, DAY_LONG, extraSportOn, iconOf, sportIcon, state, today, view, weekOf } from '../core.js';
+import { allSessions, DAY_LONG, extraSportOn, iconOf, isRunType, sportIcon, state, today, view, weekOf } from '../core.js';
 import { currentLoad } from './today.js';
 
 const ZONE = {
@@ -27,22 +27,29 @@ function loadBanner() {
 
 function dayItems(d, t) {
   const items = [];
+  const ws = watchSports(state.acts).filter((x) => x.date === d);
+  const xs = extraSportOn(d);
+  const sportDone = ws.length > 0 || !!(xs && xs.done);
+  // Une course prévue ce jour, non faite mais « couverte » par un sport : le sport la remplace.
+  const coversRun = sportDone && allSessions().some((x) => x.date === d && isRunType(x)
+    && !state.log[x.id]?.done && !state.log[x.id]?.skipped);
   // Séances du plan (course, renfo) ce jour.
   for (const s of allSessions().filter((x) => x.date === d)) {
     const e = state.log[s.id];
+    // Course non faite + sport fait ce jour → on ne l'affiche pas en double : le sport tient lieu de séance.
+    if (isRunType(s) && !e?.done && !e?.skipped && sportDone) continue;
     const status = e?.done ? 'done' : e?.skipped ? 'skip' : d < t ? 'missed' : 'todo';
     const meta = s.type === 'strength' ? `~${s.min} min` : s.optional ? 'facultatif' : `${s.km} km`;
     items.push({ icon: iconOf(s), label: s.title, meta, status });
   }
+  const place = coversRun ? ' · à la place de ta course' : '';
   // Sports enregistrés par la montre (arbitrage/futsal/HIIT).
-  const ws = watchSports(state.acts).filter((x) => x.date === d);
   for (const w of ws) {
-    items.push({ icon: sportIcon(w.kind), label: SPORTS[w.kind]?.label ?? 'Sport', meta: `${Math.round((w.durationSec ?? 0) / 60)} min · montre ✓`, status: 'done' });
+    items.push({ icon: sportIcon(w.kind), label: SPORTS[w.kind]?.label ?? 'Sport', meta: `${Math.round((w.durationSec ?? 0) / 60)} min · montre ✓${place}`, status: 'done' });
   }
   // Sport noté à la main (sauf si la montre l'a déjà capté ce jour-là).
-  const xs = extraSportOn(d);
   if (xs && !ws.length) {
-    items.push({ icon: sportIcon(xs.kind), label: SPORTS[xs.kind]?.label ?? 'Sport', meta: xs.done ? `${xs.sportMin ?? '?'} min · noté` : 'prévu', status: xs.done ? 'done' : 'todo' });
+    items.push({ icon: sportIcon(xs.kind), label: SPORTS[xs.kind]?.label ?? 'Sport', meta: xs.done ? `${xs.sportMin ?? '?'} min · noté${place}` : 'prévu', status: xs.done ? 'done' : 'todo' });
   }
   // Muscu : faite (notée) ou prévue (jour choisi).
   const m = state.muscu;
@@ -70,11 +77,23 @@ export function renderSemaine() {
       <div class="wk-items">${body}</div>
     </div>`;
   }).join('');
-  const done = days.reduce((n, d) => n + dayItems(d, t).filter((it) => it.status === 'done').length, 0);
+  // Compteur clair : les courses (la colonne vertébrale) et le sport en bonus, comptés séparément.
+  const sportOn = (d) => watchSports(state.acts).some((w) => w.date === d) || !!(extraSportOn(d)?.done);
+  const runsAll = week.sessions.filter((s) => !s.optional && isRunType(s));
+  const runsDone = runsAll.filter((s) => state.log[s.id]?.done || sportOn(s.date)).length;
+  const runDates = new Set(runsAll.map((s) => s.date));
+  const sportBonus = days.filter((d) => sportOn(d) && !runDates.has(d)).length;
+  const end = addDays(start, 7);
+  const muscuDone = (state.muscu?.log ?? []).filter((x) => x.done && x.date >= start && x.date < end).length;
+  const left = runsAll.length - runsDone;
+  const summary = `<section class="card wk-summary">
+    <p class="wk-count"><strong>Courses ${runsDone}/${runsAll.length}</strong>${sportBonus ? ` · <strong>+${sportBonus} sport bonus</strong> 🔥` : ''}${muscuDone ? ` · ${muscuDone} muscu` : ''}</p>
+    <p class="muted small">${left > 0 ? `Plus que ${left} course${left > 1 ? 's' : ''} cette semaine 💪` : 'Toutes tes courses sont faites, bravo ! 🎉'}${sportBonus ? ' Le sport (futsal, arbitrage) est compté en bonus, pas comme une course.' : ''}</p>
+  </section>`;
   view.innerHTML = `<h1>Ma semaine</h1>
     <p class="muted">Semaine ${week.index + 1} · ${PHASES[week.phase].label}${week.recovery ? ' · allégée' : ''}</p>
+    ${summary}
     ${loadBanner()}
     <section class="card wk">${rows}</section>
-    <p class="muted center">${done} séance(s) faite(s) cette semaine · course, muscu et sports réunis.</p>
     <a class="btn ghost" href="#/">← Retour à l'accueil</a>`;
 }
