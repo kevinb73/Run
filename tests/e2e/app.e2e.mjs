@@ -126,6 +126,23 @@ test('carte « Tes sports cette semaine » : affiche les vraies calories Garmin,
   noErrors(p);
 });
 
+test('vue semaine : une course remplacée par un sport fusionne en une seule ligne (pas de doublon)', async () => {
+  const p = await newPage(env.browser);
+  await seed(p, { now: '2026-11-18T18:00:00', mutate: `
+    const run = st.plan.weeks[0].sessions.find((s) => (s.type === 'easy' || s.type === 'long') && !s.optional);
+    st.extraSports = [{ date: run.date, kind: 'futsal', done: true, sportMin: 80 }];` });
+  const st = await stored(p);
+  const run = st.plan.weeks[0].sessions.find((s) => (s.type === 'easy' || s.type === 'long') && !s.optional);
+  await p.evaluate(() => { location.hash = '#/semaine'; }); await p.waitForTimeout(400);
+  const txt = await p.locator('#view').innerText();
+  assert.match(txt, /à la place de ta course/, 'le sport indique qu\'il remplace la course');
+  assert.match(txt, /Courses \d\/\d/, 'compteur de courses clair');
+  // Dans la journée du sport, la course remplacée ne doit PAS réapparaître en ligne séparée.
+  const cell = await p.locator('.wk-day', { hasText: 'à la place de ta course' }).innerText();
+  assert.ok(!cell.includes(run.title), 'la course remplacée n\'apparaît pas en doublon dans la journée');
+  noErrors(p);
+});
+
 test('Mes jours : recalcul de la suite, résumé mis à jour', async () => {
   const p = await newPage(env.browser);
   await seed(p, { route: '#/profile' });

@@ -621,3 +621,5 @@ h1 { font-weight: 800; } .mega { font-weight: 850; letter-spacing: -0.035em; }
 .wk-item.st-skip { opacity: .5; }
 .wk-item.st-skip .wk-lbl > span { text-decoration: line-through; }
 .wk-rest { font-style: italic; opacity: .7; }
+.wk-summary { text-align: center; }
+.wk-count { font-size: 1.15rem; margin: 0 0 4px; }
