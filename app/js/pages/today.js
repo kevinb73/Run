@@ -242,6 +242,45 @@ export function logActivitySheet(date) {
   });
 }
 
+// Compteur de la semaine (partagé accueil ↔ « Ma semaine ») : courses (colonne vertébrale) et sport
+// bonus comptés à part, avec un garde-fou : on n'incite jamais à finir le compteur quand le corps doit
+// récupérer (douleur, charge élevée, semaine allégée).
+export function weekSummaryData(t) {
+  const week = weekOf(t) ?? currentWeek(state.plan, t);
+  if (!week) return null;
+  const start = week.start;
+  const end = addDays(start, 7);
+  const sportOn = (d) => watchSports(state.acts).some((w) => w.date === d) || !!(extraSportOn(d)?.done);
+  const runsAll = week.sessions.filter((s) => !s.optional && isRunType(s));
+  const runsDone = runsAll.filter((s) => state.log[s.id]?.done || sportOn(s.date)).length;
+  const runDates = new Set(runsAll.map((s) => s.date));
+  const sportBonus = Array.from({ length: 7 }, (_, i) => addDays(start, i)).filter((d) => sportOn(d) && !runDates.has(d)).length;
+  const muscuDone = (state.muscu?.log ?? []).filter((x) => x.done && x.date >= start && x.date < end).length;
+  const load = currentLoad();
+  const pain = painAdvice(state.plan, state.log, t, state.painResolvedAt);
+  const easeReason = (pain && (pain.level === 'stop' || pain.level === 'caution'))
+    ? `ton corps te signale une douleur (${pain.zone}), le repos prime`
+    : (load.enoughData && (load.zone === 'high' || load.zone === 'elevated'))
+      ? 'ta charge est élevée cette semaine'
+      : week.recovery ? 'c\'est une semaine allégée, l\'objectif est de récupérer' : null;
+  return { runsDone, runsTarget: runsAll.length, sportBonus, muscuDone, easeReason };
+}
+
+export function weekCountCard(t) {
+  const d = weekSummaryData(t);
+  if (!d) return '';
+  const { runsDone, runsTarget, sportBonus, muscuDone, easeReason } = d;
+  const left = runsTarget - runsDone;
+  let note;
+  if (left <= 0) note = easeReason ? `Tes courses sont faites — et n'en rajoute surtout pas : ${easeReason}.` : 'Toutes tes courses sont faites, bravo ! 🎉';
+  else if (easeReason) note = `Tu es à ${runsDone}/${runsTarget}, et c'est très bien comme ça : ${easeReason}. La ou les courses restantes ne sont pas une obligation cette semaine.`;
+  else note = `Plus que ${left} course${left > 1 ? 's' : ''} cette semaine 💪`;
+  return `<section class="card wk-summary${easeReason ? ' wk-ease' : ''}">
+    <p class="wk-count"><strong>Courses ${runsDone}/${runsTarget}</strong>${sportBonus ? ` · <strong>+${sportBonus} sport bonus</strong> 🔥` : ''}${muscuDone ? ` · ${muscuDone} muscu` : ''}</p>
+    <p class="muted small">${note}${sportBonus && !easeReason ? ' Le sport (futsal, arbitrage) est compté en bonus, pas comme une course.' : ''}</p>
+  </section>`;
+}
+
 // Carte « Tes sports cette semaine » : valorise ce que le futsal/arbitrage apportent (vraies calories
 // Garmin quand dispo), sans les compter comme des courses. Ne s'affiche que s'il y a eu un sport.
 function weekSportsCard(t) {
@@ -328,6 +367,7 @@ export function renderToday() {
     ${missed.length ? `<section class="card warn"><p><strong>${missed.length} séance(s) passée(s) sans retour.</strong> Indique si tu les as faites : c'est ce qui permet d'adapter le plan.</p>${missed.map((s) => sessionCard(s)).join('')}</section>` : ''}
     ${feelPrompt(t)}
     ${celebrationCard(t)}
+    ${weekCountCard(t)}
     ${weekSportsCard(t)}
     ${strengthToday(t)}
     ${muscuCard(t)}

@@ -126,6 +126,14 @@ test('carte « Tes sports cette semaine » : affiche les vraies calories Garmin,
   noErrors(p);
 });
 
+test('accueil : le compteur de la semaine (courses / sport bonus) est visible sur la page d\'accueil', async () => {
+  const p = await newPage(env.browser);
+  await seed(p, { now: '2026-11-18T18:00:00' });
+  const txt = await p.locator('#view').innerText();
+  assert.match(txt, /Courses \d\/\d/, 'le compteur de courses est directement sur l\'accueil');
+  noErrors(p);
+});
+
 test('vue semaine : une course remplacée par un sport fusionne en une seule ligne (pas de doublon)', async () => {
   const p = await newPage(env.browser);
   await seed(p, { now: '2026-11-18T18:00:00', mutate: `
