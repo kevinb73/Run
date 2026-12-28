@@ -33,11 +33,15 @@ export const seatOf = (s, id) => (Object.hasOwn(s.alias, id) ? s.alias[id] : id)
 const P = (s, id) => s.players.find((p) => p.id === id);
 const alive = (s) => s.players.filter((p) => p.lives > 0);
 
-export function join(s, { id, name, seen, bot = false }) {
+/** Retiré par l'hôte : son téléphone ne rentre plus tout seul, il faut un geste (`back`). */
+export const isGone = (s, id) => (s.gone ?? []).some((g) => g.ids.includes(id));
+
+export function join(s, { id, name, seen, bot = false, back = false }) {
   if (typeof id !== 'string' || !/^[\w-]{1,40}$/.test(id)) return false;
   let p = P(s, seatOf(s, id));
   if (!p) {
-    if (s.phase !== 'lobby' || s.players.length >= MAX_PLAYERS) return false;
+    if (s.phase !== 'lobby' || s.players.length >= MAX_PLAYERS || (isGone(s, id) && !back && !bot)) return false;
+    if (s.gone) s.gone = s.gone.filter((g) => !g.ids.includes(id));
     const color = [0, 1, 2, 3, 4, 5, 6, 7].find((c) => !s.players.some((x) => x.color === c));
     p = { id, name: '', lives: 3, color, on: true, bot };
     s.players.push(p);
@@ -55,11 +59,41 @@ export function join(s, { id, name, seen, bot = false }) {
 /** Un joueur revient depuis un autre navigateur : il reprend la place d'un absent. */
 export function claim(s, id, seat) {
   const p = P(s, seat);
-  if (!p || p.on || p.bot || P(s, seatOf(s, id))) return false;
+  if (!p || p.on || p.bot || isGone(s, id) || P(s, seatOf(s, id))) return false;
   s.alias[id] = seat; p.on = true;
   return true;
 }
 export const leave = (s, id) => { if (s.phase === 'lobby') s.players = s.players.filter((p) => p.id !== id); };
+
+/** L'hôte retire un joueur, à tout moment. La manche en cours continue sans lui. */
+export function remove(s, id, at, rng = Math.random) {
+  const k = s.players.findIndex((p) => p.id === id), p = s.players[k], now = s.paused || at;
+  if (!p || s.phase === 'end') return false;
+  const ids = [id, ...Object.keys(s.alias).filter((a) => s.alias[a] === id)];
+  for (const a of ids) delete s.alias[a];
+  // On garde son nom : il a pu signer un dessin ou un bluff encore à l'écran.
+  s.gone = [...(s.gone ?? []), { id, ids, name: p.name, color: p.color }].slice(-40);
+  if (s.phase === 'draw' || s.phase === 'say') {
+    // Sa feuille part avec lui, et chacun garde celle qu'il a en main.
+    const c = s.chains.indexOf(sheet(s, id));
+    s.chains.splice(c, 1);
+    if (c > k) s.chains.push(s.chains.shift());
+  }
+  s.players.splice(k, 1);
+  if (s.phase === 'lobby') return true;
+  s.out = s.out.filter((x) => x !== id);
+  if (s.players.length < 2) { again(s); return true; }
+  delete s.done[id];
+  if (s.phase === 'qui') for (const [x, d] of Object.entries(s.done)) if (d.vote === id || d.bet === id) delete s.done[x];
+  if (s.phase === 'bomb') {
+    if (alive(s).length < 2) { if (s.round === LAST) { finish(s, now); s.paused = 0; } else endRound(s, now); }
+    else if (s.holder === id) { const on = alive(s).filter((x) => x.on); passTo(s, one(on.length ? on : alive(s), rng).id, now, rng); s.from = null; }
+  } else if (s.phase.startsWith('mime')) {
+    if (k < s.turn || (k === s.turn && s.phase === 'mimeR')) s.turn--;
+    else if (k === s.turn) { if (s.turn < s.players.length) startMime(s, now); else endRound(s, now); }
+  }
+  return true;
+}
 
 function pick(s, all, rng) {
   // Seul avec des robots, on pioche dans une moitié réservée aux essais : le reste garde la surprise pour la vraie partie.
@@ -118,7 +152,7 @@ function startDraw(s, now, rng) {
   go(s, 'draw', now);
 }
 /** Au tour n, chaque joueur reçoit la feuille de son voisin : jamais deux fois la même. */
-const sheet = (s, id) => { const n = s.players.length; return s.chains[(s.players.findIndex((p) => p.id === id) - s.chains[0].items.length + n) % n]; };
+const sheet = (s, id) => { const n = s.players.length; return s.chains[(s.players.findIndex((p) => p.id === id) - s.chains[0].items.length + 4 * n) % n]; };
 const INK = 4;
 export const DRAW = 300;
 /** Un dessin : des traits [couleur, x, y, x, y…]. Tout ce qui dépasse est écarté. */
@@ -159,7 +193,7 @@ const TITLES = { boom: ['Paratonnerre', 'a sauté le plus souvent'], liar: ['Bar
 const stat = (s, k, id, n = 1) => { const o = (s.stats ??= {})[k] ??= {}; o[id] = (o[id] ?? 0) + n; };
 function awards(s) {
   return Object.keys(TITLES).flatMap((k) => {
-    const o = s.stats?.[k] ?? {}, max = Math.max(0, ...Object.values(o)), ids = Object.keys(o).filter((id) => o[id] === max);
+    const o = s.stats?.[k] ?? {}, max = Math.max(0, ...Object.keys(o).filter((id) => P(s, id)).map((id) => o[id])), ids = Object.keys(o).filter((id) => o[id] === max && P(s, id));
     return max && ids.length === 1 ? [{ t: TITLES[k][0], why: TITLES[k][1], id: ids[0] }] : [];
   });
 }
@@ -227,7 +261,7 @@ function advance(s, now, rng) {
   if (ph === 'laugh') {
     const all = drawings(s), n = all.map((_, i) => Object.values(s.done).filter((d) => d.i === i).length), max = Math.max(...n);
     const win = max ? all.filter((_, i) => n[i] === max) : [];
-    for (const id of new Set(win.map((x) => x.by))) { const p = P(s, id); p.lives = Math.min(MAX_LIVES, p.lives + 1); stat(s, 'art', id); }
+    for (const id of new Set(win.map((x) => x.by))) { const p = P(s, id); if (!p) continue; p.lives = Math.min(MAX_LIVES, p.lives + 1); stat(s, 'art', id); }
     s.result = { win };
     return go(s, 'laughR', now);
   }
@@ -342,6 +376,7 @@ export function view(s, now) {
     phase: s.phase, step: s.step, round: s.round, paused: !!s.paused, alias: s.alias, turn: s.turn ?? 0,
     left: s.until ? Math.max(0, s.until - ref) : 0, total: T[s.phase] ?? 0,
     players: s.players.map((p) => ({ id: p.id, name: p.name, lives: p.lives, color: p.color, on: p.on, bot: p.bot })),
+    gone: s.gone ?? [],
   };
   if (s.phase === 'lobby') return v;
   if (s.phase === 'bomb') {

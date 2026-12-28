@@ -235,3 +235,47 @@ test('mime : si celui qui devine a disparu, on passe au suivant', () => {
   const t = until(s, 'mimeGo', 0, rng); s.players[0].on = false; G.tick(s, t, rng);
   assert.equal(s.phase, 'mimeGo'); assert.equal(s.guess, 'B');
 });
+
+test('retirer un joueur à n’importe quel moment : la partie va toujours au bout', () => {
+  const ALL = ['intro', 'bomb', 'boom', 'qui', 'quiR', 'bluffW', 'bluffV', 'bluffR', 'draw', 'say', 'reveal', 'laugh', 'laughR', 'mimeGo', 'mime', 'mimeR', 'roundEnd'], phases = new Set(); let lobby = 0;
+  for (let g = 0; g < 400; g++) {
+    const rng = seeded(g * 17 + 5), n = 3 + (g % 4), s = G.create();
+    for (const x of 'ABCDEF'.slice(0, n)) G.join(s, { id: x, name: x, bot: true });
+    let t = 0, left = 1 + (g % (n - 1)); G.start(s, t);
+    const aim = ALL[g % ALL.length]; // premier retrait dans une phase visée, les suivants au hasard
+    s.round = { q: 1, b: 2, d: 3, s: 3, r: 3, l: 3, m: 4 }[aim === 'bomb' || aim === 'boom' ? (g % 2 ? 'z' : 'x') : aim === 'roundEnd' ? 'q' : aim[0]] ?? (g % 2 ? 5 : 0);
+    let first = true;
+    for (let i = 0; i < 2e5 && !['end', 'lobby'].includes(s.phase); i++) {
+      t += 200; G.botAct(s, t, rng); G.tick(s, t, rng);
+      if (left && !['end', 'lobby'].includes(s.phase) && (first ? s.phase === aim && rng() < 0.3 : rng() < 0.02)) {
+        first = false;
+        const id = s.players[Math.floor(rng() * s.players.length)].id, ph = s.phase, before = ['draw', 'say'].includes(ph) ? G.view(s, t).task : null;
+        if (rng() < 0.5) G.pause(s, t);
+        assert.ok(G.remove(s, id, t, rng)); left--; phases.add(ph);
+        const v = G.view(s, t);
+        assert.ok(!v.players.some((p) => p.id === id));
+        if (before && s.phase === ph) for (const p of s.players) assert.deepEqual(v.task[p.id], before[p.id], 'chacun garde sa feuille');
+        if (s.phase === 'bomb') assert.ok(s.players.some((p) => p.id === s.holder && p.lives), 'bombe chez un vivant');
+        if (s.phase.startsWith('mime') && s.phase !== 'mimeR') assert.equal(s.players[s.turn].id, s.guess);
+        if (s.paused) { t += 1000; G.pause(s, t); }
+      }
+      G.view(s, t);
+    }
+    if (s.phase === 'lobby') { lobby++; assert.equal(s.players.length, 1); } else {
+      assert.equal(s.phase, 'end', `bloquée en ${s.phase}`); assert.equal(s.paused, 0);
+      assert.deepEqual([...s.rank].sort(), s.players.map((p) => p.id).sort(), 'classement sans absent ni doublon');
+      for (const a of s.awards) assert.ok(s.players.some((p) => p.id === a.id));
+    }
+  }
+  for (const k of ALL) assert.ok(phases.has(k), `retrait essayé en ${k}`);
+  assert.ok(lobby);
+});
+
+test('un joueur retiré ne rentre pas tout seul, mais peut revenir s’il le demande', () => {
+  const s = table(); G.remove(s, 'B', 0);
+  assert.equal(G.join(s, { id: 'B', name: 'B' }), false);
+  assert.ok(G.join(s, { id: 'B', name: 'B', back: true })); assert.equal(s.players.length, 4);
+  assert.ok(G.join(s, { id: 'B', name: 'B' }));
+  G.start(s, 0); G.remove(s, 'B', 0);
+  assert.equal(G.join(s, { id: 'B', name: 'B', back: true }), false); assert.equal(G.claim(s, 'B', 'A'), false);
+});

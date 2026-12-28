@@ -46,6 +46,11 @@ test('4 joueurs : du lien au classement, avec une coupure en route', { timeout: 
     const url = ps[0].url();
     for (const n of ['Bruno', 'Chloé', 'David']) { const p = await phone(); await p.goto(url); await p.fill('#name', n); await p.click('text=Rejoindre la partie'); ps.push(p); }
     await ps[0].waitForFunction(() => document.querySelectorAll('.people li').length === 4);
+    // Un joueur retiré ne revient pas tout seul (il se signale toutes les 2,4 s), mais il peut le demander.
+    await ps[0].click('[aria-label="Retirer Bruno"]'); await ps[1].waitForSelector('text=Tu n’es plus à table'); await shot(ps[1], '04-retire');
+    await ps[0].waitForTimeout(3000); assert.equal(await ps[0].locator('.people li').count(), 3);
+    await ps[1].click('text=Revenir à table'); await ps[1].waitForSelector('text=Tu es à table');
+    await ps[0].waitForFunction(() => document.querySelectorAll('.people li').length === 4);
     await shot(ps[0], '02-salon'); await ps[0].click('.invite'); await shot(ps[0], '03-code'); await ps[0].click('text=Fermer');
     await ps[0].click('text=Lancer la partie');
     const got = new Set(); let cut = false, ended = 0;

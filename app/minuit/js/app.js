@@ -16,20 +16,21 @@ const rand = (n, abc = 'abcdefghjkmnpqrstuvwxyz23456789') => [...crypto.getRando
 const myId = load('id') ?? rand(16); save('id', myId);
 let me = load('me', { name: '' });
 let net = null, host = null, code = null, v = null, vAt = 0, online = false, screen = 'home', dirty = false;
-let draft = {}, kicked = new Set(), seen = {}, toastT, lock;
+let draft = {}, back = false, seen = {}, toastT, lock;
 
 const toast = (t) => { const el = $('#toast'); el.textContent = t; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, 2800); };
 const seat = () => (v && Object.hasOwn(v.alias, myId) ? v.alias[myId] : myId);
-const pl = (id) => v.players.find((p) => p.id === id) ?? { name: '?', color: 0, lives: 0 };
+const pl = (id) => v.players.find((p) => p.id === id) ?? v.gone?.find((p) => p.id === id) ?? { name: '?', color: 0, lives: 0 };
 const nm = (id) => `<b>${esc(pl(id).name)}</b>`;
 const names = (ids) => (ids.length ? ids.map(nm).join(', ') : 'personne');
-const hello = () => ({ t: 'join', id: myId, name: me.name, seen: load('seen', []) });
+const hello = () => ({ t: 'join', id: myId, name: me.name, seen: load('seen', []), back });
+const gone = () => !!v?.gone?.some((g) => g.ids.includes(myId));
 
 /* ---------- Partie : hôte et invités ---------- */
 const newCode = () => rand(7);
 function enter(c, state) {
   leaveRoom();
-  code = c; screen = 'game'; v = null; kicked = new Set(); seen = {};
+  code = c; screen = 'game'; v = null; back = true; seen = {};
   history.replaceState(null, '', `#${c}`);
   if (state) {
     host = state;
@@ -49,7 +50,7 @@ function publish() {
   dirty = false; react(); draw();
 }
 function onGuest(m) {
-  if (!m || typeof m.id !== 'string' || !host || kicked.has(m.id)) return;
+  if (!m || typeof m.id !== 'string' || !host || (m.t !== 'join' && G.isGone(host, m.id))) return;
   const id = G.seatOf(host, m.id), p = host.players.find((x) => x.id === id);
   seen[id] = Date.now();
   if (m.t === 'join' && G.join(host, m)) dirty = true;
@@ -59,7 +60,7 @@ function onGuest(m) {
   if (m.t === 'bye') { G.leave(host, id); dirty = true; }
   if (dirty) publish();
 }
-function onHost(m) { if (m?.t === 'v' && m.v) { v = m.v; vAt = performance.now(); react(); draw(); } }
+function onHost(m) { if (m?.t === 'v' && m.v) { v = m.v; vAt = performance.now(); if (v.players.some((p) => p.id === seat())) back = false; react(); draw(); } }
 function act(a) {
   a = { ...a, step: v.step };
   if (host) { if (G.act(host, seat(), a, Date.now())) publish(); } else net?.send({ t: 'act', id: myId, a });
@@ -138,12 +139,14 @@ function home() {
   ${resume ? '<button class="sec" data-do="resume">Reprendre la partie en cours</button>' : ''}`;
 }
 const link = () => `${location.origin}${location.pathname}#${code}`;
+/** Réservé à l'hôte : la croix qui retire un joueur. */
+const out = (p) => (host && p.id !== seat() ? `<button class="ib" data-do="kick" data-id="${esc(p.id)}" aria-label="Retirer ${esc(p.name)}">${A.icon('close')}</button>` : '');
 function lobby() {
   const inRoom = v.players.some((p) => p.id === seat()), few = v.players.length < 2;
   if (draft.qr) return `<div class="scan"><h1 class="t">Scanne pour jouer</h1>${A.qr(link())}<p>${v.players.length} joueur${few ? '' : 's'} à table : ${names(v.players.map((p) => p.id))}</p><button class="sec" data-do="qr">Fermer</button></div>`;
   return `<h1 class="t">La table se remplit</h1>
   ${ready() ? `<button class="invite" data-do="qr">${A.qr(link())}<span><b>Fais scanner ce code</b><small>Touche-le pour l’agrandir</small></span></button><button class="sec" data-do="share">Envoyer le lien</button>` : '<p class="note">Le jeu à plusieurs n’est pas encore activé. Tu peux essayer avec des robots.</p>'}
-  ${people((p) => `${host && p.id !== seat() ? `<button class="ib" data-do="kick" data-id="${esc(p.id)}" aria-label="Retirer ${esc(p.name)}">${A.icon('close')}</button>` : ''}`)}
+  ${people(out)}
   ${host ? `<button class="big" data-do="start" ${few ? 'disabled' : ''}>${few ? 'Il manque un joueur' : 'Lancer la partie'}</button><button class="sec" data-do="bot">Ajouter un robot</button><p class="soft">Garde cette page ouverte : ton téléphone fait tourner la partie.</p>` : `<p class="soft">${inRoom ? 'Tu es à table. La partie va bientôt commencer.' : 'Entrée en cours…'}</p>`}`;
 }
 /** Les joueurs autour du cadran. Quand je dois refiler la bombe, mes cibles deviennent des boutons. */
@@ -169,6 +172,7 @@ function bomb() {
   return `<div id="bomb">${ring(false)}</div><div class="stage">${q}</div>${power || '<p class="soft mid">Ton écran deviendra rouge quand ce sera à toi.</p>'}`;
 }
 function qui() {
+  for (const k of ['vote', 'bet']) if (draft[k] && !v.done.includes(seat()) && !v.players.some((p) => p.id === draft[k])) draft[k] = null;
   const head = `${bar()}<h2 class="q">${tx(v.q.q)}</h2>`;
   if (v.done.includes(seat())) return `${head}<p class="elu">${esc(pl(draft.vote).name)}</p><p>Ton pari : ${nm(draft.bet)}</p>${people()}`;
   const grid = (k) => `<div class="seats">${v.players.map((p) => who(p, 'set', draft[k] === p.id, `data-k="${k}" aria-pressed="${draft[k] === p.id}"`)).join('')}</div>`;
@@ -235,11 +239,12 @@ function game() {
   const ib = (k, ic, t) => `<button class="ib" data-do="${k}" aria-label="${t}" title="${t}">${A.icon(ic)}</button>`;
   const top = `<header>${ib('quit', 'close', 'Quitter')}${where()}<span class="r">${host && !['lobby', 'end'].includes(v.phase) ? `${v.paused || ['bomb', 'boom'].includes(v.phase) ? '' : ib('skip', 'skip', 'Passer')}${ib('pause', v.paused ? 'play' : 'pause', v.paused ? 'Reprendre la partie' : 'Pause')}` : ''}${ib('mute', snd.isMuted() ? 'mute' : 'sound', snd.isMuted() ? 'Activer le son' : 'Couper le son')}</span></header>`;
   const warn = lost || (!online && (!host || host.players.some((p) => !p.bot && p.id !== seat()))) ? '<p class="note">Connexion perdue. On réessaie tout seul…</p>' : '';
+  if (!known && gone() && !back) return `${top}${warn}<div class="intro"><h1 class="t">Tu n’es plus à table</h1><p>${v.phase === 'lobby' ? 'L’hôte a libéré ta place. Une erreur ? Reviens t’asseoir.' : 'L’hôte a libéré ta place. Tu pourras revenir à la prochaine.'}</p></div>${v.phase === 'lobby' ? '<button class="big" data-do="back">Revenir à table</button>' : ''}`;
   if (!known && v.phase !== 'lobby') {
-    const off = v.players.filter((p) => !p.on && !p.bot);
+    const off = gone() ? [] : v.players.filter((p) => !p.on && !p.bot);
     return `${top}${warn}<h1 class="t">La partie est déjà lancée</h1>${off.length ? `<p>Tu en faisais partie ? Reprends ta place :</p><div class="seats">${off.map((p) => who(p, 'claim')).join('')}</div>` : '<p class="soft">Tu pourras entrer à la prochaine.</p>'}`;
   }
-  if (v.paused) return `${top}${warn}<div class="intro"><h1>Pause</h1><p>La mèche est figée. Le temps de resservir.</p>${host ? '<button class="big" data-do="pause">Reprendre</button>' : ''}</div>${people()}`;
+  if (v.paused) return `${top}${warn}<div class="intro"><h1>Pause</h1><p>La mèche est figée. Le temps de resservir.</p>${host ? '<button class="big" data-do="pause">Reprendre</button><p class="soft">Quelqu’un est parti ? Touche la croix pour le retirer.</p>' : ''}</div>${people((p) => A.cups(p.lives) + out(p))}`;
   return top + warn + status() + SCREENS[v.phase]();
 }
 
@@ -339,7 +344,12 @@ const DO = {
     try { if (navigator.share) { await navigator.share({ title: 'Minuit moins une', text: 'Rejoins la partie !', url }); return; } } catch (e) { if (e.name === 'AbortError') return; }
     try { await navigator.clipboard.writeText(url); toast('Lien copié'); } catch { toast('Impossible de copier : fais scanner le code'); }
   },
-  kick: (d) => { kicked.add(d.id); G.leave(host, d.id); publish(); },
+  kick: (d) => {
+    const n = pl(d.id).name, live = v.phase !== 'lobby';
+    if (live && !confirm(`Retirer ${n} ? La partie continue sans ce joueur, qui ne pourra revenir qu’à la prochaine.${v.players.length < 3 ? ' Il ne restera que toi : retour au salon.' : ''}`)) return;
+    if (G.remove(host, d.id, Date.now())) { publish(); toast(`${n} a quitté la table`); }
+  },
+  back: () => { back = true; net?.send(hello()); },
   bot: () => { const n = ['Robert', 'Ginette', 'Marcel', 'Huguette', 'Raymond', 'Josiane', 'Gaston'].find((x) => !host.players.some((p) => p.name === x)); if (!n || !G.join(host, { id: `bot-${n}`, name: n, bot: true })) toast('La table est pleine'); publish(); },
   start: () => { if (G.start(host, Date.now())) publish(); },
   again: () => { G.again(host); publish(); },
