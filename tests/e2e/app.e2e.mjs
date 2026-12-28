@@ -143,6 +143,20 @@ test('vue semaine : une course remplacée par un sport fusionne en une seule lig
   noErrors(p);
 });
 
+test('vue semaine : le compteur n\'incite pas à finir quand une douleur est signalée', async () => {
+  const p = await newPage(env.browser);
+  await seed(p, { now: '2026-11-18T18:00:00', mutate: `
+    const all = st.plan.weeks.flatMap((w) => w.sessions);
+    const past = all.find((s) => s.date <= '2026-11-18' && (s.type === 'easy' || s.type === 'long'));
+    st.log[past.id] = { done: true, pain: { zone: 'achilles', level: 5 }, at: past.date };` });
+  await p.evaluate(() => { location.hash = '#/semaine'; }); await p.waitForTimeout(400);
+  const txt = await p.locator('.wk-summary').innerText();
+  assert.match(txt, /Courses \d\/\d/, 'le compteur reste affiché');
+  assert.match(txt, /pas une obligation|n'en rajoute/, 'l\'incitation s\'efface au profit d\'un message de repos');
+  assert.doesNotMatch(txt, /💪/, 'pas d\'incitation à en faire plus quand le corps doit récupérer');
+  noErrors(p);
+});
+
 test('Mes jours : recalcul de la suite, résumé mis à jour', async () => {
   const p = await newPage(env.browser);
   await seed(p, { route: '#/profile' });

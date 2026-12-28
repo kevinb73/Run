@@ -5,6 +5,7 @@ import { currentWeek } from '../engine/adapt.js';
 import { esc, dateShort } from '../format.js';
 import { addDays, mondayOf, weekday } from '../engine/dates.js';
 import { watchSports, LOAD_LABELS } from '../engine/load.js';
+import { painAdvice } from '../engine/pain.js';
 import { allSessions, DAY_LONG, extraSportOn, iconOf, isRunType, sportIcon, state, today, view, weekOf } from '../core.js';
 import { currentLoad } from './today.js';
 
@@ -86,9 +87,26 @@ export function renderSemaine() {
   const end = addDays(start, 7);
   const muscuDone = (state.muscu?.log ?? []).filter((x) => x.done && x.date >= start && x.date < end).length;
   const left = runsAll.length - runsDone;
-  const summary = `<section class="card wk-summary">
+  // Garde-fou : on n'incite JAMAIS à finir le compteur quand le corps doit récupérer (douleur, charge
+  // élevée, semaine allégée). L'incitation s'efface, voire s'inverse en « ne force pas ».
+  const load = currentLoad();
+  const pain = painAdvice(state.plan, state.log, t, state.painResolvedAt);
+  const easeReason = (pain && (pain.level === 'stop' || pain.level === 'caution'))
+    ? `ton corps te signale une douleur (${pain.zone}), le repos prime`
+    : (load.enoughData && (load.zone === 'high' || load.zone === 'elevated'))
+      ? 'ta charge est élevée cette semaine'
+      : week.recovery ? 'c\'est une semaine allégée, l\'objectif est de récupérer' : null;
+  let note;
+  if (left <= 0) {
+    note = easeReason ? `Tes courses sont faites — et n'en rajoute surtout pas : ${easeReason}.` : 'Toutes tes courses sont faites, bravo ! 🎉';
+  } else if (easeReason) {
+    note = `Tu es à ${runsDone}/${runsAll.length}, et c'est très bien comme ça : ${easeReason}. La ou les courses restantes ne sont pas une obligation cette semaine.`;
+  } else {
+    note = `Plus que ${left} course${left > 1 ? 's' : ''} cette semaine 💪`;
+  }
+  const summary = `<section class="card wk-summary${easeReason ? ' wk-ease' : ''}">
     <p class="wk-count"><strong>Courses ${runsDone}/${runsAll.length}</strong>${sportBonus ? ` · <strong>+${sportBonus} sport bonus</strong> 🔥` : ''}${muscuDone ? ` · ${muscuDone} muscu` : ''}</p>
-    <p class="muted small">${left > 0 ? `Plus que ${left} course${left > 1 ? 's' : ''} cette semaine 💪` : 'Toutes tes courses sont faites, bravo ! 🎉'}${sportBonus ? ' Le sport (futsal, arbitrage) est compté en bonus, pas comme une course.' : ''}</p>
+    <p class="muted small">${note}${sportBonus && !easeReason ? ' Le sport (futsal, arbitrage) est compté en bonus, pas comme une course.' : ''}</p>
   </section>`;
   view.innerHTML = `<h1>Ma semaine</h1>
     <p class="muted">Semaine ${week.index + 1} · ${PHASES[week.phase].label}${week.recovery ? ' · allégée' : ''}</p>
