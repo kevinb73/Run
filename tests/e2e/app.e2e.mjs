@@ -646,6 +646,23 @@ test('« + » : tout ce qui s\'ajoute part du même bouton, depuis n\'importe qu
   noErrors(p);
 });
 
+test('fenêtres du bas : fermées par la croix ou en glissant vers le bas', async () => {
+  const p = await newPage(env.browser);
+  await seed(p);
+  const swipe = (dy) => p.evaluate((d) => {
+    const el = document.querySelector('.sheet'), at = (y) => new Touch({ identifier: 1, target: el, clientX: 200, clientY: y });
+    const fire = (type, y) => el.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches: type === 'touchend' ? [] : [at(y)], changedTouches: [at(y)] }));
+    fire('touchstart', 200); for (let k = 1; k <= 5; k++) fire('touchmove', 200 + (d * k) / 5); fire('touchend', 200 + d);
+  }, dy);
+  await p.click('#fab');
+  const x = await p.locator('.sheet-x').boundingBox();
+  assert.ok(x.width >= 44 && x.height >= 44, 'croix assez grande pour le pouce');
+  await p.click('.sheet-x'); assert.equal(await p.locator('.sheet').count(), 0, 'croix');
+  await p.click('#fab'); await swipe(40); assert.equal(await p.locator('.sheet').count(), 1, 'un petit mouvement ne ferme pas');
+  await swipe(160); assert.equal(await p.locator('.sheet').count(), 0, 'glisser vers le bas ferme');
+  noErrors(p);
+});
+
 test('plan : semaine, programme et muscu en un appui, navigation entre semaines', async () => {
   const p = await newPage(env.browser);
   // « Réajuster » n'apparaît qu'à partir de 3 séances faites (règle inchangée).

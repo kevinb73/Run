@@ -25,6 +25,7 @@ export const ICONS = {
   next: svg('<path d="M9 6l6 6-6 6"/>'),
   plus: svg('<path d="M12 5v14M5 12h14"/>'),
   check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
+  close: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
   swap: svg('<path d="M7 4L3 8l4 4"/><path d="M3 8h13a5 5 0 0 1 5 5"/><path d="M17 20l4-4-4-4"/><path d="M21 16H8a5 5 0 0 1-5-5"/>'),
   later: svg('<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M10 15h5M13 13l2 2-2 2"/>'),
   skip: svg('<circle cx="12" cy="12" r="9"/><path d="M8.5 12h7"/>'),
