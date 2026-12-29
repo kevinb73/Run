@@ -673,18 +673,18 @@ test('fiche séance : une action principale, toutes les modifications derrière 
   noErrors(p);
 });
 
-test('poids : dernière pesée + tendance sur l\'accueil, sans saisie', async () => {
+test('poids : dernière pesée + tendance dans Progrès, jamais sur l\'accueil', async () => {
   const p = await newPage(env.browser);
   await seed(p, { mutate: `
-    st.weight = { latest: { date: '2026-11-14', kg: 108.0 }, history: [
-      { date: '2026-10-15', kg: 110.5 }, { date: '2026-10-30', kg: 109.4 }, { date: '2026-11-14', kg: 108.0 }
+    st.weight = { latest: { date: '2026-11-14', kg: 80.0 }, history: [
+      { date: '2026-10-15', kg: 82.5 }, { date: '2026-10-30', kg: 81.4 }, { date: '2026-11-14', kg: 80.0 }
     ], at: Date.now() };` });
   await p.waitForSelector('.today');
-  assert.match(await p.locator('[data-tile=weight]').innerText(), /108/, 'visible sans ouvrir');
-  await p.click('[data-tile=weight]'); await p.waitForTimeout(200);
-  const txt = await p.locator('.sheet').innerText();
+  assert.doesNotMatch(await p.locator('#view').innerText(), /Poids|\bkg\b/, 'rien sur l\'accueil');
+  await p.click('.tabbar a[href="#/progress"]'); await p.click('[data-jump=poids]'); await p.waitForTimeout(200);
+  const txt = await p.locator('#poids').innerText();
   assert.match(txt, /Poids/, 'carte poids présente');
-  assert.match(txt, /108/, 'dernière pesée affichée');
+  assert.match(txt, /80/, 'dernière pesée affichée');
   assert.match(txt, /baisse/i, 'ligne de coach sur la tendance');
   noErrors(p);
 });

@@ -491,7 +491,7 @@ function todoBlock(blocks) {
 /** −0,8 / +1,2 (vrai signe moins). */
 const signed = (n) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${num(Math.abs(n))}`;
 
-// ---- Mes chiffres : lisibles d'un coup d'œil, le détail s'ouvre au toucher. ----
+// ---- Mes chiffres : lisibles d'un coup d'œil, le détail s'ouvre au toucher. Le poids n'y figure pas (choix de l'utilisateur) : il est dans Progrès. ----
 function tiles(t) {
   const tile = (k, icon, label, value, sub, cls = '') => `<button type="button" class="m-tile ${cls}" data-tile="${k}"><span class="m-label">${ICONS[icon]}${label}</span><b>${value}</b><small>${sub}</small></button>`;
   const out = [];
@@ -504,11 +504,6 @@ function tiles(t) {
       out.push(tile('load', 'gauge', 'Charge', l.ratio == null ? Math.round(l.acute) : num(l.ratio, 2), l.ratio == null ? 'sur 7 jours' : LOAD_LABELS[l.zone], l.zone === 'high' ? 'alert' : ''));
     }
   }
-  const kg = latestWeightKg(state.weight);
-  if (kg != null) {
-    const tr = weightTrend(state.weight.history ?? []);
-    out.push(tile('weight', 'scale', 'Poids', `${num(kg)}<i>kg</i>`, tr ? `${signed(tr.deltaKg)} kg en ${tr.spanDays} j` : esc(dateShort(state.weight.latest.date))));
-  }
   const week = currentWeek(state.plan, t);
   const ws = week && weeklySports(state, week.start, addDays(week.start, 7));
   if (ws?.items.length) out.push(tile('sports', 'hiit', 'Sports', `${ws.totalKcal}<i>kcal</i>`, `${ws.items.reduce((a, i) => a + i.min, 0)} min cette semaine`));
@@ -516,7 +511,7 @@ function tiles(t) {
 }
 
 function tileSheet(k, t) {
-  const body = { sleep: sleepBlock, load: loadBlock, weight: weightCard, sports: weekSportsCard }[k](t);
+  const body = { sleep: sleepBlock, load: loadBlock, sports: weekSportsCard }[k](t);
   showSheet(`${body}<button class="btn" data-close>Fermer</button>`);
 }
 
