@@ -150,11 +150,12 @@ test('vue semaine : une course remplacée par un sport fusionne en une seule lig
   const st = await stored(p);
   const run = st.plan.weeks[0].sessions.find((s) => (s.type === 'easy' || s.type === 'long') && !s.optional);
   await p.evaluate(() => { location.hash = '#/semaine'; }); await p.waitForTimeout(400);
+  await p.click(`[data-go="${run.date}"]`); await p.waitForTimeout(150);
   const txt = await p.locator('#view').innerText();
   assert.match(txt, /à la place de ta course/, 'le sport indique qu\'il remplace la course');
   assert.match(txt, /Courses \d\/\d/, 'compteur de courses clair');
   // Dans la journée du sport, la course remplacée ne doit PAS réapparaître en ligne séparée.
-  const cell = await p.locator('.wk-day', { hasText: 'à la place de ta course' }).innerText();
+  const cell = await p.locator(`[data-card="${run.date}"]`).innerText();
   assert.ok(!cell.includes(run.title), 'la course remplacée n\'apparaît pas en doublon dans la journée');
   noErrors(p);
 });
@@ -630,6 +631,34 @@ test('séance manquée : tranchée depuis l\'accueil, sans ouvrir la fiche', asy
   noErrors(p);
 });
 
+test('vue semaine : valider la séance du jour directement', async () => {
+  const p = await newPage(env.browser, '2026-11-16T18:00:00');
+  await seed(p, { now: '2026-11-16T18:00:00', route: '#/semaine' });
+  const run = (await stored(p)).plan.weeks[0].sessions.find((s) => s.date === '2026-11-16' && s.type !== 'strength');
+  await p.click('[data-card="2026-11-16"] [data-log]');
+  await p.click('#log-form label.choice:has-text("Correct")');
+  await p.click('#log-form button[type=submit]'); await p.waitForTimeout(400);
+  assert.ok((await stored(p)).log[run.id]?.done);
+  assert.equal(await p.locator('.deck-item').count(), 7, 'on reste sur la semaine');
+  noErrors(p);
+});
+
+test('vue semaine : glisser change de jour, et « À venir » montre la semaine suivante dès le dimanche', async () => {
+  const p = await newPage(env.browser, '2026-11-22T10:00:00');
+  await seed(p, { now: '2026-11-22T10:00:00', route: '#/semaine' });
+  const centered = () => p.evaluate(() => { const d = document.querySelector('.deck').getBoundingClientRect(), mid = d.left + d.width / 2; return [...document.querySelectorAll('.deck-item')].find((c) => { const b = c.getBoundingClientRect(); return b.left <= mid && b.right >= mid; }).dataset.card; });
+  assert.equal(await centered(), '2026-11-22', 'ouvre sur aujourd\'hui');
+  await p.evaluate(() => { const d = document.querySelector('.deck'); d.scrollBy({ left: -d.querySelector('.deck-item').offsetWidth, behavior: 'smooth' }); }); await p.waitForTimeout(900);
+  assert.equal(await centered(), '2026-11-21');
+  assert.equal(await p.locator('[data-go][aria-pressed=true]').getAttribute('data-go'), '2026-11-21', 'la pastille suit la carte');
+  const next = await p.locator('[data-tile-day]').evaluateAll((l) => l.map((x) => x.dataset.tileDay));
+  assert.ok(next.length >= 4 && next.every((d) => d > '2026-11-22'), 'la suite, au-delà de la semaine en cours');
+  await p.click('[data-tile-day] >> nth=0'); await p.waitForTimeout(200);
+  await p.click('.sheet [data-edit]'); await p.waitForTimeout(200);
+  assert.match(await p.locator('.sheet').innerText(), /modifier cette séance/i, 'modifiable depuis la tuile');
+  noErrors(p);
+});
+
 test('« + » : tout ce qui s\'ajoute part du même bouton, depuis n\'importe quel écran', async () => {
   const p = await newPage(env.browser);
   await seed(p, { route: '#/progress' });
@@ -671,7 +700,17 @@ test('plan : semaine, programme et muscu en un appui, navigation entre semaines'
   await p.click('.tabbar a[href="#/semaine"]'); await p.waitForTimeout(200);
   await p.click('.wk-nav [aria-label="Semaine suivante"]'); await p.waitForTimeout(200);
   assert.match(await p.locator('.wk-nav').innerText(), /Semaine 3/);
+  assert.equal(await p.locator('.deck-item').count(), 7, 'une carte par jour');
   await p.click('.seg a[href="#/plan"]'); await p.waitForTimeout(200);
+  // Calendrier : toucher un jour ouvre son détail sous la ligne, toucher « S2 » liste toute la semaine.
+  const plan = (await stored(p)).plan;
+  assert.equal(await p.locator('.cal-day').count(), plan.weeks.length * 7, 'toutes les semaines du programme');
+  const long = plan.weeks[1].sessions.find((s) => s.type === 'long');
+  await p.click(`[data-cell="${long.date}"]`);
+  assert.match(await p.locator('.cal-panel').innerText(), new RegExp(long.title));
+  await p.click('[data-week="1"]');
+  assert.equal(await p.locator('.cal-panel .session-card').count(), plan.weeks[1].sessions.length, 'toutes les séances de la semaine');
+  await p.click('[data-week="1"]'); assert.equal(await p.locator('.cal-panel').count(), 0, 'un second appui referme');
   for (const sel of ['#adapt', '#plan-days', '#plan-pause']) assert.ok(await p.locator(sel).count(), `présent : ${sel}`);
   await p.click('.seg a[href="#/muscu"]'); await p.waitForTimeout(200);
   assert.ok(await p.locator('#muscu-save').count());
@@ -740,7 +779,7 @@ test('vue semaine : course, muscu et sport réunis sur un écran', async () => {
   `, route: '#/semaine' });
   await p.waitForTimeout(300);
   assert.ok(await p.locator('text=Ma semaine').count(), 'titre de la vue semaine');
-  assert.ok(await p.locator('text=Arbitrage').count(), 'arbitrage affiché dans la semaine');
+  assert.ok(await p.locator('[data-card="2026-11-14"] >> text=Arbitrage').count(), 'arbitrage affiché dans la semaine');
   assert.ok(await p.locator('.wk-item').count() >= 2, 'plusieurs activités réunies');
   noErrors(p);
 });

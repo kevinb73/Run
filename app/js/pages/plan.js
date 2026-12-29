@@ -1,29 +1,35 @@
 import { PHASES } from '../engine/plan.js';
 import { currentWeek, recentStats } from '../engine/adapt.js';
 import { daysBetween, addDays } from '../engine/dates.js';
-import { esc, dateShort, dateFull, duration, pace } from '../format.js';
-import { DAY_LONG, fmtDays, onPause, sessionCard, state, today, view } from '../core.js';
+import { esc, dateLong, dateShort, dateFull, duration, pace } from '../format.js';
+import { DAY_LONG, DAY_SHORT, fmtDays, onPause, sessionCard, state, today, view } from '../core.js';
 import { pauseSheet } from '../care.js';
 import { actionRow, num, planTabs } from '../ui.js';
 import { daysSheet } from './profile.js';
-import { doAdapt } from './today.js';
+import { bindDayRows, doAdapt } from './today.js';
+import { dayItemRow, dayItems } from './semaine.js';
+import { ICONS } from '../icons.js';
 
 export function renderPlan(openIdx) {
   const t = today();
   const cur = currentWeek(state.plan, t);
   const upcoming = state.plan.weeks.find((w) => w.sessions.some((x) => x.date >= t)) ?? state.plan.weeks[0];
   const open = openIdx != null ? Number(openIdx) : (cur ?? upcoming).index;
-  const phaseHead = (w) => `<div class="phase-head"><h2>${PHASES[w.phase].label}</h2><p>${esc(PHASES[w.phase].goal)}</p></div>`;
-  const list = (weeks) => weeks.map((w, i) => {
-    const done = w.sessions.filter((s) => !s.optional && state.log[s.id]?.done).length;
-    return `${w.phase !== weeks[i - 1]?.phase ? phaseHead(w) : ''}<details class="week ${w === cur ? 'current' : ''}" ${w.index === open ? 'open' : ''} id="w${w.index}">
-      <summary><span><strong>Semaine ${w.index + 1}</strong> <span class="muted">${esc(dateShort(w.start))}</span>${w.recovery ? ' <span class="badge">allégée</span>' : ''}${w.raceWeek ? ' <span class="badge race">course</span>' : ''}</span>
-      <span class="muted">${num(w.volumeKm)} km${done ? ` · ${done}/${w.sessions.filter((s) => !s.optional).length} ✓` : ''}</span></summary>
-      <div class="week-sessions">${w.sessions.map((s) => sessionCard(s)).join('')}</div>
-    </details>`;
+  const weeks = state.plan.weeks;
+  // Bande de phase au-dessus de ses semaines, puis une ligne par semaine : 7 jours, volume à droite.
+  const grid = (list) => list.map((w, i) => {
+    const runs = w.sessions.filter((s) => !s.optional);
+    const done = runs.filter((s) => state.log[s.id]?.done).length;
+    const days = Array.from({ length: 7 }, (_, k) => addDays(w.start, k));
+    const tag = w.raceWeek ? 'course' : w.recovery ? 'allégée' : done ? `${done}/${runs.length}` : 'km';
+    return `${w.phase !== list[i - 1]?.phase ? `<div class="cal-phase"><strong>${PHASES[w.phase].label}</strong><small>${esc(PHASES[w.phase].goal)}</small></div>` : ''}
+      <div class="cal-row${w === cur ? ' current' : ''}" id="w${w.index}">
+        <button type="button" class="cal-wk" data-week="${w.index}" aria-expanded="false" aria-label="Semaine ${w.index + 1}, du ${esc(dateShort(w.start))}, ${num(w.volumeKm)} km"><b>S${w.index + 1}</b><small>${Number(w.start.slice(8))}/${w.start.slice(5, 7)}</small></button>
+        ${days.map((d) => dayCell(d, t)).join('')}
+        <span class="cal-km${w.raceWeek ? ' race' : ''}"><b>${num(w.volumeKm)}</b><small>${tag}</small></span>
+      </div>`;
   }).join('');
-  const past = state.plan.weeks.filter((w) => addDays(w.start, 7) <= t && w !== cur);
-  const rest = state.plan.weeks.filter((w) => !past.includes(w));
+  const past = weeks.filter((w) => addDays(w.start, 7) <= t && w !== cur);
   const p = state.plan;
   const fitness = p.mode === 'fitness';
   const stats = recentStats(p, state.log, t);
@@ -35,8 +41,12 @@ export function renderPlan(openIdx) {
       <small class="muted">${fitness ? esc(p.goalText) : `Objectif ${duration(p.predictedGoalSec)} · ${pace(p.racePace)}/km`}</small></div>
       <div class="volume-chart" aria-label="Volume hebdomadaire">${volumeChart()}</div>
     </section>
-    ${past.length ? `<details class="fold" ${past.some((w) => w.index === open) ? 'open' : ''}><summary>${past.length} semaine${past.length > 1 ? 's' : ''} terminée${past.length > 1 ? 's' : ''}</summary>${list(past)}</details>` : ''}
-    ${list(rest)}
+    <section class="card cal">
+      <div class="cal-row cal-head"><span></span>${DAY_SHORT.map((d) => `<small>${d.slice(0, 1)}</small>`).join('')}<small>km</small></div>
+      ${past.length ? `<details class="fold" ${past.some((w) => w.index === open && openIdx != null) ? 'open' : ''}><summary>${past.length} semaine${past.length > 1 ? 's' : ''} terminée${past.length > 1 ? 's' : ''}</summary>${grid(past)}</details>` : ''}
+      ${grid(weeks.filter((w) => !past.includes(w)))}
+      <p class="cal-legend muted small"><span><i class="cal-dot done">${ICONS.check}</i>fait</span><span><i class="cal-dot hard"></i>séance clé</span><span><i class="cal-dot"></i>facile</span></p>
+    </section>
     <h2 class="section-title">Ajuster</h2>
     <section class="card rows">
       ${canAdapt ? actionRow({ icon: 'progress', title: 'Réajuster le plan', sub: `14 jours : ${Math.round((stats.completion ?? 0) * 100)} % des séances faites, ${Math.round(stats.hardShare * 100)} % ressenties dures`, attrs: 'id="adapt"' }) : ''}
@@ -47,7 +57,38 @@ export function renderPlan(openIdx) {
   view.querySelector('#adapt')?.addEventListener('click', () => doAdapt());
   view.querySelector('#plan-days').addEventListener('click', daysSheet);
   view.querySelector('#plan-pause')?.addEventListener('click', pauseSheet);
-  if (openIdx != null) document.getElementById(`w${open}`)?.scrollIntoView({ block: 'center' });
+  view.querySelectorAll('[data-cell]').forEach((b) => b.addEventListener('click', () => togglePanel(b, `<p class="eyebrow">${esc(dateLong(b.dataset.cell))}</p>${dayItems(b.dataset.cell, t).map(dayItemRow).join('') || '<p class="muted">Repos</p>'}`)));
+  view.querySelectorAll('[data-week]').forEach((b) => b.addEventListener('click', () => {
+    const w = weeks[Number(b.dataset.week)];
+    togglePanel(b, `<p class="eyebrow">Semaine ${w.index + 1}, du ${esc(dateShort(w.start))}</p>${w.sessions.map((s) => sessionCard(s)).join('')}<a class="btn wide" href="#/semaine/${w.index}">Voir cette semaine en grand</a>`);
+  }));
+  if (openIdx != null) {
+    const row = document.getElementById(`w${open}`);
+    row?.querySelector('.cal-wk').click();
+    row?.scrollIntoView({ block: 'center' });
+  }
+}
+
+/** Une case du calendrier : l'activité principale du jour, un point si une autre s'y ajoute (renfo, muscu). */
+function dayCell(d, t) {
+  const items = dayItems(d, t);
+  const main = items.find((it) => it.main) ?? items[0];
+  const cls = ['cal-day', main ? `st-${main.status}` : 'st-rest', main?.hard ? 'hard' : '', main?.s?.type === 'race' ? 'race' : '', main && !main.main ? 'minor' : '', d === t ? 'is-today' : ''].filter(Boolean).join(' ');
+  return `<button type="button" class="${cls}" data-cell="${d}" aria-expanded="false" aria-label="${esc(dateLong(d))} : ${esc(items.map((it) => it.label).join(', ') || 'repos')}"><span>${!main ? '' : main.status === 'done' ? ICONS.check : main.icon}</span>${items.length > 1 ? '<i></i>' : ''}</button>`;
+}
+
+/** Ouvre le détail juste sous la ligne touchée (un seul à la fois) ; un second appui le referme. */
+function togglePanel(btn, html) {
+  const wasOpen = btn.getAttribute('aria-expanded') === 'true';
+  view.querySelector('.cal-panel')?.remove();
+  view.querySelectorAll('.cal [aria-expanded=true]').forEach((b) => b.setAttribute('aria-expanded', 'false'));
+  if (wasOpen) return;
+  btn.setAttribute('aria-expanded', 'true');
+  const panel = document.createElement('div');
+  panel.className = 'cal-panel';
+  panel.innerHTML = html;
+  btn.closest('.cal-row').after(panel);
+  bindDayRows(panel);
 }
 
 export function volumeChart() {

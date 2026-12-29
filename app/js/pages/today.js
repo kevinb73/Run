@@ -321,16 +321,20 @@ export function weekCountCard(t) {
 // ---- Les 7 jours de la semaine, en haut de l'accueil. Toucher un jour montre ce qu'il contient, sur place. ----
 let pickedDay = null;
 
-function weekStrip(t) {
-  const start = weekOf(t)?.start ?? addDays(t, -weekday(t));
-  return `<div class="strip" role="group" aria-label="Ma semaine">${Array.from({ length: 7 }, (_, i) => {
-    const d = addDays(start, i);
+/** Pastilles des 7 jours : vert = fait, cercle vide = repos ou passé. `attr` porte la date touchée. */
+export function dayDots(days, t, sel, attr) {
+  return days.map((d) => {
     const items = dayItems(d, t);
     const main = items.find((x) => x.main) ?? items[0];
     const st = !main ? 'rest' : items.some((x) => x.main && x.status === 'done') || main.status === 'done' ? 'done' : main.status;
-    return `<button type="button" class="day-dot st-${st}${d === t ? ' is-today' : ''}" data-day="${d}" aria-pressed="${d === pickedDay}" aria-label="${esc(dateLong(d))} : ${esc(main ? main.label : 'repos')}${st === 'done' ? ', fait' : ''}">
-      <small>${'LMMJVSD'[i]}</small><span>${st === 'done' ? ICONS.check : main ? main.icon : ''}</span></button>`;
-  }).join('')}</div>`;
+    return `<button type="button" class="day-dot st-${st}${d === t ? ' is-today' : ''}" ${attr}="${d}" aria-pressed="${d === sel}" aria-label="${esc(dateLong(d))} : ${esc(main ? main.label : 'repos')}${st === 'done' ? ', fait' : ''}">
+      <small>${'LMMJVSD'[weekday(d)]}</small><span>${st === 'done' ? ICONS.check : main ? main.icon : ''}</span></button>`;
+  }).join('');
+}
+
+function weekStrip(t) {
+  const start = weekOf(t)?.start ?? addDays(t, -weekday(t));
+  return `<div class="strip" role="group" aria-label="Ma semaine">${dayDots(Array.from({ length: 7 }, (_, i) => addDays(start, i)), t, pickedDay, 'data-day')}</div>`;
 }
 
 function dayPanel(t) {
