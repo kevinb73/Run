@@ -115,6 +115,7 @@ export const iconOf = (s) => (s.type === 'sport' ? sportIcon(s.sport) : ICONS[s.
 export function sessionCard(s, { big = false } = {}) {
   const entry = state.log[s.id];
   const xs = extraSportOn(s.date);
+  const km = (n) => String(n).replace('.', ',');
   const status = xs && !entry?.done ? `<span class="badge done" title="Remplacé par ${esc(SPORTS[xs.kind].label)}">${sportIcon(xs.kind)}</span>`
     : entry?.replacedBy ? `<span class="badge done">${sportIcon(entry.replacedBy)}</span>` : entry?.done ? '<span class="badge done">Fait</span>' : entry?.skipped ? `<span class="badge skip">${s.optional ? 'Pas fait' : 'Sautée'}</span>` : '';
   return `<a class="card session-card type-${s.type} ${big ? 'big' : ''}" href="#/session/${s.id}">
@@ -122,7 +123,7 @@ export function sessionCard(s, { big = false } = {}) {
     <span class="body">
       <span class="date">${esc(big ? dateLong(s.date) : dateShort(s.date))}</span>
       <span class="title">${esc(s.title)}</span>
-      <span class="meta">${s.type === 'strength' ? `~${s.min} min · sans matériel` : s.optional ? 'Facultatif' : `${s.km} km · ~${hm(s.min)}`}${s.alt ? ` · ou ${sportIcon(s.alt)} ${SPORTS[s.alt].label.toLowerCase()}` : ''}</span>
+      <span class="meta">${s.type === 'strength' ? `~${s.min} min · sans matériel` : s.optional ? 'Facultatif' : `${km(s.km)} km · ~${hm(s.min)}`}${s.alt ? ` · ou ${sportIcon(s.alt)} ${SPORTS[s.alt].label.toLowerCase()}` : ''}</span>
     </span>${status}</a>`;
 }
 
@@ -162,7 +163,8 @@ export function showSheet(html, onMount) {
   const wrap = document.createElement('div');
   wrap.className = 'sheet-backdrop';
   wrap.innerHTML = `<div class="sheet" role="dialog" aria-modal="true">${html}</div>`;
-  wrap.addEventListener('click', (e) => { if (e.target === wrap || e.target.hasAttribute('data-close')) closeSheet(); });
+  // Fermer : à côté de la feuille, sur un bouton « data-close », ou en suivant un lien de l'app.
+  wrap.addEventListener('click', (e) => { if (e.target === wrap || e.target.closest('[data-close], a[href^="#"]')) closeSheet(); });
   document.body.append(wrap);
   onMount?.(wrap);
 }

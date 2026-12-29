@@ -4,6 +4,7 @@
 import { esc } from '../format.js';
 import { DAY_SHORT, persist, state, today, toast, view } from '../core.js';
 import { route } from '../app.js';
+import { planTabs } from '../ui.js';
 
 // Petite illustration au trait (hérite de la couleur du texte, marche hors-ligne).
 const FIG = (inner) => `<svg class="exo-fig" viewBox="0 0 48 48" width="100%" height="100%" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
@@ -153,12 +154,12 @@ function exerciseCard(e) {
         <small class="muted">${esc(e.muscle)}</small>
       </div>
     </div>
-    <p class="exo-equip"><span class="tag">🏋️ ${esc(e.equip)}</span></p>
+    <p class="exo-equip"><span class="tag">${esc(e.equip)}</span></p>
     <p class="muted small">${esc(e.alt)}</p>
     <ol class="steps tight">${e.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
-    <p class="exo-note">⚠️ ${esc(e.mistakes)}</p>
-    <p class="muted small">⏱️ ${esc(e.tempo)}</p>
-    <a class="btn ghost small-btn" href="${demo(e.name)}" target="_blank" rel="noopener">▶ Voir la démo vidéo</a>
+    <p class="exo-note">${esc(e.mistakes)}</p>
+    <p class="muted small">${esc(e.tempo)}</p>
+    <a class="btn ghost small-btn" href="${demo(e.name)}" target="_blank" rel="noopener">Voir la démo vidéo</a>
   </div>`;
 }
 
@@ -228,13 +229,13 @@ function drawPlayer() {
         <div class="exo-title"><strong>${esc(ex.name)}</strong>
           <span class="pace">Série ${step.setNo} / ${step.count} · ${esc(step.reps)} répétitions</span>
           <small class="muted">${esc(ex.muscle)}</small></div></div>
-      <p class="exo-equip"><span class="tag">🏋️ ${esc(ex.equip)}</span></p>
+      <p class="exo-equip"><span class="tag">${esc(ex.equip)}</span></p>
       <p class="muted small">${esc(ex.alt)}</p>
       <ol class="steps tight">${ex.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
-      <p class="muted small">⏱️ ${esc(ex.tempo)}</p>
-      <a class="btn ghost small-btn" href="${demo(ex.name)}" target="_blank" rel="noopener">▶ Démo vidéo</a>
+      <p class="muted small">${esc(ex.tempo)}</p>
+      <a class="btn ghost small-btn" href="${demo(ex.name)}" target="_blank" rel="noopener">Démo vidéo</a>
     </section>
-    <button class="btn primary big-cta" id="set-done">✓ Série faite</button>`;
+    <div class="action-bar"><button class="btn primary" id="set-done">Série faite</button></div>`;
   view.querySelector('#set-done').addEventListener('click', onSetDone);
 }
 
@@ -280,26 +281,28 @@ export function renderMuscu(arg) {
   if (arg != null && arg !== '') return renderPlayer(Number(arg));
   player = null;
   const m = state.muscu ?? { enabled: false, days: [], log: [] };
-  view.innerHTML = `
-    <h1>Muscu <span class="muted">· Phase 2</span></h1>
-    <section class="card note"><p>${esc(MUSCU_PROGRAM.intro)}</p>
-      <p class="muted small">⚠️ À <strong>lancer quand ta récupération est stable</strong> (sommeil, fatigue, poids en baisse). D'ici là, consulte le programme sans l'ajouter si la course te fatigue déjà.</p>
-      <p class="muted small">💡 Chaque exercice indique <strong>sur quelle machine</strong> le faire, une alternative si elle est prise, le pas à pas, et un lien vidéo. Quand tu seras inscrit en salle, envoie-moi tes machines (ou des photos) : je verrouillerai le matériel exact de TA salle.</p></section>
-    ${MUSCU_PROGRAM.sessions.map((s, i) => `<section class="card">
-      <h2>${esc(s.name)}</h2><p class="muted">${esc(s.focus)}</p>
-      <p class="muted small">⏱️ ≈ ${sessionMinutes(s)} min (échauffement compris) · ${s.exercises.length} exercices</p>
-      <a class="btn primary big-cta" href="#/muscu/${i}">▶ Démarrer cette séance (guidé pas à pas)</a>
-      ${s.exercises.map(exerciseCard).join('')}
-    </section>`).join('')}
-    <section class="card"><h2>Programmer sur mon calendrier</h2>
-      <p class="muted">Facultatif : fais apparaître 2 rappels par semaine sur ta page d'accueil, les jours choisis. Les jours de muscu, tu pourras la noter en un geste (durée + ressenti) : elle <strong>comptera alors dans ta charge</strong>, comme ton arbitrage, pour que l'app t'alerte si tu en fais trop.</p>
-      <label class="choice"><input type="checkbox" id="muscu-on" ${m.enabled ? 'checked' : ''}><span>Activer les rappels</span></label>
+  view.innerHTML = `<h1 class="sr">Muscu</h1>${planTabs('muscu')}
+    ${MUSCU_PROGRAM.sessions.map((s, i) => {
+    const [name, focus] = s.name.split(' — ');
+    return `<section class="card muscu-card">
+      <p class="eyebrow">${esc(name)} · ≈ ${sessionMinutes(s)} min</p>
+      <h2 class="big">${esc(focus)}</h2><p class="muted small">${esc(s.focus)}</p>
+      <a class="btn primary" href="#/muscu/${i}">Démarrer, guidé pas à pas</a>
+      <details class="fold"><summary>Voir les ${s.exercises.length} exercices</summary>${s.exercises.map(exerciseCard).join('')}</details>
+    </section>`;
+  }).join('')}
+    <section class="card"><h2>Mes jours de muscu</h2>
+      <p class="muted small">Facultatif : un rappel sur l'accueil ces jours-là, à cocher en un geste. Elle <strong>compte alors dans ta charge</strong>, comme ton arbitrage.</p>
+      <label class="check"><input type="checkbox" id="muscu-on" ${m.enabled ? 'checked' : ''}> Activer les rappels</label>
       <div id="muscu-days" ${m.enabled ? '' : 'hidden'}>
-        <p class="field-label">Mes jours de muscu</p>
         <div class="days">${DAY_SHORT.map((d, i) => `<label class="day"><input type="checkbox" name="mday" value="${i}" ${(m.days ?? []).includes(i) ? 'checked' : ''}><span>${esc(d)}</span></label>`).join('')}</div>
       </div>
-      <button class="btn primary" id="muscu-save">Enregistrer</button>
-    </section>`;
+      <button class="btn" id="muscu-save">Enregistrer</button>
+    </section>
+    <details class="fold" ${m.enabled ? '' : 'open'}><summary>Mode d'emploi du programme</summary>
+      <p>${esc(MUSCU_PROGRAM.intro)}</p>
+      <p class="muted small">À <strong>lancer quand ta récupération est stable</strong> (sommeil, fatigue, poids en baisse). D'ici là, consulte le programme sans l'ajouter si la course te fatigue déjà.</p>
+      <p class="muted small">Chaque exercice indique <strong>sur quelle machine</strong> le faire, une alternative si elle est prise, le pas à pas, et un lien vidéo. Quand tu seras inscrit en salle, envoie-moi tes machines (ou des photos) : je verrouillerai le matériel exact de TA salle.</p></details>`;
   view.querySelector('#muscu-on').addEventListener('change', (ev) => { view.querySelector('#muscu-days').hidden = !ev.target.checked; });
   view.querySelector('#muscu-save').addEventListener('click', () => {
     const enabled = view.querySelector('#muscu-on').checked;

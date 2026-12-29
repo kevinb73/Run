@@ -231,7 +231,7 @@ export async function syncActivities(force) {
 
 export function garminSessionCard(s) {
   const t = today();
-  if (!garminOn()) return `<section class="card"><h2>Garmin</h2><p class="muted">Connecte ta montre dans l'onglet Profil pour envoyer cette séance.</p></section>`;
+  if (!garminOn()) return '<p class="muted small">Connecte ta montre dans l\'onglet Profil pour y envoyer cette séance.</p>';
   if (state.log[s.id]?.source === 'garmin') {
     const e = state.log[s.id];
     return `<section class="card"><h2>Données Garmin</h2><p>${e.actualKm} km · ${duration(e.durationSec)}${e.paceSecPerKm ? ` · ${pace(e.paceSecPerKm)}/km` : ''}${e.avgHr ? ` · ${e.avgHr} bpm` : ''}</p></section>`;
@@ -239,38 +239,36 @@ export function garminSessionCard(s) {
   if (s.date < t) return '';
   const p = state.pushed[s.id];
   const synced = p?.date === s.date;
-  return `<section class="card"><h2>Garmin</h2>
-    <p class="muted">${synced ? `Sur ta montre le ${esc(dateShort(s.date))} ✓` : 'Pas encore sur ta montre.'}</p>
-    <button class="btn ${synced ? '' : 'primary'}" id="push-one">${synced ? 'Renvoyer' : 'Envoyer vers ma montre'}</button></section>`;
+  return `<div class="watch-line"><span class="muted">${synced ? `Sur ta montre le ${esc(dateShort(s.date))} ✓` : 'Pas encore sur ta montre.'}</span>
+    <button class="btn small-btn" id="push-one">${synced ? 'Renvoyer' : 'Envoyer vers ma montre'}</button></div>`;
 }
 
+/** Contenu du réglage « Montre Garmin » (Profil). */
 export function garminProfileCard() {
   const g = state.garmin;
   if (!g?.url) {
-    return `<section class="card"><h2>Montre Garmin</h2>
-      <p class="muted">Colle l'adresse et la clé de ton serveur de synchronisation.</p>
+    return `<p class="muted">Colle l'adresse et la clé de ton serveur de synchronisation.</p>
       <form id="g-server"><label class="field">Adresse du serveur<input type="url" name="url" placeholder="https://…" required></label>
       <label class="field">Clé d'accès<input type="password" name="key" required autocomplete="off"></label>
-      <p class="error"></p><button class="btn primary" type="submit">Enregistrer</button></form></section>`;
+      <p class="error"></p><button class="btn primary" type="submit">Enregistrer</button></form>`;
   }
   if (!g.connected) {
-    return `<section class="card"><h2>Montre Garmin</h2>
-      <p class="muted">Serveur OK. Connecte ton compte Garmin Connect (une seule fois : ton mot de passe n'est pas conservé, seul un jeton de connexion l'est).</p>
+    return `<p class="muted">Serveur OK. Connecte ton compte Garmin Connect (une seule fois : ton mot de passe n'est pas conservé, seul un jeton de connexion l'est).</p>
       <form id="g-login"><label class="field">E-mail Garmin<input type="email" name="email" required autocomplete="username"></label>
       <label class="field">Mot de passe Garmin<input type="password" name="password" required autocomplete="current-password"></label>
       <p class="error"></p><button class="btn primary" type="submit">Connecter mon compte</button></form>
       <form id="g-mfa" hidden><label class="field">Code reçu (e-mail ou SMS)<input type="text" name="code" inputmode="numeric" autocomplete="one-time-code"></label>
       <p class="error"></p><button class="btn primary" type="submit">Valider le code</button></form>
-      <button class="btn ghost" id="g-forget">Changer de serveur</button></section>`;
+      <button class="btn ghost" id="g-forget">Changer de serveur</button>`;
   }
   const hr = state.hr;
-  return `<section class="card"><h2>Montre Garmin</h2><p>Connecté${g.name ? ` : <strong>${esc(g.name)}</strong>` : ''} ✓</p>
+  return `<p>Connecté${g.name ? ` : <strong>${esc(g.name)}</strong>` : ''} ✓</p>
     ${hr?.maxHr ? `<p class="muted">Profil cardiaque Garmin : FC max ${hr.maxHr}${hr.restHr ? ` · repos ${hr.restHr}` : ''}${hr.lthr ? ` · seuil ${hr.lthr}` : ''} bpm. Il sert à juger si tes footings sont vraiment faciles.</p>`
       : '<p class="muted">Profil cardiaque pas encore récupéré (FC max / repos) : il le sera à la prochaine synchronisation.</p>'}
     <p class="muted small">Les séances des 9 prochains jours partent automatiquement sur ta montre. Chaque lundi, l'app fait le bilan de ta semaine (allure, cœur, ressenti) et ajuste la suite.</p>
     <p class="muted small">Sauvegarde serveur : ${state.lastBackup ? new Date(state.lastBackup).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) + ' ✓' : 'en attente'}</p>
     <button class="btn ghost" id="g-restore">Restaurer depuis le serveur</button>
-    <button class="btn ghost" id="g-forget">Déconnecter</button></section>`;
+    <button class="btn ghost" id="g-forget">Déconnecter</button>`;
 }
 
 export function bindGarminProfile() {

@@ -20,8 +20,8 @@ export function renderRecap(id) {
   const v = VERDICT[e.analysis?.verdict] ?? null;
   const st = { ok: '✓', slow: '⚠ lent', fast: '⚠ rapide' };
   view.innerHTML = `
-    <a href="#/" class="back">‹ Aujourd'hui</a>
-    <p class="muted">${esc(dateLong(s.date))}${e.source === 'garmin' ? ' · données Garmin' : ''}</p>
+    <button type="button" class="back" data-back>${ICONS.prev} Retour</button>
+    <p class="eyebrow">${esc(dateLong(s.date))}${e.source === 'garmin' ? ' · données Garmin' : ''}</p>
     <div class="row between"><h1>${esc(s.title)}</h1>${v ? `<span class="verdict ${v.cls}">${v.icon} ${v.label}</span>` : ''}</div>
     <section class="card recap-conclusion"><p class="coach-head"><span class="coach-badge">${ICONS.progress}</span>Le mot du coach</p>${r.conclusion.map((c, k) => `<p class="${k === 0 ? 'coach-lead' : ''}">${esc(frDates(c))}</p>`).join('')}</section>
     ${r.stats.length ? `<div class="stat-grid">${r.stats.map((x) => `<div class="stat"><span class="stat-value">${esc(x.value)}</span><span class="stat-label">${esc(x.label)}</span></div>`).join('')}</div>`
@@ -40,6 +40,7 @@ export function renderRecap(id) {
     <section class="card"><h2>Une douleur ?</h2>
       ${e.pain ? `<p>${e.pain.level ? `Signalée : ${esc(PAIN_LEVELS[e.pain.level])} · ${esc(PAIN_ZONES[e.pain.zone] ?? '')}${e.pain.detail ? `<br><span class="muted">« ${esc(e.pain.detail)} »</span>` : ''}` : 'Aucune douleur signalée ✓'}</p>` : '<p class="muted">Pendant ou après la séance : c\'est ce qui permet de prévenir les blessures.</p>'}
       <form id="pain-form">${painFields(e.pain)}<button class="btn" type="submit">${e.pain ? 'Mettre à jour' : 'Enregistrer'}</button></form></section>
+    <a class="btn ghost wide" href="#/session/${s.id}">Voir la séance prévue / corriger</a>
     ${e.calories ? '<p class="muted small center">Calories : estimation Garmin (±10–20 %).</p>' : ''}`;
   view.querySelector('#note-form')?.addEventListener('submit', (ev) => {
     ev.preventDefault();

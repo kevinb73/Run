@@ -4,6 +4,7 @@ import { monthlySummary, availableMonths, monthLabel } from '../engine/monthly.j
 import { LOAD_LABELS } from '../engine/load.js';
 import { state, today, view } from '../core.js';
 import { recordsCard } from '../achievements.js';
+import { coachBlock, weightCard } from './today.js';
 
 export function renderProgress() {
   const t = today();
@@ -11,10 +12,15 @@ export function renderProgress() {
   const lastVma = d.tests.at(-1);
   const effDelta = d.eff.length >= 4
     ? (d.eff.slice(-3).reduce((a, x) => a + x.y, 0) / 3) / (d.eff.slice(0, 3).reduce((a, x) => a + x.y, 0) / 3) - 1 : null;
+  const analyses = coachBlock(t);
+  const weight = weightCard(t);
+  const jump = [['monthly', 'Mois'], analyses && ['analyses', 'Analyses'], ['records', 'Records'], ['niveau', 'Niveau'], ['volume', 'Volume'], ['forme', 'Forme'], weight && ['poids', 'Poids']].filter(Boolean);
   view.innerHTML = `<h1>Progrès</h1>
+    <nav class="jump" aria-label="Aller à">${jump.map(([k, l]) => `<button type="button" class="chip" data-jump="${k}">${l}</button>`).join('')}</nav>
     ${monthlyCard(t)}
-    ${recordsCard(t)}
-    <div class="tiles">
+    ${analyses ? `<div id="analyses">${analyses}</div>` : ''}
+    <div id="records">${recordsCard(t)}</div>
+    <div class="tiles" id="niveau">
       <div class="tile"><span class="tile-value">${d.regularity == null ? '—' : Math.round(d.regularity * 100) + ' %'}</span><span class="tile-label">séances faites</span></div>
       <div class="tile"><span class="tile-value">${Math.round(d.totalKm)}</span><span class="tile-label">km courus</span></div>
       <div class="tile"><span class="tile-value">${lastVma ? lastVma.vma.toFixed(1).replace('.', ',') : '—'}</span><span class="tile-label">VMA (km/h)</span></div>
@@ -25,14 +31,16 @@ export function renderProgress() {
     <section class="card"><h2>Efficacité en footing</h2>
       <p class="muted small">Mètres parcourus par battement de cœur. Si ça monte, tu cours plus vite pour le même effort : ton endurance progresse.${effDelta != null ? ` <strong>${effDelta >= 0 ? '+' : ''}${Math.round(effDelta * 100)} %</strong> depuis tes premiers footings.` : ''}</p>
       ${lineChart(d.eff, { fmt: (v) => v.toFixed(2).replace('.', ','), empty: 'Apparaîtra après quelques footings enregistrés avec ta montre (cardio).' })}</section>
-    <section class="card"><h2>Volume par semaine</h2>
+    <section class="card" id="volume"><h2>Volume par semaine</h2>
       <p class="muted small"><span class="key key-done"></span> réalisé · <span class="key key-plan"></span> prévu (km)</p>
       ${weeklyVolumeChart(d.volume)}</section>
-    <section class="card"><h2>Forme &amp; fraîcheur</h2>
+    <section class="card" id="forme"><h2>Forme &amp; fraîcheur</h2>
       <p class="muted small">Ta <strong>forme</strong> = ta charge d'entraînement de fond ; elle monte quand tu t'entraînes régulièrement, et c'est la vraie preuve que tu progresses.${d.loadNow?.zone ? ` <strong>Fraîcheur</strong> aujourd'hui : ta charge récente est <strong>${esc(LOAD_LABELS[d.loadNow.zone])}</strong>.` : ''}</p>
       ${lineChart(d.form, { fmt: (v) => Math.round(v), empty: 'Apparaîtra après ~2 semaines de séances enregistrées avec ta montre.' })}</section>
     ${d.tests.length ? `<section class="card"><h2>Tests VMA</h2><ul class="adj">${d.tests.map((x) => `<li>${esc(dateShort(x.date))} : ${x.vma.toFixed(1).replace('.', ',')} km/h</li>`).join('')}</ul></section>` : ''}
+    ${weight ? `<div id="poids">${weight}</div>` : ''}
     <div id="chart-tip" class="chart-tip" hidden></div>`;
+  view.querySelectorAll('[data-jump]').forEach((b) => b.addEventListener('click', () => view.querySelector(`#${b.dataset.jump}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })));
   bindChartTips();
   bindMonthly();
 }

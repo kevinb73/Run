@@ -51,7 +51,7 @@ export const TYPE_ICON = {
 };
 
 export function stepDuration(dur) {
-  if (dur.type === 'distance') return dur.m >= 1000 ? `${+(dur.m / 1000).toFixed(2)} km` : `${dur.m} m`;
+  if (dur.type === 'distance') return dur.m >= 1000 ? `${String(+(dur.m / 1000).toFixed(2)).replace('.', ',')} km` : `${dur.m} m`;
   return duration(dur.s);
 }
 

@@ -8,6 +8,9 @@ let env;
 before(async () => { env = await startServers(); });
 after(async () => { await env?.stop(); });
 
+/** Ouvre « Changer » sur la fiche séance (toutes les modifications y sont regroupées) puis choisit une ligne. */
+const edit = async (p, sel) => { await p.click('#edit-session'); await p.waitForTimeout(150); await p.click(`.sheet ${sel}`); };
+
 const noErrors = (page) => assert.deepEqual(page.errors, [], 'aucune erreur dans la console');
 
 test('questionnaire complet → plan créé, écran Aujourd\'hui', async () => {
@@ -71,6 +74,7 @@ test('renfo : carte du jour, fiche avec exercices, « C\'est fait »', async () 
   await seed(p, { now: '2026-11-16T08:00:00' });
   await p.click('.strength-card a'); await p.waitForTimeout(300);
   assert.ok(await p.locator('text=Montées sur pointes').count());
+  await p.click('#log-open');
   await p.click('#log-form label.choice:has-text("Correct")');
   await p.click('#log-form button[type=submit]'); await p.waitForTimeout(300);
   const st = await stored(p);
@@ -85,10 +89,12 @@ test('sport sans montre : durée enregistrée (arbitrage, futsal à la place d\'
   const st0 = await stored(p);
   const ref = st0.plan.weeks[0].sessions.find((s) => s.sport === 'referee').id;
   await p.evaluate((id) => { location.hash = `#/session/${id}`; }, ref); await p.waitForTimeout(300);
+  await p.click('#log-open');
   await p.click('#log-form label.choice:has-text("Dur")'); await p.fill('[name=sportMin]', '90');
   await p.click('#log-form button[type=submit]'); await p.waitForTimeout(300);
   const alt = st0.plan.weeks[0].sessions.find((s) => s.alt).id;
   await p.evaluate((id) => { location.hash = `#/session/${id}`; }, alt); await p.waitForTimeout(300);
+  await p.click('#log-open');
   await p.click('#log-form label.choice:has-text("Correct")'); await p.fill('[name=sportMin]', '60'); await p.click('#replaced'); await p.waitForTimeout(300);
   const st = await stored(p);
   assert.equal(st.log[ref].sportMin, 90);
@@ -117,7 +123,9 @@ test('carte « Tes sports cette semaine » : affiche les vraies calories Garmin,
   const p = await newPage(env.browser);
   await seed(p, { now: '2026-11-18T18:00:00', mutate: `
     st.acts = Object.assign(st.acts || {}, { 777: { id: 777, date: '2026-11-18', type: 'indoor_soccer', name: 'Futsal', durationSec: 4800, calories: 812 } });` });
-  const card = p.locator('.card', { hasText: 'Tes sports cette semaine' });
+  assert.match(await p.locator('[data-tile=sports]').innerText(), /812/, 'les kcal se lisent sur l\'accueil sans ouvrir');
+  await p.click('[data-tile=sports]');
+  const card = p.locator('.sheet', { hasText: 'Tes sports cette semaine' });
   await card.waitFor({ timeout: 2000 });
   const txt = await card.innerText();
   assert.match(txt, /812 kcal/, 'affiche les vraies calories Garmin mesurées');
@@ -236,7 +244,7 @@ test('import mal rattaché : « pas faite » sur le footing ré-importe la cours
   await p.waitForTimeout(800);
   const { __foot, __long } = await stored(p);
   await p.evaluate((i) => { location.hash = `#/session/${i}`; }, __foot); await p.waitForTimeout(400);
-  await p.click('#skip'); await p.waitForTimeout(2500); // décoche + ré-synchronise
+  await edit(p, '#skip'); await p.waitForTimeout(2500); // décoche + ré-synchronise
   const st = await stored(p);
   assert.ok(!st.log[__foot]?.done, 'le footing court n\'est plus marqué fait');
   assert.ok(st.log[__long]?.done && st.log[__long]?.source === 'garmin', 'la course est ré-importée sur la sortie longue');
@@ -251,7 +259,7 @@ test('pas dispo : la séance passe au jour proposé (sans toucher aux autres), o
   const st0 = await stored(p);
   const s = st0.plan.weeks[0].sessions.find((x) => x.type === 'easy');
   await p.evaluate((id) => { location.hash = `#/session/${id}`; }, s.id); await p.waitForTimeout(300);
-  await p.click('#unavail'); await p.waitForTimeout(200);
+  await edit(p, '#unavail'); await p.waitForTimeout(200);
   const date = await p.locator('.unav-opt').first().getAttribute('data-date');
   await p.locator('.unav-opt').first().click(); await p.waitForTimeout(300);
   const st = await stored(p);
@@ -261,7 +269,7 @@ test('pas dispo : la séance passe au jour proposé (sans toucher aux autres), o
   assert.equal(st.plan.weeks.flatMap((w) => w.sessions).filter((x) => x.date === date && !x.optional && x.type !== 'strength').length, 1, 'une seule course ce jour-là');
   // Sauter
   await p.evaluate((id) => { location.hash = `#/session/${id}`; }, s.id); await p.waitForTimeout(300);
-  await p.click('#unavail'); await p.waitForTimeout(200); await p.click('#unav-skip'); await p.waitForTimeout(300);
+  await edit(p, '#unavail'); await p.waitForTimeout(200); await p.click('#unav-skip'); await p.waitForTimeout(300);
   assert.ok((await stored(p)).log[s.id]?.skipped);
   noErrors(p);
 });
@@ -273,7 +281,7 @@ test('séance clé : « pas faite » en un clic ne la perd pas (confirmation, pr
   await seed(p, { mutate: 'st.plan.weeks.flatMap((w) => w.sessions).find((s) => s.type === \'long\').date = \'2026-11-14\';' });
   const id = (await stored(p)).plan.weeks.flatMap((w) => w.sessions).find((s) => s.type === 'long').id;
   await p.evaluate((i) => { location.hash = `#/session/${i}`; }, id); await p.waitForTimeout(300);
-  await p.click('#skip'); await p.waitForTimeout(250);
+  await edit(p, '#skip'); await p.waitForTimeout(250);
   assert.match(await p.locator('.sheet').innerText(), /Sauter|déplacer/i, 'une confirmation s\'affiche avant de sauter une séance clé');
   assert.ok(!(await stored(p)).log[id]?.skipped, 'la longue n\'est pas sautée en un seul clic');
   await p.click('#sk-move'); await p.waitForTimeout(250);
@@ -281,7 +289,7 @@ test('séance clé : « pas faite » en un clic ne la perd pas (confirmation, pr
   assert.ok(!(await stored(p)).log[id]?.skipped, 'toujours pas sautée après avoir choisi de déplacer');
   await p.click('.sheet [data-close]'); await p.waitForTimeout(150);
   // En revanche, confirmer explicitement « je la saute » fonctionne toujours.
-  await p.click('#skip'); await p.waitForTimeout(250);
+  await edit(p, '#skip'); await p.waitForTimeout(250);
   await p.click('#sk-skip'); await p.waitForTimeout(250);
   assert.ok((await stored(p)).log[id]?.skipped, 'on peut quand même la sauter en confirmant');
   noErrors(p);
@@ -309,8 +317,7 @@ test('reprogrammer une séance passée : replacée à un jour à venir, ancien c
     e.date = '2026-11-12';` });
   const id = (await stored(p)).plan.weeks.flatMap((w) => w.sessions).find((s) => s.date === '2026-11-12' && s.type === 'easy').id;
   await p.evaluate((i) => { location.hash = `#/session/${i}`; }, id); await p.waitForTimeout(300);
-  assert.ok(await p.locator('#reprogram').count(), 'bouton « reprogrammer » présent sur une séance passée non faite');
-  await p.click('#reprogram'); await p.waitForTimeout(200);
+  await edit(p, '#reprogram'); await p.waitForTimeout(200);
   const date = await p.locator('.rp-opt').first().getAttribute('data-date');
   await p.locator('.rp-opt').first().click(); await p.waitForTimeout(300);
   const st = await stored(p);
@@ -326,7 +333,7 @@ test('reprogrammer une séance passée : replacée à un jour à venir, ancien c
 test('noter une activité : un seul écran, l\'arbitrage compte dans la charge', async () => {
   const p = await newPage(env.browser);
   await seed(p);
-  await p.click('#log-activity'); await p.waitForTimeout(200);
+  await p.click('#fab'); await p.click('[data-add=referee]'); await p.waitForTimeout(200);
   assert.ok(await p.locator('#act-form').count(), 'formulaire direct, sans étape intermédiaire');
   // Arbitrage et « Correct » sont cochés par défaut : on renseigne juste la durée.
   assert.ok(await p.locator('.sheet input[name=kind][value=referee]').isChecked(), 'arbitrage proposé par défaut');
@@ -345,7 +352,7 @@ test('feuille d\'activité partagée : « un autre sport à la place » utilise 
   await seed(p);
   const s = (await stored(p)).plan.weeks.flatMap((w) => w.sessions).find((x) => x.type === 'easy' && x.date > '2026-11-14');
   await p.evaluate((id) => { location.hash = `#/session/${id}`; }, s.id); await p.waitForTimeout(300);
-  await p.click('#replace-sport'); await p.waitForTimeout(200);
+  await edit(p, '#replace-sport'); await p.waitForTimeout(200);
   assert.ok(await p.locator('#act-form').count(), 'même formulaire partagé (#act-form)');
   assert.equal(await p.locator('.sheet input[name=kind][value=muscu]').count(), 0, 'pas de muscu pour un remplacement de séance');
   await p.fill('.sheet input[name=min]', '80');
@@ -377,7 +384,7 @@ test('récupérer depuis la montre : attacher une activité à une séance, dét
   await p.waitForTimeout(600);
   const { __foot, __long } = await stored(p);
   await p.evaluate((i) => { location.hash = `#/session/${i}`; }, __long); await p.waitForTimeout(400);
-  await p.click('#attach-garmin'); await p.waitForTimeout(300);
+  await edit(p, '#attach-garmin'); await p.waitForTimeout(300);
   await p.click('.act-pick'); await p.waitForTimeout(400);
   const st = await stored(p);
   assert.ok(st.log[__long]?.done && st.log[__long]?.source === 'garmin' && st.log[__long].actualKm > 9, 'activité rattachée à la longue');
@@ -453,7 +460,7 @@ test('coach ChatGPT : adresse secrète affichée, le connecteur répond (protoco
   const p = await newPage(env.browser);
   await seed(p, { extra: { garmin: GARMIN_CFG }, route: '#/profile' });
   await p.waitForTimeout(800);
-  await p.click('#gpt-url'); await p.waitForTimeout(500);
+  await p.click('#gpt-card > summary'); await p.click('#gpt-url'); await p.waitForTimeout(500);
   const url = (await p.locator('.gpt-url code').innerText()).trim();
   assert.match(url, /\/mcp\/[0-9a-f]{32}$/);
   // Sauvegarde de l'état de l'app sur le serveur (comme le fait l'app après chaque modification).
@@ -481,8 +488,7 @@ test('envoi refusé par le serveur (renfo) : pas de boucle de réaffichage, le d
   const { renders, y } = await p.evaluate(() => ({ renders: window.__renders, y: window.scrollY }));
   assert.ok(renders <= 1, `écran réaffiché ${renders} fois en 3 s`);
   assert.ok(y > 100, `position de défilement conservée (${y})`);
-  // Bouton « Envoyer » (dans « Détails & suivi ») : retente, échoue, et redevient utilisable (jamais bloqué sur « Envoi en cours… »)
-  await p.click('#more > summary'); await p.waitForTimeout(200);
+  // Bouton « Envoyer » : retente, échoue, et redevient utilisable (jamais bloqué sur « Envoi en cours… »)
   await p.click('#push-week'); await p.waitForTimeout(1500);
   assert.equal((await p.locator('#push-week').innerText()).trim().toLowerCase(), 'envoyer sur ma montre');
   assert.ok(!(await p.locator('#push-week').isDisabled()));
@@ -495,7 +501,7 @@ test('envoi refusé par le serveur (renfo) : pas de boucle de réaffichage, le d
 test('ChatGPT propose, l\'utilisateur applique ou refuse dans l\'app', async () => {
   const p = await newPage(env.browser, '2026-11-15T10:00:00');
   await seed(p, { now: '2026-11-15T10:00:00', extra: { garmin: GARMIN_CFG }, route: '#/profile' });
-  await p.click('#gpt-url'); await p.waitForTimeout(400);
+  await p.click('#gpt-card > summary'); await p.click('#gpt-url'); await p.waitForTimeout(400);
   const url = (await p.locator('.gpt-url code').innerText()).trim();
   const st0 = await stored(p);
   await fetch(`${GARMIN_CFG.url}/backup`, { method: 'PUT', headers: { 'X-Api-Key': GARMIN_CFG.key, 'content-type': 'application/json' }, body: JSON.stringify(st0) });
@@ -514,13 +520,15 @@ test('ChatGPT propose, l\'utilisateur applique ou refuse dans l\'app', async () 
   assert.equal(r2.isError, false);
   await p.evaluate(() => { location.hash = '#/'; }); await p.reload(); await p.waitForTimeout(2500);
   assert.equal(await p.locator('.proposal').count(), 2, 'deux cartes « ChatGPT propose »');
+  assert.equal(await p.locator('.proposal:visible').count(), 1, 'une décision à la fois');
+  if (await p.locator('#todo-more').count()) await p.click('#todo-more > summary');
   // Appliquer l'allègement de la sortie longue
   await p.locator('.proposal', { hasText: 'Alléger' }).locator('[data-apply]').click(); await p.waitForTimeout(600);
   await p.click('[data-close]');
   let st = await stored(p);
   const after = st.plan.weeks.flatMap((w) => w.sessions).find((s) => s.id === long.id);
   assert.ok(after.downgraded, 'sortie longue allégée');
-  // Refuser le saut
+  // Refuser le saut (l'autre proposition est passée en tête, sans rien déplier)
   await p.locator('.proposal [data-refuse]').click(); await p.waitForTimeout(500);
   st = await stored(p);
   assert.ok(!st.log[easy.id]?.skipped, 'refusée : rien ne change');
@@ -535,7 +543,7 @@ test('rappels : la carte charge les réglages depuis le serveur (2 heures)', asy
   await seed(p, { extra: { garmin: GARMIN_CFG }, route: '#/profile' });
   await p.waitForTimeout(400);
   assert.ok(await p.locator('#rem-card').count(), 'carte Rappels présente');
-  await p.click('#rem-load'); await p.waitForTimeout(400);
+  await p.click('#rem-card > summary'); await p.waitForTimeout(600); // se charge à l'ouverture, sans bouton
   // Selon le support push du navigateur de test : soit le formulaire, soit le message « ouvre depuis l'icône ».
   if (await p.locator('#rem-form').count()) {
     assert.equal(await p.locator('#rem-form [name=eve-time]').inputValue(), '20:00');
@@ -550,11 +558,12 @@ test('sommeil toujours affiché + avancer une autre séance (course / renfo) à 
   const p = await newPage(env.browser);
   await seed(p, { extra: { garmin: GARMIN_CFG } });
   await p.waitForTimeout(2500); // sync + readiness
-  await p.click('#more > summary'); await p.waitForTimeout(200); // le suivi (sommeil…) est dans « Détails & suivi »
+  await p.click('[data-tile=sleep]'); await p.waitForTimeout(200);
   assert.ok(await p.locator('.sleep-card').count(), 'carte sommeil présente');
   assert.match(await p.locator('.sleep-card').innerText(), /[Ss]ommeil/);
-  // Sélecteur « faire une autre séance aujourd'hui »
-  await p.click('#advance'); await p.waitForTimeout(300);
+  await p.click('.sheet [data-close]'); await p.waitForTimeout(200);
+  // Sélecteur « une autre séance du plan », depuis le « + »
+  await p.click('#fab'); await p.click('[data-add-advance]'); await p.waitForTimeout(300);
   const opts = await p.locator('[data-adv]').count();
   assert.ok(opts >= 2, 'plusieurs séances proposées');
   const st0 = await stored(p);
@@ -574,8 +583,7 @@ test('reporter un renforcement à un autre jour depuis sa page', async () => {
   const st0 = await stored(p);
   const renfo = st0.plan.weeks.flatMap((w) => w.sessions).find((x) => x.type === 'strength' && x.date >= '2026-11-14');
   await p.evaluate((id) => { location.hash = `#/session/${id}`; }, renfo.id); await p.waitForTimeout(300);
-  assert.ok(await p.locator('#postpone-strength').count(), 'bouton « Reporter » présent sur le renfo');
-  await p.click('#postpone-strength'); await p.waitForTimeout(300);
+  await edit(p, '#postpone-strength'); await p.waitForTimeout(300);
   const target = await p.locator('.str-opt').first().getAttribute('data-date');
   await p.locator('.str-opt').first().click(); await p.waitForTimeout(400);
   const st = await stored(p);
@@ -585,46 +593,98 @@ test('reporter un renforcement à un autre jour depuis sa page', async () => {
   noErrors(p);
 });
 
-test('accueil dégraissé : le suivi est replié sous « Détails & suivi », fermé par défaut, état mémorisé', async () => {
+test('accueil : la bande des 7 jours montre chaque journée sur place, sans changer de page', async () => {
   const p = await newPage(env.browser);
-  await seed(p);
-  await p.waitForSelector('.today');
-  const more = p.locator('#more');
-  assert.ok(await more.count(), 'volet « Détails & suivi » présent');
-  assert.equal(await more.evaluate((el) => el.open), false, 'fermé par défaut');
-  // La séance du jour et « Noter une activité » restent au-dessus, visibles sans déplier.
-  assert.ok(await p.locator('.today').isVisible(), 'la séance du jour est visible sans déplier');
-  assert.ok(await p.locator('#log-activity').isVisible(), 'bouton activité visible sans déplier');
-  // On déplie : l'état est mémorisé (survit à un re-rendu).
-  await p.click('#more > summary'); await p.waitForTimeout(150);
-  assert.equal(await more.evaluate((el) => el.open), true, 'déplié après clic');
-  assert.equal(await p.evaluate(() => localStorage.getItem('rc:more')), '1', 'préférence mémorisée');
+  await seed(p, { now: '2026-11-18T18:00:00' });
+  assert.equal(await p.locator('.day-dot').count(), 7);
+  const long = (await stored(p)).plan.weeks[0].sessions.find((s) => s.type === 'long');
+  await p.locator('.day-dot').nth(6).click(); await p.waitForTimeout(200);
+  assert.match(await p.locator('#day-panel').innerText(), new RegExp(long.title), 'le dimanche affiche la sortie longue');
+  assert.equal(await p.evaluate(() => location.hash.replace('#/', '')), '', 'on n\'a pas quitté l\'accueil');
+  await p.locator('.day-dot').nth(6).click(); await p.waitForTimeout(200);
+  assert.ok(!(await p.locator('#day-panel').isVisible()), 'un second appui referme');
   noErrors(p);
 });
 
-test('page séance : les actions de modification sont regroupées dans « Modifier cette séance »', async () => {
+test('accueil : valider la séance du jour en 3 appuis, sans quitter l\'écran', async () => {
+  const p = await newPage(env.browser, '2026-11-16T18:00:00');
+  await seed(p, { now: '2026-11-16T18:00:00' });
+  const run = (await stored(p)).plan.weeks[0].sessions.find((s) => s.date === '2026-11-16' && s.type !== 'strength');
+  await p.click('.today [data-log]');
+  assert.ok(await p.locator('#log-form .pain-levels').isVisible(), 'la douleur reste demandée à chaque fois');
+  await p.click('#log-form label.choice:has-text("Correct")');
+  await p.click('#log-form button[type=submit]'); await p.waitForTimeout(400);
+  assert.ok((await stored(p)).log[run.id]?.done);
+  assert.match(await p.locator('.today').innerText(), /Séance faite/);
+  assert.equal(await p.locator('.sheet').count(), 0);
+  noErrors(p);
+});
+
+test('séance manquée : tranchée depuis l\'accueil, sans ouvrir la fiche', async () => {
+  const p = await newPage(env.browser, '2026-11-17T18:00:00');
+  await seed(p, { now: '2026-11-17T18:00:00' });
+  const run = (await stored(p)).plan.weeks[0].sessions.find((s) => s.date === '2026-11-16' && s.type !== 'strength');
+  await p.click(`[data-skip="${run.id}"]`); await p.waitForTimeout(300);
+  assert.ok((await stored(p)).log[run.id]?.skipped);
+  assert.equal(await p.locator(`[data-skip="${run.id}"]`).count(), 0);
+  noErrors(p);
+});
+
+test('« + » : tout ce qui s\'ajoute part du même bouton, depuis n\'importe quel écran', async () => {
   const p = await newPage(env.browser);
-  await seed(p);
+  await seed(p, { route: '#/progress' });
+  await p.click('#fab'); await p.waitForTimeout(200);
+  for (const sel of ['[data-add=referee]', '[data-add=futsal]', '[data-add=hiit]', '[data-add=muscu]', '[data-add-bonus]', '[data-add-advance]', '[href="#/muscu/0"]', '[data-add-race]', '[data-add-pause]']) {
+    assert.ok(await p.locator(`.sheet ${sel}`).count(), `présent : ${sel}`);
+  }
+  await p.click('[data-add=futsal]'); await p.click('[data-min="60"]');
+  await p.click('.sheet button[type=submit]'); await p.waitForTimeout(300);
+  assert.equal((await stored(p)).extraSports.find((x) => x.kind === 'futsal')?.sportMin, 60, 'noté en 4 appuis, sans clavier');
+  await p.click('#fab'); await p.click('.sheet [href="#/muscu/0"]'); await p.waitForTimeout(300);
+  assert.equal(await p.locator('.sheet').count(), 0, 'la feuille se ferme en naviguant');
+  assert.ok(await p.locator('#set-done').isVisible());
+  noErrors(p);
+});
+
+test('plan : semaine, programme et muscu en un appui, navigation entre semaines', async () => {
+  const p = await newPage(env.browser);
+  // « Réajuster » n'apparaît qu'à partir de 3 séances faites (règle inchangée).
+  await seed(p, { now: '2026-11-23T20:00:00', mutate: `
+    st.plan.weeks[0].sessions.filter((s) => !s.optional).forEach((s) => { st.log[s.id] = { done: true, feel: 'ok', at: s.date, actualKm: s.km, recapShown: true }; });` });
+  await p.click('.tabbar a[href="#/semaine"]'); await p.waitForTimeout(200);
+  await p.click('.wk-nav [aria-label="Semaine suivante"]'); await p.waitForTimeout(200);
+  assert.match(await p.locator('.wk-nav').innerText(), /Semaine 3/);
+  await p.click('.seg a[href="#/plan"]'); await p.waitForTimeout(200);
+  for (const sel of ['#adapt', '#plan-days', '#plan-pause']) assert.ok(await p.locator(sel).count(), `présent : ${sel}`);
+  await p.click('.seg a[href="#/muscu"]'); await p.waitForTimeout(200);
+  assert.ok(await p.locator('#muscu-save').count());
+  assert.equal(await p.locator('.tabbar a.active').innerText(), 'Plan');
+  noErrors(p);
+});
+
+test('fiche séance : une action principale, toutes les modifications derrière « Changer »', async () => {
+  const p = await newPage(env.browser);
+  await seed(p, { extra: { garmin: GARMIN_CFG } });
   const s = (await stored(p)).plan.weeks.flatMap((w) => w.sessions).find((x) => x.type === 'easy' && x.date > '2026-11-14');
   await p.evaluate((id) => { location.hash = `#/session/${id}`; }, s.id); await p.waitForTimeout(300);
-  const card = p.locator('.edit-card');
-  assert.ok(await card.count(), 'bloc « Modifier cette séance » présent');
-  assert.match(await card.innerText(), /modifier cette séance/i);
-  assert.ok(await card.locator('#unavail').count(), 'le bouton « Pas dispo » est bien dans ce bloc');
+  await p.click('#edit-session'); await p.waitForTimeout(200);
+  assert.match(await p.locator('.sheet').innerText(), /modifier cette séance/i);
+  for (const sel of ['#unavail', '#replace-sport', '#attach-garmin']) assert.ok(await p.locator(`.sheet ${sel}`).count(), `présent : ${sel}`);
   noErrors(p);
 });
 
-test('poids : dernière pesée + tendance affichées dans « Détails & suivi », sans saisie', async () => {
+test('poids : dernière pesée + tendance dans Progrès, jamais sur l\'accueil', async () => {
   const p = await newPage(env.browser);
   await seed(p, { mutate: `
-    st.weight = { latest: { date: '2026-11-14', kg: 108.0 }, history: [
-      { date: '2026-10-15', kg: 110.5 }, { date: '2026-10-30', kg: 109.4 }, { date: '2026-11-14', kg: 108.0 }
+    st.weight = { latest: { date: '2026-11-14', kg: 80.0 }, history: [
+      { date: '2026-10-15', kg: 82.5 }, { date: '2026-10-30', kg: 81.4 }, { date: '2026-11-14', kg: 80.0 }
     ], at: Date.now() };` });
   await p.waitForSelector('.today');
-  await p.click('#more > summary'); await p.waitForTimeout(200);
-  const txt = await p.locator('.more-body').innerText();
+  assert.doesNotMatch(await p.locator('#view').innerText(), /Poids|\bkg\b/, 'rien sur l\'accueil');
+  await p.click('.tabbar a[href="#/progress"]'); await p.click('[data-jump=poids]'); await p.waitForTimeout(200);
+  const txt = await p.locator('#poids').innerText();
   assert.match(txt, /Poids/, 'carte poids présente');
-  assert.match(txt, /108/, 'dernière pesée affichée');
+  assert.match(txt, /80/, 'dernière pesée affichée');
   assert.match(txt, /baisse/i, 'ligne de coach sur la tendance');
   noErrors(p);
 });

@@ -12,11 +12,11 @@ export function celebrationCard(t = today()) {
   const news = newAchievements(state, addDays(t, -3), state.seenAchievements ?? {}, t);
   if (!news.length) return '';
   return `<section class="card celebrate" id="celebrate">
-    <p class="coach-head">${news.length > 1 ? 'Bravo, nouveautés' : 'Bravo'}</p>
+    <div class="row between"><h2>${news.length > 1 ? `Bravo, ${news.length} nouveautés` : 'Bravo, du nouveau'}</h2>
+      <button class="btn small-btn" id="celebrate-ok" data-ids="${esc(news.map((n) => n.id).join(','))}">Super !</button></div>
     ${news.map((n) => n.kind === 'record'
-      ? `<p><strong>🏅 Nouveau record · ${esc(n.label)} :</strong> ${esc(fmtRecord(n))} <span class="muted">(avant : ${esc(fmtRecord({ ...n, value: n.prev }))})</span></p>`
-      : `<p><strong>🎯 Cap franchi :</strong> ${esc(n.label)} <span class="muted">· ${esc(dateShort(n.date))}</span></p>`).join('')}
-    <button class="btn" id="celebrate-ok" data-ids="${esc(news.map((n) => n.id).join(','))}">Super !</button>
+      ? `<p><span>${esc(n.label)}</span><span><strong>${esc(fmtRecord(n))}</strong> <small class="muted">avant ${esc(fmtRecord({ ...n, value: n.prev }))}</small></span></p>`
+      : `<p><span>${esc(n.label)}</span><span><strong>Cap franchi</strong> <small class="muted">${esc(dateShort(n.date))}</small></span></p>`).join('')}
   </section>`;
 }
 

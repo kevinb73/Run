@@ -11,6 +11,7 @@ import { renderSession } from './pages/session.js';
 import { renderToday } from './pages/today.js';
 import { renderMuscu } from './pages/muscu.js';
 import { renderSemaine } from './pages/semaine.js';
+import { addSheet } from './pages/add.js';
 import { pushWeek, refreshPushed } from './sync.js';
 
 /** Nouvelle version du moteur : la suite du plan est recalculée automatiquement, l'historique reste intact. */
@@ -47,6 +48,14 @@ function maybeMonthlyRecap() {
 }
 
 let lastHash = null;
+const trail = []; // écrans parcourus depuis l'ouverture : « Retour » ne doit jamais sortir de l'app
+/** Onglet allumé pour chaque écran (semaine, programme, muscu et séances vivent dans « Plan »). */
+const TAB = { '': 'today', semaine: 'plan', plan: 'plan', muscu: 'plan', session: 'plan', recap: 'plan' };
+
+/** Revient à l'écran précédent de l'app ; à défaut, à l'accueil. */
+export function goBack() {
+  if (trail.length > 1) history.back(); else location.hash = '#/';
+}
 
 export function route() {
   const hash = location.hash.slice(1) || '/';
@@ -55,9 +64,12 @@ export function route() {
   if (state.plan) maybeUpgradePlan();
   if (state.plan && page !== 'progress') maybeMonthlyRecap();
   tabbar.hidden = page === 'onboarding';
-  for (const a of tabbar.querySelectorAll('a')) a.classList.toggle('active', a.dataset.page === (page || 'today'));
+  for (const a of tabbar.querySelectorAll('a')) a.classList.toggle('active', a.dataset.page === (TAB[page ?? ''] ?? page));
   // On ne remonte en haut que si on change d'écran (un simple rafraîchissement garde la position).
-  if (hash !== lastHash) window.scrollTo(0, 0);
+  if (hash !== lastHash) {
+    window.scrollTo(0, 0);
+    if (trail.at(-2) === hash) trail.pop(); else trail.push(hash);
+  }
   lastHash = hash;
   switch (page) {
     case 'onboarding': return renderOnboarding();
@@ -66,7 +78,7 @@ export function route() {
     case 'profile': return renderProfile();
     case 'progress': return renderProgress();
     case 'muscu': return renderMuscu(arg);
-    case 'semaine': return renderSemaine();
+    case 'semaine': return renderSemaine(arg);
     case 'recap': return renderRecap(arg);
     default: return renderToday();
   }
@@ -92,6 +104,9 @@ document.addEventListener('click', (ev) => {
   const w = window.open(href, '_blank', 'noopener');
   if (!w) window.location.href = href;
 });
+
+document.getElementById('fab').addEventListener('click', addSheet);
+document.addEventListener('click', (ev) => { if (ev.target.closest('[data-back]')) goBack(); });
 
 window.addEventListener('hashchange', route);
 route();

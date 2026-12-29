@@ -83,17 +83,15 @@ async function decide(p, status, note) {
   try { await api(state.garmin, 'POST', `/proposals/${encodeURIComponent(p.id)}`, { status, note }); } catch { /* sera ignorée : plus « en attente » localement */ }
 }
 
-/** Cartes « ChatGPT propose » (écran Aujourd'hui). */
-export function proposalsCard(t = today()) {
-  const list = (state.proposals ?? []);
-  if (!list.length) return '';
-  return list.map((p) => `<section class="card proposal" data-pid="${esc(p.id)}">
-    <p class="coach-head">${p.action === 'arbitrage' ? '🏀 Convocation d\'arbitrage' : 'ChatGPT propose'}</p>
+/** Cartes « ChatGPT propose » (écran Aujourd'hui), une par proposition. */
+export function proposalCards(t = today()) {
+  return (state.proposals ?? []).map((p) => `<section class="card proposal" data-pid="${esc(p.id)}">
+    <p class="coach-head">${p.action === 'arbitrage' ? 'Convocation d\'arbitrage' : 'ChatGPT propose'}</p>
     <p>${describe(p)}</p>
     <p class="muted">${esc(p.raison ?? '')}</p>
     ${stillValid(p, t) ? `<div class="actions"><button class="btn ghost" data-refuse="${esc(p.id)}">Refuser</button><button class="btn primary" data-apply="${esc(p.id)}">Appliquer</button></div>`
       : `<p class="muted small">Plus applicable (séance faite, déplacée ou date passée).</p><button class="btn ghost" data-refuse="${esc(p.id)}">Retirer</button>`}
-  </section>`).join('');
+  </section>`);
 }
 
 export function bindProposals(root, rerender) {
