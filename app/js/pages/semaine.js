@@ -81,7 +81,7 @@ export function dayItemRow(it) {
 }
 
 /** Une journée en grand : la séance, son profil d'effort, ses actions, puis le reste de la journée. */
-function dayCard(d, t) {
+export function dayCard(d, t) {
   const items = dayItems(d, t);
   const head = `<p class="eyebrow">${d === t ? 'Aujourd\'hui' : esc(dateLong(d))}</p>`;
   if (!items.length) return `<section class="card day-detail">${head}<h2 class="big">Repos</h2><p class="muted">Rien de prévu : la récupération fait partie de l'entraînement.</p></section>`;
@@ -98,12 +98,12 @@ function dayCard(d, t) {
 }
 
 /** Une journée en tuile : quand, quoi, combien. */
-function dayTile(d, t) {
+export function dayTile(d, t) {
   const items = dayItems(d, t);
   const main = items.find((it) => it.main) ?? items[0];
   const others = items.filter((it) => it !== main).map((it) => it.label.toLowerCase());
-  const when = d === addDays(t, 1) ? 'Demain' : `${DAY_SHORT[weekday(d)]} ${Number(d.slice(8))}`;
-  return `<button type="button" class="tile-day st-${main.status}" data-tile-day="${d}">
+  const when = d === t ? 'Aujourd\'hui' : d === addDays(t, 1) ? 'Demain' : `${DAY_SHORT[weekday(d)]} ${Number(d.slice(8))}`;
+  return `<button type="button" class="tile-day st-${main.status}${d === t ? ' now' : ''}" data-tile-day="${d}">
     <span class="td-top"><small>${when}</small><span class="td-ic">${main.status === 'done' ? ICONS.check : main.icon}</span></span>
     <strong>${esc(main.label.replace(' (si tu y vas)', ''))}</strong><small class="muted">${esc([main.meta, ...others].join(' + '))}</small></button>`;
 }
@@ -117,7 +117,7 @@ function upcomingDays(t) {
   return out;
 }
 
-function bindDay(root) {
+export function bindDay(root) {
   root.querySelectorAll('[data-log]').forEach((b) => b.addEventListener('click', () => logSheet(findSession(b.dataset.log))));
   root.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => editSheet(findSession(b.dataset.edit))));
   bindDayRows(root);

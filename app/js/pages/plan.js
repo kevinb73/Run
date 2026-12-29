@@ -2,12 +2,12 @@ import { PHASES } from '../engine/plan.js';
 import { currentWeek, recentStats } from '../engine/adapt.js';
 import { daysBetween, addDays } from '../engine/dates.js';
 import { esc, dateLong, dateShort, dateFull, duration, pace } from '../format.js';
-import { DAY_LONG, DAY_SHORT, fmtDays, onPause, sessionCard, state, today, view } from '../core.js';
+import { DAY_LONG, DAY_SHORT, fmtDays, onPause, sessionCard, showSheet, state, today, view } from '../core.js';
 import { pauseSheet } from '../care.js';
 import { actionRow, num, planTabs } from '../ui.js';
 import { daysSheet } from './profile.js';
 import { bindDayRows, doAdapt } from './today.js';
-import { dayItemRow, dayItems } from './semaine.js';
+import { bindDay, dayCard, dayItemRow, dayItems, dayTile } from './semaine.js';
 import { ICONS } from '../icons.js';
 
 export function renderPlan(openIdx) {
@@ -30,6 +30,12 @@ export function renderPlan(openIdx) {
       </div>`;
   }).join('');
   const past = weeks.filter((w) => addDays(w.start, 7) <= t && w !== cur);
+  // La semaine en cours se lit sans rien toucher ; les autres restent sur une ligne.
+  const lead = cur ?? upcoming;
+  const leadRuns = lead.sessions.filter((s) => !s.optional);
+  const leadDone = leadRuns.filter((s) => state.log[s.id]?.done).length;
+  const leadDays = Array.from({ length: 7 }, (_, k) => addDays(lead.start, k)).filter((d) => dayItems(d, t).length);
+  const next = weeks.filter((w) => !past.includes(w) && w !== lead);
   const p = state.plan;
   const fitness = p.mode === 'fitness';
   const stats = recentStats(p, state.log, t);
@@ -41,10 +47,15 @@ export function renderPlan(openIdx) {
       <small class="muted">${fitness ? esc(p.goalText) : `Objectif ${duration(p.predictedGoalSec)} · ${pace(p.racePace)}/km`}</small></div>
       <div class="volume-chart" aria-label="Volume hebdomadaire">${volumeChart()}</div>
     </section>
+    <section class="lead-week" id="w${lead.index}">
+      <a class="lead-head" href="#/semaine/${lead.index}"><span><strong>${lead === cur ? 'Cette semaine' : `Semaine ${lead.index + 1}`}</strong><small class="muted">S${lead.index + 1} · ${esc(PHASES[lead.phase].label)}${lead.recovery ? ' · allégée' : ''}</small></span><span class="lead-km"><strong>${num(lead.volumeKm)} km</strong><small class="muted">${leadDone}/${leadRuns.length} faites</small></span></a>
+      <div class="mosaic">${leadDays.map((d) => dayTile(d, t)).join('')}</div>
+    </section>
+    <h2 class="section-title">Les semaines suivantes</h2>
     <section class="card cal">
       <div class="cal-row cal-head"><span></span>${DAY_SHORT.map((d) => `<small>${d.slice(0, 1)}</small>`).join('')}<small>km</small></div>
+      ${grid(next)}
       ${past.length ? `<details class="fold" ${past.some((w) => w.index === open && openIdx != null) ? 'open' : ''}><summary>${past.length} semaine${past.length > 1 ? 's' : ''} terminée${past.length > 1 ? 's' : ''}</summary>${grid(past)}</details>` : ''}
-      ${grid(weeks.filter((w) => !past.includes(w)))}
       <p class="cal-legend muted small"><span><i class="cal-dot done">${ICONS.check}</i>fait</span><span><i class="cal-dot hard"></i>séance clé</span><span><i class="cal-dot"></i>facile</span></p>
     </section>
     <h2 class="section-title">Ajuster</h2>
@@ -57,6 +68,7 @@ export function renderPlan(openIdx) {
   view.querySelector('#adapt')?.addEventListener('click', () => doAdapt());
   view.querySelector('#plan-days').addEventListener('click', daysSheet);
   view.querySelector('#plan-pause')?.addEventListener('click', pauseSheet);
+  view.querySelectorAll('[data-tile-day]').forEach((b) => b.addEventListener('click', () => showSheet(dayCard(b.dataset.tileDay, t), bindDay)));
   view.querySelectorAll('[data-cell]').forEach((b) => b.addEventListener('click', () => togglePanel(b, `<p class="eyebrow">${esc(dateLong(b.dataset.cell))}</p>${dayItems(b.dataset.cell, t).map(dayItemRow).join('') || '<p class="muted">Repos</p>'}`)));
   view.querySelectorAll('[data-week]').forEach((b) => b.addEventListener('click', () => {
     const w = weeks[Number(b.dataset.week)];
@@ -64,7 +76,7 @@ export function renderPlan(openIdx) {
   }));
   if (openIdx != null) {
     const row = document.getElementById(`w${open}`);
-    row?.querySelector('.cal-wk').click();
+    row?.querySelector('.cal-wk')?.click();
     row?.scrollIntoView({ block: 'center' });
   }
 }
