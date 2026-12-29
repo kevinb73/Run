@@ -2,9 +2,12 @@
 
 const svg = (path) => `<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
 
+// Footing et sortie longue : le même coureur, pour reconnaître une course d'un coup d'œil.
+const runner = svg('<circle cx="13" cy="4" r="2"/><path d="M8 21l3-6 3 2v5"/><path d="M6 12l3-4 5 1 3 3"/><path d="M11 15l-1-4"/>');
+
 export const ICONS = {
-  easy: svg('<circle cx="13" cy="4" r="2"/><path d="M8 21l3-6 3 2v5"/><path d="M6 12l3-4 5 1 3 3"/><path d="M11 15l-1-4"/>'),
-  long: svg('<path d="M4 20c4-8 12-8 16-16"/><circle cx="4" cy="20" r="1.5"/><circle cx="20" cy="4" r="1.5"/>'),
+  easy: runner,
+  long: runner,
   threshold: svg('<path d="M3 17l5-5 4 3 8-8"/><path d="M15 7h5v5"/>'),
   intervals: svg('<path d="M5 20V10M10 20V5M15 20v-8M20 20V8"/>'),
   hills: svg('<path d="M2 20l7-11 4 6 3-4 6 9z"/>'),
