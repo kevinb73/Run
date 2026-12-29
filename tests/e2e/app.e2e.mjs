@@ -702,15 +702,22 @@ test('plan : semaine, programme et muscu en un appui, navigation entre semaines'
   assert.match(await p.locator('.wk-nav').innerText(), /Semaine 3/);
   assert.equal(await p.locator('.deck-item').count(), 7, 'une carte par jour');
   await p.click('.seg a[href="#/plan"]'); await p.waitForTimeout(200);
-  // Calendrier : toucher un jour ouvre son détail sous la ligne, toucher « S2 » liste toute la semaine.
+  // La semaine en cours se lit en tuiles, titres compris ; toutes les autres sont dans le calendrier.
   const plan = (await stored(p)).plan;
-  assert.equal(await p.locator('.cal-day').count(), plan.weeks.length * 7, 'toutes les semaines du programme');
-  const long = plan.weeks[1].sessions.find((s) => s.type === 'long');
+  assert.equal(await p.locator('.cal-day').count(), (plan.weeks.length - 1) * 7, 'toutes les autres semaines du programme');
+  const isLong = (s) => s.type === 'long';
+  const now = plan.weeks[1].sessions.find(isLong);
+  assert.match(await p.locator('#w1.lead-week').innerText(), new RegExp(now.title), 'séances de la semaine lisibles sans rien toucher');
+  await p.click(`[data-tile-day="${now.date}"]`); await p.waitForTimeout(200);
+  assert.ok(await p.locator(`.sheet [data-edit="${now.id}"]`).count(), 'une tuile ouvre la journée, modifiable');
+  await p.click('.sheet-x'); await p.waitForTimeout(400);
+  // Calendrier : toucher un jour ouvre son détail sous la ligne, toucher « S3 » liste toute la semaine.
+  const long = plan.weeks[2].sessions.find(isLong);
   await p.click(`[data-cell="${long.date}"]`);
   assert.match(await p.locator('.cal-panel').innerText(), new RegExp(long.title));
-  await p.click('[data-week="1"]');
-  assert.equal(await p.locator('.cal-panel .session-card').count(), plan.weeks[1].sessions.length, 'toutes les séances de la semaine');
-  await p.click('[data-week="1"]'); assert.equal(await p.locator('.cal-panel').count(), 0, 'un second appui referme');
+  await p.click('[data-week="2"]');
+  assert.equal(await p.locator('.cal-panel .session-card').count(), plan.weeks[2].sessions.length, 'toutes les séances de la semaine');
+  await p.click('[data-week="2"]'); assert.equal(await p.locator('.cal-panel').count(), 0, 'un second appui referme');
   for (const sel of ['#adapt', '#plan-days', '#plan-pause']) assert.ok(await p.locator(sel).count(), `présent : ${sel}`);
   await p.click('.seg a[href="#/muscu"]'); await p.waitForTimeout(200);
   assert.ok(await p.locator('#muscu-save').count());
