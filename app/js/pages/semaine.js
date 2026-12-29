@@ -5,12 +5,12 @@ import { currentWeek } from '../engine/adapt.js';
 import { esc, dateLong, dateShort, pace } from '../format.js';
 import { addDays, mondayOf, weekday } from '../engine/dates.js';
 import { watchSports, LOAD_LABELS } from '../engine/load.js';
-import { allSessions, DAY_LONG, DAY_SHORT, findSession, extraSportOn, iconOf, isRunType, sportIcon, state, today, view, weekOf } from '../core.js';
+import { allSessions, DAY_LONG, DAY_SHORT, findSession, extraSportOn, iconOf, isRunType, showSheet, sportIcon, state, today, view, weekOf } from '../core.js';
 import { ICONS } from '../icons.js';
 import { effortBar, num, planTabs } from '../ui.js';
 import { QUALITY_TYPES } from '../engine/analysis.js';
 import { editSheet, logSheet } from './session.js';
-import { bindDayRows, currentLoad, weekCountCard, weekSportsCard } from './today.js';
+import { bindDayRows, currentLoad, dayDots, weekCountCard, weekSportsCard } from './today.js';
 
 const ZONE = {
   low: { cls: '', txt: 'Tu peux pousser un peu si la forme suit.' },
@@ -50,23 +50,22 @@ export function dayItems(d, t) {
     const meta = s.type === 'strength' ? `~${s.min} min` : s.optional ? 'facultatif' : `${num(s.km)} km`;
     // Course faite → directement le récap ; sinon la fiche de la séance.
     const href = e?.done && isRunType(s) && !e.replacedBy ? `#/recap/${s.id}` : `#/session/${s.id}`;
-    items.push({ icon: iconOf(s), label: s.title, meta, status, href, main: isRunType(s) || s.type === 'sport', s, km: isRunType(s) ? e?.actualKm ?? s.km : 0,
-      min: e?.sportMin ?? (e?.durationSec ? e.durationSec / 60 : s.min || 60), est: !e?.done && !s.min, hard: isRunType(s) && isHard(s) });
+    items.push({ icon: iconOf(s), label: s.title, meta, status, href, main: isRunType(s) || s.type === 'sport', s, hard: isRunType(s) && isHard(s) });
   }
   const place = coversRun ? ' · à la place de ta course' : '';
   // Sports enregistrés par la montre (arbitrage/futsal/HIIT).
   for (const w of ws) {
-    items.push({ icon: sportIcon(w.kind), label: SPORTS[w.kind]?.label ?? 'Sport', meta: `${Math.round((w.durationSec ?? 0) / 60)} min · montre ✓${place}`, status: 'done', main: true, min: (w.durationSec ?? 0) / 60 });
+    items.push({ icon: sportIcon(w.kind), label: SPORTS[w.kind]?.label ?? 'Sport', meta: `${Math.round((w.durationSec ?? 0) / 60)} min · montre ✓${place}`, status: 'done', main: true });
   }
   // Sport noté à la main (sauf si la montre l'a déjà capté ce jour-là).
   if (xs && !ws.length) {
-    items.push({ icon: sportIcon(xs.kind), label: SPORTS[xs.kind]?.label ?? 'Sport', meta: xs.done ? `${xs.sportMin ?? '?'} min · noté${place}` : 'prévu', status: xs.done ? 'done' : 'todo', attrs: `data-sport-date="${d}"`, main: true, min: xs.sportMin ?? 60, est: !xs.sportMin });
+    items.push({ icon: sportIcon(xs.kind), label: SPORTS[xs.kind]?.label ?? 'Sport', meta: xs.done ? `${xs.sportMin ?? '?'} min · noté${place}` : 'prévu', status: xs.done ? 'done' : 'todo', attrs: `data-sport-date="${d}"`, main: true });
   }
   // Muscu : faite (notée) ou prévue (jour choisi).
   const m = state.muscu;
   const mLog = (m?.log ?? []).find((x) => x.date === d && x.done);
-  if (mLog) items.push({ icon: sportIcon('muscu'), label: 'Muscu', meta: `${mLog.min} min · noté`, status: 'done', min: mLog.min, attrs: `data-muscu-date="${d}"` });
-  else if (m?.enabled && (m.days ?? []).includes(weekday(d))) items.push({ icon: sportIcon('muscu'), label: 'Muscu', meta: 'prévue', status: d < t ? 'skip' : 'todo', min: 30, est: true, ...(d <= t ? { attrs: `data-muscu-date="${d}"` } : { href: '#/muscu' }) });
+  if (mLog) items.push({ icon: sportIcon('muscu'), label: 'Muscu', meta: `${mLog.min} min · noté`, status: 'done', attrs: `data-muscu-date="${d}"` });
+  else if (m?.enabled && (m.days ?? []).includes(weekday(d))) items.push({ icon: sportIcon('muscu'), label: 'Muscu', meta: 'prévue', status: d < t ? 'skip' : 'todo', ...(d <= t ? { attrs: `data-muscu-date="${d}"` } : { href: '#/muscu' }) });
   return items;
 }
 
@@ -81,8 +80,8 @@ export function dayItemRow(it) {
   return `<div class="${cls}">${inner}</div>`;
 }
 
-/** Le jour touché, en grand : la séance avec son profil d'effort et ses actions, puis le reste de la journée. */
-function dayDetail(d, t) {
+/** Une journée en grand : la séance, son profil d'effort, ses actions, puis le reste de la journée. */
+function dayCard(d, t) {
   const items = dayItems(d, t);
   const head = `<p class="eyebrow">${d === t ? 'Aujourd\'hui' : esc(dateLong(d))}</p>`;
   if (!items.length) return `<section class="card day-detail">${head}<h2 class="big">Repos</h2><p class="muted">Rien de prévu : la récupération fait partie de l'entraînement.</p></section>`;
@@ -90,33 +89,61 @@ function dayDetail(d, t) {
   if (!main) return `<section class="card day-detail">${head}${items.map(dayItemRow).join('')}</section>`;
   const { s } = main;
   const E = weekOf(s.date)?.paces?.E;
-  const stats = s.optional ? '' : `<div class="today-stats"><div><b>${num(s.km)}</b><span>km</span></div><div><b>${Math.round(s.min)}</b><span>min</span></div>${['easy', 'long'].includes(s.type) && E ? `<div><b>${pace(E[0])}–${pace(E[1])}</b><span>par km</span></div>` : ''}</div>`;
+  const meta = [main.status === 'skip' ? 'sautée' : null, s.optional ? 'facultatif' : `${num(s.km)} km · ${Math.round(s.min)} min`, ['easy', 'long'].includes(s.type) && E ? `${pace(E[0])}–${pace(E[1])}/km` : null].filter(Boolean).join(' · ');
   return `<section class="card day-detail">
-    <a class="today-link" href="${main.href}">${head}<h2 class="big">${esc(s.title)}</h2>
-      ${main.status === 'skip' ? '<p class="muted">Sautée.</p>' : s.optional ? '<p class="muted">Facultatif</p>' : ''}
-      ${effortBar(s.steps)}${stats}<span class="more-link">Voir le détail ${ICONS.next}</span></a>
+    <a class="today-link" href="${main.href}">${head}<h2 class="big">${esc(s.title)}</h2>${effortBar(s.steps)}<p class="day-meta">${esc(meta)}<span>${ICONS.next}</span></p></a>
     <div class="hero-actions">${d <= t && main.status !== 'skip' ? `<button class="btn primary" data-log="${s.id}">C'est fait</button>` : ''}<button class="btn" data-edit="${s.id}">Changer</button></div>
     ${items.filter((it) => it !== main).map(dayItemRow).join('')}
   </section>`;
 }
 
-const minLabel = (m) => (m >= 60 ? `${Math.floor(m / 60)}h${String(Math.round(m % 60)).padStart(2, '0')}` : `${Math.round(m)}'`);
-
-/** La semaine en colonnes : hauteur = durée, plein = fait. On voit d'un coup d'œil les jours lourds et les jours légers. */
-function weekColumns(days, t, sel) {
-  const perDay = days.map((d) => ({ d, items: dayItems(d, t) }));
-  const total = (x) => x.items.reduce((a, it) => a + (it.min || 0), 0);
-  const max = Math.max(60, ...perDay.map(total));
-  return `<div class="cols">${perDay.map((x) => {
-    const m = total(x);
-    const main = x.items.find((it) => it.main) ?? x.items[0];
-    return `<button type="button" class="col-day${x.d === t ? ' is-today' : ''}" data-col="${x.d}" aria-pressed="${x.d === sel}" aria-label="${esc(dateLong(x.d))} : ${esc(x.items.map((it) => it.label).join(', ') || 'repos')}">
-      <span class="col-bars">${m ? `<small>${x.items.some((it) => it.est) ? '~' : ''}${minLabel(m)}</small>` : ''}${x.items.map((it) => `<i class="st-${it.status}${it.hard ? ' hard' : ''}" style="height:${Math.max(6, (it.min / max) * 88)}px"></i>`).join('') || '<i class="none"></i>'}</span>
-      <span class="col-icon">${main ? main.icon : ''}</span><b>${DAY_SHORT[weekday(x.d)].slice(0, 1)}</b><span class="col-n">${Number(x.d.slice(8))}</span></button>`;
-  }).join('')}</div>`;
+/** Une journée en tuile : quand, quoi, combien. */
+function dayTile(d, t) {
+  const items = dayItems(d, t);
+  const main = items.find((it) => it.main) ?? items[0];
+  const others = items.filter((it) => it !== main).map((it) => it.label.toLowerCase());
+  const when = d === addDays(t, 1) ? 'Demain' : `${DAY_SHORT[weekday(d)]} ${Number(d.slice(8))}`;
+  return `<button type="button" class="tile-day st-${main.status}" data-tile-day="${d}">
+    <span class="td-top"><small>${when}</small><span class="td-ic">${main.status === 'done' ? ICONS.check : main.icon}</span></span>
+    <strong>${esc(main.label.replace(' (si tu y vas)', ''))}</strong><small class="muted">${esc([main.meta, ...others].join(' + '))}</small></button>`;
 }
 
-let picked = null;
+const UPCOMING = 6;
+/** Les prochaines journées avec quelque chose de prévu, à cheval sur la semaine suivante s'il le faut. */
+function upcomingDays(t) {
+  const end = addDays(state.plan.weeks.at(-1).start, 6);
+  const out = [];
+  for (let d = addDays(t, 1); d <= end && out.length < UPCOMING; d = addDays(d, 1)) if (dayItems(d, t).length) out.push(d);
+  return out;
+}
+
+function bindDay(root) {
+  root.querySelectorAll('[data-log]').forEach((b) => b.addEventListener('click', () => logSheet(findSession(b.dataset.log))));
+  root.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => editSheet(findSession(b.dataset.edit))));
+  bindDayRows(root);
+}
+
+/** Les jours en cartes à glisser : les pastilles suivent la carte affichée, et y mènent. */
+function bindDeck(sel) {
+  const deck = view.querySelector('.deck');
+  const dots = [...view.querySelectorAll('[data-go]')];
+  const goTo = (d, behavior) => { const el = view.querySelector(`[data-card="${d}"]`); deck.scrollTo({ left: el.offsetLeft - (deck.clientWidth - el.offsetWidth) / 2, behavior }); };
+  const mark = (d) => { picked = d; pickedOn = today(); dots.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.go === d))); };
+  goTo(sel, 'instant');
+  dots.forEach((b) => b.addEventListener('click', () => { mark(b.dataset.go); goTo(b.dataset.go, 'smooth'); }));
+  // Fin du glissement détectée au calme (« scrollend » manque sur les iOS plus anciens).
+  let timer;
+  deck.addEventListener('scroll', () => { clearTimeout(timer); timer = setTimeout(settle, 120); }, { passive: true });
+  const settle = () => {
+    if (!deck.isConnected) return;
+    const mid = deck.scrollLeft + deck.clientWidth / 2;
+    const near = [...deck.children].reduce((a, b) => (Math.abs(b.offsetLeft + b.offsetWidth / 2 - mid) < Math.abs(a.offsetLeft + a.offsetWidth / 2 - mid) ? b : a));
+    mark(near.dataset.card);
+  };
+}
+
+// Jour affiché, retenu pour la journée : demain, la page rouvre sur « aujourd'hui ».
+let picked = null, pickedOn = null;
 
 export function renderSemaine(arg) {
   const t = today();
@@ -130,7 +157,8 @@ export function renderSemaine(arg) {
   const start = isCur && !wkToday ? mondayOf(t) : week.start;
   const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
   // Jour affiché : celui qu'on a touché, sinon aujourd'hui, sinon la première séance de la semaine.
-  const sel = days.includes(picked) ? picked : days.includes(t) ? t : days.find((d) => dayItems(d, t).some((it) => it.main)) ?? days[0];
+  const sel = pickedOn === t && days.includes(picked) ? picked : days.includes(t) ? t : days.find((d) => dayItems(d, t).some((it) => it.main)) ?? days[0];
+  const tiles = isCur ? upcomingDays(t) : days.filter((d) => dayItems(d, t).length);
   const i = weeks.indexOf(week);
   const nav = (j, icon, label) => (weeks[j] ? `<a class="nav-btn" href="#/semaine/${j}" aria-label="${label}">${icon}</a>` : `<span class="nav-btn off">${icon}</span>`);
   view.innerHTML = `<h1 class="sr">Ma semaine</h1>${planTabs('semaine')}
@@ -138,13 +166,13 @@ export function renderSemaine(arg) {
       <div><strong>${isCur ? 'Cette semaine' : `Semaine ${week.index + 1}`}</strong>
       <small class="muted">${isCur ? `Semaine ${week.index + 1} · ` : `du ${esc(dateShort(week.start))} · `}${PHASES[week.phase].label}${week.recovery ? ' · allégée' : ''}</small></div>
       ${nav(i + 1, ICONS.next, 'Semaine suivante')}</div>
-    <section class="card wk">${weekColumns(days, t, sel)}</section>
-    ${dayDetail(sel, t)}
+    <div class="strip pager" role="group" aria-label="Jours de la semaine">${dayDots(days, t, sel, 'data-go')}</div>
+    <div class="deck">${days.map((d) => `<div class="deck-item" data-card="${d}">${dayCard(d, t)}</div>`).join('')}</div>
+    ${tiles.length ? `<h2 class="section-title">${isCur ? 'À venir' : 'Toute la semaine'}</h2><div class="mosaic">${tiles.map((d) => dayTile(d, t)).join('')}</div>` : ''}
     ${isCur ? weekCountCard(t) + weekSportsCard(t) + loadBanner()
     : `<section class="card"><p><strong>${num(week.volumeKm)} km</strong> prévus sur ${week.sessions.filter((s) => !s.optional && isRunType(s)).length} courses.</p></section>
       <a class="btn" href="#/semaine">Revenir à cette semaine</a>`}`;
-  view.querySelectorAll('[data-col]').forEach((b) => b.addEventListener('click', () => { picked = b.dataset.col; renderSemaine(arg); }));
-  view.querySelector('[data-log]')?.addEventListener('click', (ev) => logSheet(findSession(ev.currentTarget.dataset.log)));
-  view.querySelector('[data-edit]')?.addEventListener('click', (ev) => editSheet(findSession(ev.currentTarget.dataset.edit)));
-  bindDayRows(view);
+  bindDeck(sel);
+  view.querySelectorAll('[data-tile-day]').forEach((b) => b.addEventListener('click', () => showSheet(dayCard(b.dataset.tileDay, t), bindDay)));
+  bindDay(view);
 }
