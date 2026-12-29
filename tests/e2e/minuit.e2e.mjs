@@ -54,7 +54,9 @@ test('4 joueurs : du lien au classement, avec une coupure en route', { timeout: 
     await shot(ps[0], '02-salon'); await ps[0].click('.invite'); await shot(ps[0], '03-code'); await ps[0].click('text=Fermer');
     await ps[0].click('text=Lancer la partie');
     const got = new Set(); let cut = false, ended = 0;
-    for (let i = 0; i < 3000 && ended < 4; i++) {
+    // Partie tirée au hasard (3 à 4 min) : on la borne au temps, pas au nombre de tours, sinon une partie longue est coupée avant la fin.
+    const until = Date.now() + 400000;
+    while (Date.now() < until && ended < 4) {
       ended = 0; assert.deepEqual(errors, []);
       for (const [k, p] of ps.entries()) {
         const ph = await p.evaluate(() => document.body.dataset.phase);
