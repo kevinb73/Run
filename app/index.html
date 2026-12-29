@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Run Coach</title>
   <meta name="description" content="Plans d'entraînement course à pied personnalisés et adaptatifs.">
-  <meta name="theme-color" content="#000000">
+  <meta name="theme-color" content="#0b0c0e">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -13,15 +13,15 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-  <link rel="preload" href="fonts/anton-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/inter-800.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
   <main id="view" class="view"></main>
   <nav id="tabbar" class="tabbar" aria-label="Navigation">
-    <a href="#/" data-page="today"><span aria-hidden="true" data-icon="today"></span>Accueil</a>
-    <a href="#/plan" data-page="plan"><span aria-hidden="true" data-icon="plan"></span>Plan</a>
-    <a href="#/muscu" data-page="muscu"><span aria-hidden="true" data-icon="muscu"></span>Muscu</a>
+    <a href="#/" data-page="today"><span aria-hidden="true" data-icon="today"></span>Aujourd'hui</a>
+    <a href="#/semaine" data-page="plan"><span aria-hidden="true" data-icon="plan"></span>Plan</a>
+    <button type="button" id="fab" aria-label="Ajouter : noter une activité, courir en plus, muscu, pause"><span aria-hidden="true" data-icon="plus"></span></button>
     <a href="#/progress" data-page="progress"><span aria-hidden="true" data-icon="progress"></span>Progrès</a>
     <a href="#/profile" data-page="profile"><span aria-hidden="true" data-icon="profile"></span>Profil</a>
   </nav>

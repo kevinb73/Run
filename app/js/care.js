@@ -10,7 +10,7 @@ import { refreshPushed, repushIfNeeded } from './sync.js';
 
 export function pauseBlock(t) {
   if (!onPause(t)) return '';
-  return `<section class="card warn"><h2>⏸ En pause</h2>
+  return `<section class="card warn"><h2>En pause</h2>
     <p>${esc(PAUSE_REASONS[state.pause.reason] ?? '')} · reprise prévue le <strong>${esc(dateLong(state.pause.until))}</strong>.</p>
     <p class="muted">Repose-toi vraiment : marche, sommeil, et pas de course « pour voir ».</p>
     <button class="btn" id="resume-now">Je reprends dès aujourd'hui</button></section>`;
@@ -21,7 +21,7 @@ export function painBlock(t) {
   const adv = painAdvice(state.plan, state.log, t, state.painResolvedAt);
   if (!adv) return '';
   const cls = adv.level === 'stop' ? 'warn danger' : adv.level === 'caution' ? 'warn' : '';
-  return `<section class="card ${cls}"><h2>${adv.level === 'stop' ? '🛑' : '⚠️'} Douleur : ${esc(adv.zone)}</h2><p>${esc(frDates(adv.text))}</p>
+  return `<section class="card ${cls}"><h2>Douleur : ${esc(adv.zone)}</h2><p>${esc(frDates(adv.text))}</p>
     <div class="actions wrap">
       ${adv.actions.includes('pause') ? '<button class="btn primary" id="pain-pause">Pause de 3 jours</button>' : ''}
       ${adv.actions.includes('ease') ? '<button class="btn" id="pain-ease">Alléger la prochaine séance</button>' : ''}

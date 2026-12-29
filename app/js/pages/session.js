@@ -1,15 +1,17 @@
 import { SPORTS } from '../engine/plan.js';
-import { canMoveToToday, unavailableOptions, moveSession, moveStrength, strengthMoveOptions, missedRescheduleOptions, rescheduleMissed, HARD_TYPES } from '../engine/reschedule.js';
-import { PAIN_ZONES, PAIN_LEVELS } from '../engine/pain.js';
+import { canMoveToToday, movableToToday, unavailableOptions, moveSession, moveStrength, strengthMoveOptions, missedRescheduleOptions, rescheduleMissed, HARD_TYPES } from '../engine/reschedule.js';
+import { painAdvice, PAIN_ZONES, PAIN_LEVELS } from '../engine/pain.js';
 import { easyHrCeiling } from '../engine/coach.js';
 import { isRunningActivity, entryFrom } from '../engine/garminsync.js';
 import { addDays } from '../engine/dates.js';
 import { esc, pace, paceRange, duration, dateLong, dateShort, ZONES, stepDuration, KIND_LABEL, hm } from '../format.js';
-import { analysisCard, closeSheet, extraSportOn, findSession, garminOn, persist, showSheet, sportIcon, state, toast, today, view } from '../core.js';
+import { analysisCard, closeSheet, extraSportOn, findSession, garminOn, onPause, persist, showSheet, sportIcon, state, toast, today, view } from '../core.js';
 import { readTimeFields, timeFields } from './profile.js';
-import { alreadyRan, doAdapt, moveToToday, sportSheet } from './today.js';
+import { advanceSheet, alreadyRan, doAdapt, moveToToday, sportSheet } from './today.js';
+import { actionRow, effortBar, num } from '../ui.js';
+import { ICONS } from '../icons.js';
 import { analyzePending, garminSessionCard, pushSession, repushIfNeeded, syncActivities } from '../sync.js';
-import { route } from '../app.js';
+import { goBack, route } from '../app.js';
 
 /** Séance « clé » : sortie longue ou séance dure. En sauter une coûte cher, on prévient avant. */
 const isKeySession = (s) => s.type === 'long' || HARD_TYPES.includes(s.type);
@@ -22,7 +24,7 @@ function sportReplacementBlock(xs) {
     <p>${sportIcon(xs.kind)} ${convoc ? '<strong>Arbitrage confirmé</strong>' : `Cette séance est remplacée par <strong>${esc(SPORTS[xs.kind].label)}</strong>`} ce jour-là${bits ? ` ${bits}` : ''}.</p>
     <div class="actions">
       <button class="btn ghost" id="replace-sport">Modifier</button>
-      <button class="btn ghost" id="cancel-arb">${convoc ? '❌ Match annulé — retirer' : 'Retirer'}</button>
+      <button class="btn ghost" id="cancel-arb">${convoc ? 'Match annulé — retirer' : 'Retirer'}</button>
     </div>
   </section>`;
 }
@@ -42,73 +44,43 @@ export function stepsHTML(steps) {
   }).join('')}</ol>`;
 }
 
+/** Sport de la séance (futsal/arbitrage prévu, ou jour « course OU sport »). */
+const sportOf = (s) => (s.type === 'sport' ? s.sport : s.alt ?? null);
+const doneLabel = (s) => (s.type === 'strength' ? 'C\'est fait' : s.optional ? 'J\'y suis allé' : 'Séance faite');
+
 export function renderSession(id) {
   const s = findSession(id);
   if (!s) { view.innerHTML = '<p>Séance introuvable.</p>'; return; }
   const e = state.log[id] ?? {};
   const t = today();
-  // Sport (séance futsal/arbitrage, ou jour « course OU sport ») : durée saisissable si pas de montre.
-  const sportKind = s.type === 'sport' ? s.sport : s.alt ?? null;
-  // Actions de modification regroupées dans un seul bloc « Modifier cette séance » (au lieu d'être éparpillées).
-  const editBtns = [
-    canMoveToToday(s, state.log, t) && !alreadyRan(t) ? `<button class="btn move-today" data-move="${s.id}">↻ Faire cette séance aujourd'hui</button>` : '',
-    !s.optional && s.date >= t && !state.log[s.id] && s.type !== 'race' ? '<button class="btn ghost move-today" id="unavail">Pas dispo ce jour-là</button>' : '',
-    !s.optional && s.date < t && !state.log[s.id] && !['race', 'strength', 'sport'].includes(s.type) ? '<button class="btn ghost move-today" id="reprogram">📅 La reprogrammer (je la ferai plus tard)</button>' : '',
-    s.type === 'strength' && !state.log[s.id]?.done && !state.log[s.id]?.skipped && s.date >= t ? '<button class="btn ghost" id="postpone-strength">Reporter à un autre jour</button>' : '',
-  ].filter(Boolean);
+  const ranDone = e.done && !e.replacedBy;
+  const xs = !['strength', 'race', 'test'].includes(s.type) ? extraSportOn(s.date) : null;
   view.innerHTML = `
-    <a href="#/plan" class="back">‹ Plan</a>
-    <p class="muted">${esc(dateLong(s.date))}</p>
+    <button type="button" class="back" data-back>${ICONS.prev} Retour</button>
+    <p class="eyebrow">${esc(dateLong(s.date))}</p>
     <h1>${esc(s.title)}</h1>
-    ${s.optional ? '<p class="big-meta">Facultatif</p>' : `<p class="big-meta">${s.km} km · ~${hm(s.min)}</p>`}
+    ${s.optional ? '<p class="big-meta">Facultatif</p>' : `<p class="big-meta">${num(s.km)} km · ~${hm(s.min)}</p>`}
+    ${s.type === 'strength' ? '' : effortBar(s.steps)}
+    ${e.skipped ? '<section class="card note"><p>Cette séance est marquée <strong>sautée</strong>.</p><button class="btn primary" id="unskip">La remettre dans mon planning</button></section>' : ''}
+    ${xs ? sportReplacementBlock(xs) : ''}
     <p>${esc(s.description)}</p>
-    ${s.alt ? `<section class="card alt-note"><p><strong>${sportIcon(s.alt)} Jour de ${SPORTS[s.alt].label.toLowerCase()} possible.</strong> Tu fais <strong>l'un ou l'autre</strong>, pas les deux. Si tu vas au ${SPORTS[s.alt].label.toLowerCase()}, indique-le ci-dessous : la séance sera comptée comme remplacée.</p></section>` : ''}
+    ${s.alt ? `<p class="muted">${sportIcon(s.alt)} Jour de ${SPORTS[s.alt].label.toLowerCase()} possible : tu fais <strong>l'un ou l'autre</strong>, pas les deux. Si tu y vas, indique-le dans « ${s.date <= t ? doneLabel(s) : 'Changer'} » et la séance sera comptée comme remplacée.</p>` : ''}
     ${s.steps.length ? stepsHTML(s.steps) : ''}
-    ${['easy', 'long'].includes(s.type) && easyHrCeiling(state.hr) ? `<p class="muted small hr-cue">💓 Zone facile : garde ton cœur <strong>sous ~${easyHrCeiling(state.hr).bpm} bpm</strong>. C'est en restant vraiment facile que tu construis l'endurance — quitte à marcher quelques secondes si ça monte.</p>` : ''}
-    ${editBtns.length ? `<section class="card edit-card"><h2>Modifier cette séance</h2>${editBtns.join('')}</section>` : ''}
-    ${state.log[s.id]?.skipped ? `<section class="card note"><p>Cette séance est marquée <strong>sautée</strong>.</p><button class="btn primary" id="unskip">↩︎ La remettre dans mon planning</button></section>` : ''}
+    ${['easy', 'long'].includes(s.type) && easyHrCeiling(state.hr) ? `<p class="hr-cue">Zone facile : garde ton cœur <strong>sous ~${easyHrCeiling(state.hr).bpm} bpm</strong>. C'est en restant vraiment facile que tu construis l'endurance — quitte à marcher quelques secondes si ça monte.</p>` : ''}
     ${s.movedFrom && s.movedFrom !== s.date ? `<p class="muted small">Déplacée (prévue initialement le ${esc(dateShort(s.movedFrom))}).</p>` : ''}
     ${s.downgraded ? '<p class="muted small">Transformée en footing (récupération ou charge trop élevée).</p>' : ''}
     ${s.adjustedFrom ? `<p class="muted small">Ajustée après ta dernière séance du même type (prévue : « ${esc(s.adjustedFrom)} »).</p>` : ''}
     ${s.shortened ? '<p class="muted small">Raccourcie : forme du jour basse.</p>' : ''}
-    ${analysisCard(state.log[s.id]?.analysis)}
-    ${state.log[s.id]?.done && !state.log[s.id]?.replacedBy ? `<a class="btn recap-btn" href="#/recap/${s.id}">Voir le récap de la séance</a>` : ''}
+    ${analysisCard(e.analysis)}
     ${s.optional ? '' : garminSessionCard(s)}
-    ${garminOn() && !s.optional && !['sport', 'strength', 'race'].includes(s.type) ? `<button class="btn ghost" id="attach-garmin">📥 ${state.log[s.id]?.source === 'garmin' ? 'Changer l\'activité de ma montre' : 'Récupérer cette séance depuis ma montre'}</button>` : ''}
-    ${!['strength', 'race', 'test'].includes(s.type) ? (extraSportOn(s.date)
-      ? sportReplacementBlock(extraSportOn(s.date))
-      : '<button class="btn ghost" id="replace-sport">🏀 Je fais un autre sport à la place (arbitrage basket, futsal)</button>') : ''}
-    ${s.date <= t ? `<section class="card">
-      <h2>Ton retour</h2>
-      <form id="log-form">
-        <div class="choices">
-          <label class="choice small"><input type="radio" name="feel" value="easy" ${e.feel === 'easy' ? 'checked' : ''}><span>Facile</span></label>
-          <label class="choice small"><input type="radio" name="feel" value="ok" ${e.feel === 'ok' ? 'checked' : ''}><span>Correct</span></label>
-          <label class="choice small"><input type="radio" name="feel" value="hard" ${e.feel === 'hard' ? 'checked' : ''}><span>Dur</span></label>
-        </div>
-        ${sportKind ? `<label class="field">Durée ${sportKind === 'referee' ? 'de l\'arbitrage basket' : `du ${esc(SPORTS[sportKind].label.toLowerCase())}`} (min)<small class="muted"> · sans montre, compte dans ta charge</small><input type="number" inputmode="numeric" name="sportMin" min="0" max="300" value="${e.sportMin ?? ''}" placeholder="ex. 60"></label>` : ''}
-        ${s.optional ? '' : `<label class="field">Distance réelle (km)<input type="number" inputmode="decimal" step="0.1" name="km" value="${e.actualKm ?? s.km}"></label>`}
-        ${s.optional ? '' : painFields(e.pain)}
-        <label class="field">Comment tu t'es senti ? <small class="muted">(optionnel · ton coach en tient compte)</small>
-          <textarea name="note" rows="5" maxlength="2000" placeholder="Jambes lourdes au départ puis ça s'est débloqué, un peu essoufflé en côte…">${esc(e.note ?? '')}</textarea></label>
-        <div class="actions">
-          <button type="button" class="btn ghost" id="skip">${e.skipped ? 'Annuler' : s.optional ? 'Pas cette fois' : 'Pas faite'}</button>
-          <button type="submit" class="btn primary">${e.done && !e.replacedBy ? 'Mettre à jour' : s.type === 'strength' ? 'C\'est fait' : s.optional ? 'J\'y suis allé' : 'Séance faite'}</button>
-        </div>
-        ${s.alt ? `<button type="button" class="btn alt-btn" id="replaced">${sportIcon(s.alt)} ${e.replacedBy ? `${SPORTS[s.alt].label} enregistré` : `J'ai fait du ${SPORTS[s.alt].label.toLowerCase()} à la place`}</button>` : ''}
-      </form>
-    </section>` : '<p class="muted center">Tu pourras saisir ton retour le jour de la séance.</p>'}`;
-  const form = view.querySelector('#log-form');
-  form?.addEventListener('submit', (ev) => {
-    ev.preventDefault();
-    const feel = form.querySelector('[name=feel]:checked')?.value;
-    if (!feel) { toast('Indique ton ressenti : c\'est ce qui permet d\'adapter le plan.'); return; }
-    state.log[id] = { ...e, done: true, skipped: undefined, feel, actualKm: s.optional ? undefined : Number(form.km.value) || s.km, note: form.note.value.trim() || undefined, at: t, pain: readPain(form) ?? e.pain, ...(s.optional ? { sportMin: readSportMin(form) } : {}) };
-    persist();
-    if (s.type === 'race') askRaceResult(s);
-    else if (s.type === 'test') askTestResult(s);
-    else { toast('Séance enregistrée 💪'); analyzePending(); history.back(); }
-  });
+    <div class="action-bar">
+      ${ranDone ? `<a class="btn primary recap-btn" href="#/recap/${s.id}">Voir le récap</a>`
+    : s.date <= t && !e.skipped ? `<button type="button" class="btn primary" id="log-open">${doneLabel(s)}</button>`
+      : '<span class="muted small">Ton retour se saisit le jour de la séance.</span>'}
+      <button type="button" class="btn" id="edit-session">Changer</button>
+    </div>`;
+  view.querySelector('#log-open')?.addEventListener('click', () => logSheet(s));
+  view.querySelector('#edit-session').addEventListener('click', () => editSheet(s));
   view.querySelector('#replace-sport')?.addEventListener('click', () => sportSheet(s.date, { lockDate: true }));
   view.querySelector('#cancel-arb')?.addEventListener('click', () => {
     state.extraSports = (state.extraSports ?? []).filter((x) => x.date !== s.date);
@@ -116,32 +88,96 @@ export function renderSession(id) {
     toast('Arbitrage retiré : la séance de ce jour reprend sa place.');
     renderSession(id);
   });
-  view.querySelector('[data-move]')?.addEventListener('click', () => moveToToday(id));
-  view.querySelector('#unavail')?.addEventListener('click', () => unavailableSheet(s));
-  view.querySelector('#reprogram')?.addEventListener('click', () => reprogramSheet(s));
-  view.querySelector('#unskip')?.addEventListener('click', () => { delete state.log[id]; persist(); toast('Séance remise dans ton planning.'); renderSession(id); });
-  view.querySelector('#attach-garmin')?.addEventListener('click', () => attachActivitySheet(s));
-  view.querySelector('#postpone-strength')?.addEventListener('click', () => postponeStrengthSheet(s));
+  view.querySelector('#unskip')?.addEventListener('click', () => unskip(s));
   view.querySelector('#push-one')?.addEventListener('click', async (ev) => {
     ev.currentTarget.disabled = true;
     ev.currentTarget.textContent = 'Envoi…';
     try { await pushSession(s); toast('Séance envoyée : synchronise ta montre.'); } catch (ex) { toast(ex.message); }
     renderSession(id);
   });
-  view.querySelector('#replaced')?.addEventListener('click', () => {
-    const feel = form.querySelector('[name=feel]:checked')?.value;
-    if (!feel) { toast(`Indique ton ressenti sur le ${SPORTS[s.alt].label.toLowerCase()}.`); return; }
-    state.log[id] = { done: true, replacedBy: s.alt, feel, actualKm: 0, note: form.note.value.trim() || undefined, at: t, sportMin: readSportMin(form) };
-    persist();
-    toast(`${SPORTS[s.alt].label} enregistré.`);
-    history.back();
+}
+
+function unskip(s) {
+  delete state.log[s.id];
+  persist();
+  toast('Séance remise dans ton planning.');
+  route();
+}
+
+/** Feuille « Changer » : toutes les façons de modifier une séance, au même endroit (accueil et fiche). */
+export function editSheet(s) {
+  const t = today();
+  const e = state.log[s.id];
+  const isRun = !['strength', 'sport'].includes(s.type);
+  const rows = [
+    e?.done ? ['edit', 'Modifier mon retour', 'Ressenti, distance, douleur, note', 'log-open'] : null,
+    canMoveToToday(s, state.log, t) && !alreadyRan(t) ? ['today', 'La faire aujourd\'hui', 'Elle remplace ce qui est prévu', 'move-here'] : null,
+    !s.optional && s.date >= t && !e && s.type !== 'race' ? ['later', 'Pas dispo ce jour-là', 'La déplacer au meilleur jour de la semaine', 'unavail'] : null,
+    !s.optional && s.date < t && !e && isRun && s.type !== 'race' ? ['later', 'La reprogrammer', 'Je la ferai plus tard', 'reprogram'] : null,
+    s.type === 'strength' && !e?.done && !e?.skipped && s.date >= t ? ['later', 'Reporter à un autre jour', '', 'postpone-strength'] : null,
+    s.date === t && !e?.done && !alreadyRan(t) && !onPause(t) && painAdvice(state.plan, state.log, t, state.painResolvedAt)?.level !== 'stop' && movableToToday(state.plan, state.log, t).length
+      ? ['swap', 'Faire une autre séance aujourd\'hui', 'Choisir dans le plan', 'advance'] : null,
+    !['strength', 'race', 'test'].includes(s.type) ? [s.alt ?? 'referee', extraSportOn(s.date) ? 'Modifier le sport de ce jour' : 'Un autre sport à la place', 'Arbitrage, futsal, HIIT', 'replace-sport'] : null,
+    garminOn() && !s.optional && !['sport', 'strength', 'race'].includes(s.type) ? ['watch', e?.source === 'garmin' ? 'Changer l\'activité de ma montre' : 'Récupérer depuis ma montre', 'Rattacher une course déjà enregistrée', 'attach-garmin'] : null,
+    e?.skipped ? ['history', 'La remettre dans mon planning', '', 'unskip-row'] : s.date <= t ? ['skip', s.optional ? 'Pas cette fois' : 'Pas faite', 'Le plan en tiendra compte', 'skip'] : null,
+  ].filter(Boolean);
+  const go = {
+    'log-open': () => logSheet(s), 'move-here': () => moveToToday(s.id), unavail: () => unavailableSheet(s), reprogram: () => reprogramSheet(s),
+    'postpone-strength': () => postponeStrengthSheet(s), advance: advanceSheet, 'replace-sport': () => sportSheet(s.date, { lockDate: true }),
+    'attach-garmin': () => attachActivitySheet(s), 'unskip-row': () => unskip(s), skip: () => skipSession(s),
+  };
+  showSheet(`<h2>Modifier cette séance</h2><p class="muted">${esc(s.title)} · ${esc(dateShort(s.date))}</p>
+    <div class="rows">${rows.map(([icon, title, sub, id]) => actionRow({ icon, title, sub, attrs: `id="${id}"${id === 'move-here' ? ` data-move="${s.id}"` : ''}` })).join('')}</div>
+    <button class="btn ghost" data-close>Annuler</button>`, (sheet) => {
+    for (const [, , , id] of rows) sheet.querySelector(`#${id}`).addEventListener('click', () => { closeSheet(); go[id](); });
   });
-  view.querySelector('#skip')?.addEventListener('click', () => {
-    if (e.skipped) { delete state.log[id]; persist(); renderSession(id); return; }
-    // Sauter une séance clé (longue / dure) est rarement ce qu'on veut : on propose d'abord de la déplacer.
-    if (isKeySession(s) && !s.optional) { confirmSkipKey(s); return; }
-    markSkipped(s, e);
+}
+
+/** Feuille « C'est fait » : ressenti, distance, douleur, note, sans quitter l'écran. */
+export function logSheet(s) {
+  const e = state.log[s.id] ?? {};
+  const t = today();
+  const sportKind = sportOf(s);
+  showSheet(`<h2>Ton retour</h2><p class="muted">${esc(s.title)} · ${esc(dateShort(s.date))}</p>
+    <form id="log-form">
+      <div class="choices three">${[['easy', 'Facile'], ['ok', 'Correct'], ['hard', 'Dur']].map(([v, l]) => `<label class="choice small"><input type="radio" name="feel" value="${v}" ${e.feel === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
+      ${s.optional ? '' : painFields(e.pain)}
+      ${s.optional ? '' : `<label class="field inline">Distance réelle (km)<input type="number" inputmode="decimal" step="0.1" name="km" value="${e.actualKm ?? s.km}"></label>`}
+      ${sportKind ? `<label class="field inline">Durée ${sportKind === 'referee' ? 'de l\'arbitrage' : `du ${esc(SPORTS[sportKind].label.toLowerCase())}`} (min)<input type="number" inputmode="numeric" name="sportMin" min="0" max="300" value="${e.sportMin ?? ''}" placeholder="ex. 60"></label>` : ''}
+      <label class="field">Comment tu t'es senti ? <small class="muted">optionnel</small>
+        <textarea name="note" rows="2" maxlength="2000" placeholder="Jambes lourdes au départ puis ça s'est débloqué…">${esc(e.note ?? '')}</textarea></label>
+      <button type="submit" class="btn primary">${e.done && !e.replacedBy ? 'Mettre à jour' : doneLabel(s)}</button>
+      ${s.alt ? `<button type="button" class="btn" id="replaced">${sportIcon(s.alt)}&nbsp;${e.replacedBy ? `${SPORTS[s.alt].label} enregistré` : `J'ai fait du ${SPORTS[s.alt].label.toLowerCase()} à la place`}</button>` : ''}
+    </form>`, (sheet) => {
+    const form = sheet.querySelector('#log-form');
+    // Depuis la fiche, on revient d'où l'on vient ; depuis l'accueil, on reste sur place.
+    const leave = () => { closeSheet(); if (location.hash.startsWith('#/session/')) goBack(); else route(); };
+    form.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const feel = form.querySelector('[name=feel]:checked')?.value;
+      if (!feel) { toast('Indique ton ressenti : c\'est ce qui permet d\'adapter le plan.'); return; }
+      // Saisie à la main : pas de récap imposé, le mot du coach s'affiche sur l'accueil.
+      state.log[s.id] = { ...e, done: true, replacedBy: undefined, skipped: undefined, feel, recapShown: true, actualKm: s.optional ? undefined : Number(form.km.value) || s.km, note: form.note.value.trim() || undefined, at: t, pain: readPain(form) ?? e.pain, ...(s.optional ? { sportMin: readSportMin(form) } : {}) };
+      persist();
+      if (s.type === 'race') { closeSheet(); askRaceResult(s); }
+      else if (s.type === 'test') { closeSheet(); askTestResult(s); }
+      else { toast('Séance enregistrée'); analyzePending(); leave(); }
+    });
+    form.querySelector('#replaced')?.addEventListener('click', () => {
+      const feel = form.querySelector('[name=feel]:checked')?.value;
+      if (!feel) { toast(`Indique ton ressenti sur le ${SPORTS[s.alt].label.toLowerCase()}.`); return; }
+      state.log[s.id] = { done: true, replacedBy: s.alt, feel, actualKm: 0, note: form.note.value.trim() || undefined, at: t, sportMin: readSportMin(form) };
+      persist();
+      toast(`${SPORTS[s.alt].label} enregistré.`);
+      leave();
+    });
   });
+}
+
+/** « Pas faite » : une séance clé (longue / dure) demande confirmation, on propose d'abord de la déplacer. */
+export function skipSession(s) {
+  if (isKeySession(s) && !s.optional) { confirmSkipKey(s); return; }
+  markSkipped(s, state.log[s.id]);
 }
 
 /**
@@ -157,8 +193,8 @@ async function markSkipped(s, prev) {
     state.freeRuns = (state.freeRuns ?? []).filter((r) => r.id !== gid);
   }
   persist();
-  renderSession(s.id);
-  if (gid != null) { await syncActivities(true); renderSession(s.id); }
+  route();
+  if (gid != null) { await syncActivities(true); route(); }
 }
 
 /** Liste les courses récentes de la montre pour en attacher une manuellement à cette séance. */
@@ -246,7 +282,7 @@ export function painFields(pain) {
   return `<div class="pain-fields"><p class="field-label">Douleur</p>
     <div class="choices pain-levels">${Object.entries(PAIN_LEVELS).map(([v, l]) => `<label class="choice small"><input type="radio" name="painLevel" value="${v}" ${Number(v) === lvl ? 'checked' : ''}><span>${esc(l.split(' (')[0])}</span></label>`).join('')}</div>
     <label class="field pain-zone" ${lvl ? '' : 'hidden'}>Où ?<select name="painZone">${Object.entries(PAIN_ZONES).map(([k, l]) => `<option value="${k}" ${pain?.zone === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
-    <label class="field pain-zone" ${lvl ? '' : 'hidden'}>Détails <small class="muted">(optionnel · ton coach et ChatGPT en tiennent compte pour adapter)</small><textarea name="painDetail" rows="2" maxlength="800" placeholder="Ex. tiraillement mollet droit au départ, part après 10 min ; gêne genou en descente…">${esc(pain?.detail ?? '')}</textarea></label></div>`;
+    <label class="field pain-zone" ${lvl ? '' : 'hidden'}>Détails <small class="muted">optionnel · ton coach en tient compte</small><textarea name="painDetail" rows="2" maxlength="800" placeholder="Ex. tiraillement mollet droit au départ, part après 10 min ; gêne genou en descente…">${esc(pain?.detail ?? '')}</textarea></label></div>`;
 }
 
 /** Durée saisie pour un sport sans montre (minutes), ou undefined. */
