@@ -162,11 +162,35 @@ export function showSheet(html, onMount) {
   closeSheet();
   const wrap = document.createElement('div');
   wrap.className = 'sheet-backdrop';
-  wrap.innerHTML = `<div class="sheet" role="dialog" aria-modal="true">${html}</div>`;
-  // Fermer : à côté de la feuille, sur un bouton « data-close », ou en suivant un lien de l'app.
+  wrap.innerHTML = `<div class="sheet" role="dialog" aria-modal="true"><div class="sheet-top"><button type="button" class="sheet-x" data-close aria-label="Fermer">${ICONS.close}</button></div>${html}</div>`;
+  // Fermer : la croix, un glissement vers le bas, à côté de la feuille, un bouton « data-close », ou un lien de l'app.
   wrap.addEventListener('click', (e) => { if (e.target === wrap || e.target.closest('[data-close], a[href^="#"]')) closeSheet(); });
   document.body.append(wrap);
+  dragToClose(wrap.firstElementChild);
   onMount?.(wrap);
+}
+
+/** Tirer la feuille vers le bas la ferme (seulement quand son contenu est en haut, pour ne pas gêner le défilement). */
+function dragToClose(sheet) {
+  let y0 = null, dy = 0;
+  sheet.addEventListener('touchstart', (e) => {
+    dy = 0;
+    y0 = e.touches.length === 1 && sheet.scrollTop <= 0 && !e.target.closest('input[type=range], textarea') ? e.touches[0].clientY : null;
+  }, { passive: true });
+  sheet.addEventListener('touchmove', (e) => {
+    if (y0 == null) return;
+    dy = e.touches[0].clientY - y0;
+    if (dy <= 0) { sheet.style.transform = ''; if (sheet.scrollTop > 0) y0 = null; return; }
+    e.preventDefault();
+    sheet.style.transform = `translateY(${dy}px)`;
+  }, { passive: false });
+  const end = () => {
+    if (y0 == null) return;
+    y0 = null;
+    if (dy > 90) closeSheet(); else sheet.style.transform = '';
+  };
+  sheet.addEventListener('touchend', end);
+  sheet.addEventListener('touchcancel', () => { dy = 0; end(); });
 }
 
 export function closeSheet() {
