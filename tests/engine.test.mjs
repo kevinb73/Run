@@ -989,6 +989,24 @@ test('récap d\'un sport : effort décrit, ceinture qui capte mal signalée, pru
   const hr = { maxHr: 200, restHr: 60 };
   const ok = buildRecap(s, { durationSec: 3600, avgHr: 145, calories: 600 }, { hr }).conclusion.join(' ');
   assert.match(ok, /Futsal de 60 min/); assert.match(ok, /soutenu/); assert.doesNotMatch(ok, /mal capté/);
-  const low = buildRecap(s, { durationSec: 3600, avgHr: 90 }, { hr, next: { title: 'Footing', dateLabel: 'jeudi', tomorrow: true } }).conclusion.join(' ');
-  assert.match(low, /mal capté/); assert.match(low, /demain/);
+  const low = buildRecap(s, { durationSec: 3600, avgHr: 90, hrSuspect: true, garminLoad: 8, trainingLoad: 162 }, { hr, next: { title: 'Footing', dateLabel: 'jeudi', tomorrow: true } }).conclusion.join(' ');
+  assert.match(low, /mal capté/); assert.match(low, /162 au lieu de 8/); assert.match(low, /demain/);
+});
+
+test('cœur incohérent : charge recalculée avec durée et ressenti, valeur Garmin gardée, réversible', async () => {
+  const { checkLoads, hrSuspect, loadStatus } = await import('../app/js/engine/load.js');
+  const hr = { maxHr: 211, restHr: 60 };
+  const A = (id, type, min, avgHr, trainingLoad) => ({ id, date: '2026-12-30', type, durationSec: min * 60, avgHr, trainingLoad });
+  const st = { hr, known: { 1: 'fut', 2: 'run' }, log: { fut: { done: true, feel: 'ok' }, run: { done: true, feel: 'easy' } },
+    acts: { 1: A(1, 'soccer', 64.2, 90, 8.3), 2: A(2, 'running', 20, 142, 45), 3: A(3, 'walking', 30, 95, 5), 4: A(4, 'soccer', 5, 80, 1), 5: A(5, 'basketball', 90, 128, 110) } };
+  checkLoads(st);
+  assert.equal(st.acts[1].trainingLoad, 173, '64 min × 6 × 0,45'); assert.equal(st.acts[1].garminLoad, 8.3);
+  assert.deepEqual([2, 3, 4, 5].map((k) => st.acts[k].trainingLoad), [45, 5, 1, 110], 'course normale, marche, activité courte et arbitrage crédible : intacts');
+  checkLoads(st); assert.equal(st.acts[1].trainingLoad, 173, 'rejouable sans dériver'); assert.equal(st.acts[1].garminLoad, 8.3);
+  st.log.fut.feel = 'hard'; checkLoads(st); assert.equal(st.acts[1].trainingLoad, 231, 'suit le ressenti');
+  assert.ok(loadStatus(Object.values(st.acts), '2026-12-30', hr).acute > 390, 'la charge de la semaine en tient compte');
+  st.acts[1] = { ...st.acts[1], avgHr: 150 }; checkLoads(st);
+  assert.equal(st.acts[1].trainingLoad, 8.3, 'cœur redevenu crédible : valeur Garmin'); assert.equal(st.acts[1].hrSuspect, undefined);
+  assert.ok(hrSuspect(A(9, 'running', 20, 90), hr), 'vaut aussi pour une course');
+  assert.equal(hrSuspect(A(9, 'soccer', 60, 90), null), false, 'sans profil cardiaque, on ne juge pas');
 });

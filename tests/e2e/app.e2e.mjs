@@ -640,6 +640,23 @@ test('futsal capté par la montre : affiché sur l\'accueil avec ses chiffres et
   noErrors(p);
 });
 
+test('ceinture qui décroche au futsal : charge recalculée, et mise à jour quand on donne son ressenti', async () => {
+  const p = await newPage(env.browser, '2026-11-18T21:00:00');
+  await seed(p, { now: '2026-11-18T21:00:00', mutate: `
+    const w = st.plan.weeks[0]; w.sessions = w.sessions.filter((s) => s.date !== '2026-11-18');
+    w.sessions.push({ id: 'fut1', date: '2026-11-18', type: 'sport', sport: 'futsal', title: 'Futsal (si tu y vas)', optional: true, km: 0, min: 0, steps: [], description: '' });
+    st.hr = { maxHr: 200, restHr: 60 }; st.known = { 71: 'fut1' };
+    st.acts = { 71: { id: 71, date: '2026-11-18', type: 'soccer', durationSec: 3600, avgHr: 90, calories: 423, trainingLoad: 8 } };
+    st.log.fut1 = { done: true, durationSec: 3600, avgHr: 90, calories: 423, garminId: 71, source: 'garmin', at: '2026-11-18' };` });
+  await p.click('[data-feel="fut1:hard"]'); await p.waitForTimeout(200);
+  assert.equal((await stored(p)).acts[71].trainingLoad, 216, '60 min × 8 × 0,45');
+  await p.click('[data-tile=effort]'); await p.waitForTimeout(200);
+  assert.match(await p.locator('.sheet').innerText(), /423 kcal minimum/); await p.click('.sheet-x'); await p.waitForTimeout(400);
+  await p.click('.today a.btn[href="#/recap/fut1"]'); await p.waitForTimeout(200);
+  assert.match(await p.locator('#view').innerText(), /216 au lieu de 8/);
+  noErrors(p);
+});
+
 test('accueil : valider la séance du jour en 3 appuis, sans quitter l\'écran', async () => {
   const p = await newPage(env.browser, '2026-11-16T18:00:00');
   await seed(p, { now: '2026-11-16T18:00:00' });

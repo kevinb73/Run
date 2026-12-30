@@ -41,7 +41,7 @@ export function sportsDone(d) {
   const used = new Set();
   const make = (kind, a, e, s) => {
     const entry = { ...e, durationSec: a?.durationSec ?? e.durationSec ?? (e.sportMin ? e.sportMin * 60 : undefined), avgHr: a?.avgHr ?? e.avgHr, maxHr: a?.maxHr,
-      calories: a?.calories ?? e.calories, actualKm: a?.distanceKm || undefined, paceSecPerKm: undefined, trainingEffect: a?.trainingEffect, trainingLoad: a?.trainingLoad,
+      calories: a?.calories ?? e.calories, actualKm: a?.distanceKm || undefined, paceSecPerKm: undefined, trainingEffect: a?.trainingEffect, trainingLoad: a?.trainingLoad, hrSuspect: a?.hrSuspect, garminLoad: a?.garminLoad,
       source: a ? 'garmin' : e.source };
     return { kind, s, entry, label: SPORTS[kind]?.label ?? 'Sport', min: Math.round((entry.durationSec ?? 0) / 60), watch: entry.source === 'garmin',
       replaces: !!e.replacedBy, recapId: s ? s.id : `act-${a.id}` };
