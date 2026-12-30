@@ -5,13 +5,13 @@ import { loadStatus, manualActivities, extraSportActivities, muscuActivities, wa
 import { readinessAdvice, readinessNeedsRefresh, LEVEL_FR, HRV_FR } from '../engine/readiness.js';
 import { api } from '../garmin.js';
 import { buildRecap } from '../engine/recap.js';
-import { weeklySports } from '../engine/monthly.js';
+import { weeklyEffort } from '../engine/monthly.js';
 import { painAdvice } from '../engine/pain.js';
 import { daysBetween, addDays } from '../engine/dates.js';
 import { esc, pace, duration, dateLong, dateShort } from '../format.js';
 import { route } from '../app.js';
 import { bindCareBlocks, painBlock, pauseBlock } from '../care.js';
-import { VERDICT, allSessions, closeSheet, extraSportOn, findSession, frDates, garminOn, iconOf, isRunType, onPause, persist, showSheet, sportIcon, state, toast, today, view, weekOf } from '../core.js';
+import { DAY_SHORT, VERDICT, allSessions, closeSheet, extraSportOn, findSession, frDates, garminOn, iconOf, isRunType, onPause, persist, showSheet, sportIcon, state, toast, today, view, weekOf } from '../core.js';
 import { newCycle } from './onboarding.js';
 import { celebrationCard, bindCelebration } from '../achievements.js';
 import { proposalCards, bindProposals, fetchProposals } from '../proposals.js';
@@ -372,23 +372,26 @@ function weekHead(t) {
   return `<section class="card wk-summary wk-head${weekSummaryData(t)?.easeReason ? ' wk-ease' : ''}">${weekStrip(t)}<a class="wk-link" href="#/semaine">${weekCount(t) || 'Voir ma semaine'}</a></section>`;
 }
 
-// Carte « Tes sports cette semaine » : valorise ce que le futsal/arbitrage apportent (vraies calories
-// Garmin quand dispo), sans les compter comme des courses. Ne s'affiche que s'il y a eu un sport.
-export function weekSportsCard(t) {
+const EFFORT_LABEL = { run: 'Course', strength: 'Renforcement', muscu: 'Muscu', walk: 'Marche', other: 'Autre activité' };
+const EFFORT_ICON = { run: 'easy', walk: 'easy', other: 'progress' };
+
+/** Tout l'effort de la semaine en cours : courses, sports, renfo et muscu. */
+function weekEffort(t) {
   const week = currentWeek(state.plan, t);
-  if (!week) return '';
-  const ws = weeklySports(state, week.start, addDays(week.start, 7));
-  if (!ws.items.length) return '';
-  const rows = ws.items.map((i) => {
-    const label = SPORTS[i.kind]?.label ?? i.kind;
-    const tag = i.estimated ? '<span class="muted small">estimé</span>' : '<span class="muted small">mesuré</span>';
-    return `<div class="row between"><span>${sportIcon(i.kind)} ${esc(label)} · ${i.min} min</span><span>${i.kcal} kcal ${tag}</span></div>`;
-  }).join('');
+  return week && weeklyEffort(state, week.start, addDays(week.start, 7));
+}
+
+// Carte « Ta dépense cette semaine » : chaque séance (course comprise) avec ses vraies calories Garmin quand
+// elles existent, et le total. Le compteur de courses, lui, reste à part (weekCount).
+export function weekEffortCard(t) {
+  const w = weekEffort(t);
+  if (!w?.items.length) return '';
+  const rows = w.items.map((i) => `<div class="row between effort-row"><span>${sportIcon(EFFORT_ICON[i.kind] ?? i.kind)} ${esc(EFFORT_LABEL[i.kind] ?? SPORTS[i.kind]?.label ?? 'Sport')} <small class="muted">${DAY_SHORT[weekday(i.date)].toLowerCase()} · ${i.min} min</small></span><span>${i.kcal} kcal <small class="muted">${i.estimated ? 'estimé' : 'mesuré'}</small></span></div>`).join('');
   return `<section class="card">
-    <h2>Tes sports cette semaine</h2>
+    <h2>Ta dépense cette semaine</h2>
     ${rows}
-    <div class="row between" style="margin-top:.4rem"><strong>Total</strong><strong>${ws.totalKcal} kcal ≈ ${ws.grammes} g</strong></div>
-    <p class="muted small">Ces dépenses soutiennent ta perte de poids — et donc, indirectement, ton 10 km.${ws.anyEstimated ? ' « estimé » = sport noté sans montre.' : ''}</p>
+    <div class="row between effort-row total"><strong>Total</strong><strong>${num(w.totalKcal)} kcal ≈ ${w.grammes} g de gras</strong></div>
+    <p class="muted small">Depuis lundi, toutes activités comprises. C'est un ordre de grandeur, pas une perte de poids promise.${w.anyEstimated ? ' « estimé » = noté sans montre.' : ''}</p>
   </section>`;
 }
 
@@ -535,14 +538,13 @@ function tiles(t) {
       out.push(tile('load', 'gauge', 'Charge', l.ratio == null ? Math.round(l.acute) : num(l.ratio, 2), l.ratio == null ? 'sur 7 jours' : LOAD_LABELS[l.zone], l.zone === 'high' ? 'alert' : ''));
     }
   }
-  const week = currentWeek(state.plan, t);
-  const ws = week && weeklySports(state, week.start, addDays(week.start, 7));
-  if (ws?.items.length) out.push(tile('sports', 'hiit', 'Sports', `${ws.totalKcal}<i>kcal</i>`, `${ws.items.reduce((a, i) => a + i.min, 0)} min cette semaine`));
+  const w = weekEffort(t);
+  if (w?.items.length) out.push(tile('effort', 'hiit', 'Dépense', `${num(w.totalKcal)}<i>kcal</i>`, `${w.totalMin} min cette semaine`));
   return out.length ? `<div class="m-tiles n${out.length}">${out.join('')}</div>` : '';
 }
 
 function tileSheet(k, t) {
-  const body = { sleep: sleepBlock, load: loadBlock, sports: weekSportsCard }[k](t);
+  const body = { sleep: sleepBlock, load: loadBlock, effort: weekEffortCard }[k](t);
   showSheet(`${body}<button class="btn" data-close>Fermer</button>`);
 }
 

@@ -119,18 +119,17 @@ test('alerte « sport rapprochés » : nomme le vrai sport (futsal, pas arbitrag
   noErrors(p);
 });
 
-test('carte « Tes sports cette semaine » : affiche les vraies calories Garmin, pas une estimation', async () => {
+test('cartouche « Dépense » : total de toute la semaine, course de la veille comprise', async () => {
   const p = await newPage(env.browser);
   await seed(p, { now: '2026-11-18T18:00:00', mutate: `
-    st.acts = Object.assign(st.acts || {}, { 777: { id: 777, date: '2026-11-18', type: 'indoor_soccer', name: 'Futsal', durationSec: 4800, calories: 812 } });` });
-  assert.match(await p.locator('[data-tile=sports]').innerText(), /812/, 'les kcal se lisent sur l\'accueil sans ouvrir');
-  await p.click('[data-tile=sports]');
-  const card = p.locator('.sheet', { hasText: 'Tes sports cette semaine' });
+    st.acts = Object.assign(st.acts || {}, { 777: { id: 777, date: '2026-11-18', type: 'indoor_soccer', name: 'Futsal', durationSec: 4800, calories: 812 },
+      778: { id: 778, date: '2026-11-17', type: 'running', name: 'Footing', distanceKm: 2.1, durationSec: 1200, calories: 187 } });` });
+  assert.match((await p.locator('[data-tile=effort]').innerText()).replace(/\s/g, ''), /999kcal100mincettesemaine/, 'futsal + course, lisible sans ouvrir');
+  await p.click('[data-tile=effort]');
+  const card = p.locator('.sheet', { hasText: 'Ta dépense cette semaine' });
   await card.waitFor({ timeout: 2000 });
   const txt = await card.innerText();
-  assert.match(txt, /812 kcal/, 'affiche les vraies calories Garmin mesurées');
-  assert.match(txt, /mesuré/, 'les calories Garmin sont marquées « mesuré »');
-  assert.match(txt, /Futsal/i, 'le sport est nommé');
+  for (const re of [/Futsal/, /812 kcal/, /Course/, /187 kcal/, /999 kcal/, /mesuré/]) assert.match(txt, re);
   noErrors(p);
 });
 
