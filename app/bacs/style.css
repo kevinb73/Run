@@ -29,6 +29,7 @@ select { width: 100%; height: 48px; margin-top: 14px; padding: 0 12px; font: inh
 .rank { flex: 0 0 26px; font-size: 22px; font-stretch: 76%; font-weight: 750; font-variant-numeric: tabular-nums; }
 .note { color: var(--soft); font-size: 14.5px; margin-bottom: 10px; max-width: 60ch; } .note button { text-decoration: underline; text-underline-offset: 3px; color: var(--ink); min-height: 32px; } #list h2 + .note { margin-top: -2px; }
 .strip a { min-width: 0; } .must .strip a { flex-basis: 132px; } .must .t { margin-top: 8px; } .backbar [data-back] { margin-right: auto; } #who { display: flex; gap: 10px; } #who input { margin: 0; flex: 1; min-width: 0; } #who .btn { min-height: 52px; } #found { margin-top: 10px; }
+.how { margin-top: 16px; padding: 14px 16px 14px 34px; background: var(--fill); border-radius: 4px; font-size: 15px; } .how li + li { margin-top: 6px; } .how a { font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
 .gig { padding: 12px 0; border-bottom: 1px solid var(--line); align-items: center; } .gig time { flex: 0 0 44px; } .gig time b { display: block; font-size: 28px; font-stretch: 76%; font-weight: 750; line-height: 1; } .gig time span { font-size: 13px; color: var(--soft); }
 .gig .txt .t { white-space: normal; } .gig em { font-style: normal; font-weight: 600; color: var(--hot); display: block; } .pad { padding-inline: var(--pad); font-size: 14px; }
 

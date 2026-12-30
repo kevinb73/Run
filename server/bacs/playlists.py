@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 API = "https://api.deezer.com"
-TAILLE, PAR_ARTISTE = 30, 2
+DUREE, BLOC, PAR_ARTISTE = 4 * 3600, 3600, 3  # quatre heures : de quoi passer des titres sans tomber à court
 
 # tempo : (idéal, tolérance) en pulsations ramenées entre 70 et 140. Autres poids : de -1 (à éviter) à 1 (recherché).
 USAGES = [
@@ -36,8 +36,8 @@ def rangs(titres, cle):
     return {t["id"]: i / max(1, len(ordre) - 1) for i, t in enumerate(ordre)}
 
 
-def composer(titres, usage, deja=(), taille=TAILLE):
-    """Meilleurs titres pour un usage, deux par artiste au plus, jamais deux fois la même chanson."""
+def composer(titres, usage, deja=(), duree=DUREE):
+    """Meilleurs titres pour un usage, trois par artiste au plus, jamais deux fois la même chanson."""
     r = {c: rangs(titres, c) for c in ("energie", "pop", "net", "clair", "grave")}
     ideal, tol = usage["tempo"]
     def note(t):
@@ -51,25 +51,34 @@ def composer(titres, usage, deja=(), taille=TAILLE):
         nom = "".join(x for x in t["t"].split("(")[0].lower() if x.isalnum())
         if par.get(t["a"], 0) >= PAR_ARTISTE or nom in noms: continue
         par[t["a"]] = par.get(t["a"], 0) + 1; noms.add(nom); pris.append(t)
-        if len(pris) == taille: break
-    return ordonner(pris, usage["id"], r["energie"])
+        if sum(x["m"] for x in pris) >= duree: break
+    # Par blocs d'une heure, les meilleurs d'abord : on écoute rarement tout, le début doit être le plus réussi.
+    blocs, n = [[]], 0
+    for t in pris:
+        if n >= BLOC: blocs.append([]); n = 0
+        blocs[-1].append(t); n += t["m"]
+    out = []
+    for b in blocs: out += ordonner(b, usage["id"], r["energie"], out[-1:])
+    return out
 
 
-def ordonner(pris, usage, energie):
-    """Run : l'énergie monte. Soir : elle descend. Ailleurs : du plus fort au plus discret. Jamais deux fois de suite le même artiste."""
+def ordonner(pris, usage, energie, avant=()):
+    """Dans un bloc : l'énergie monte (run), descend (soir), ou l'on suit la note. Autant que possible, jamais deux fois de suite le même artiste."""
     if usage == "run": pris = sorted(pris, key=lambda t: energie[t["id"]])
     if usage == "nuit": pris = sorted(pris, key=lambda t: -energie[t["id"]])
-    reste, out = list(pris), []
+    reste, out, avant = list(pris), [], list(avant)
     while reste:
-        i = next((i for i, t in enumerate(reste) if not out or t["a"] != out[-1]["a"]), 0)
+        i = next((i for i, t in enumerate(reste) if t["a"] not in [x["a"] for x in (avant + out)[-1:]]), 0)
         out.append(reste.pop(i))
     return out
 
 
 def meler(a, b):
-    out = []
-    for i in range(max(len(a), len(b))): out += a[i:i + 1] + b[i:i + 1]
-    return out[:TAILLE]
+    out, n = [], 0
+    for i in range(max(len(a), len(b))):
+        for t in a[i:i + 1] + b[i:i + 1]:
+            if n < DUREE: out.append(t); n += t["m"]
+    return out
 
 
 def get(url, brut=False):
@@ -109,7 +118,7 @@ def main(dossier, maxi):
     artistes, connu = lire("robot.json")["artistes"], lire("analyse.json")
     lot = {}
     for cat in ("rap", "reggaeton"):
-        tetes = sorted((i for i in artistes if artistes[i]["c"] == cat), key=lambda i: -artistes[i]["g"])[:130]
+        tetes = sorted((i for i in artistes if artistes[i]["c"] == cat), key=lambda i: -artistes[i]["g"])[:260]
         vus = {}
         with ThreadPoolExecutor(4) as ex:  # sous la limite de Deezer (50 requêtes par 5 s)
             for i, rep in zip(tetes, ex.map(lambda i: (time.sleep(.45), get(f"{API}/artist/{i}/top?limit=15"))[1], tetes)):
@@ -139,10 +148,10 @@ def main(dossier, maxi):
         v["mix"] = meler(v["rap"], v["reggaeton"])
         listes.append(dict(id=u["id"], nom=u["nom"], desc=u["desc"], versions={
             k: dict(deezer=liens.get(f"{u['id']}-{k}"), titres=[{x: t[x] for x in ("id", "t", "an", "alb", "i", "m", "bpm")} for t in v[k]]) for k in ("mix", "rap", "reggaeton")}))
-        print(u["nom"], ":", "; ".join(f"{t['an'].split(',')[0]} – {t['t']} ({t['bpm']:.0f})" for t in v["mix"][:8]))
+        print(u["nom"], {k: f"{len(x)} titres, {sum(t['m'] for t in x) / 3600:.1f} h" for k, x in v.items()}, ":", "; ".join(f"{t['an'].split(',')[0]} – {t['t']} ({t['bpm']:.0f})" for t in v["mix"][:8]))
     (d / "analyse.json").write_text(json.dumps(connu))
     (d / "playlists.json").write_text(json.dumps(dict(maj=datetime.now(timezone.utc).isoformat(), listes=listes), ensure_ascii=False))
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 800)
+    main(sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 1600)

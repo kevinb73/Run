@@ -216,7 +216,7 @@ function pagePlaylist(id) {
     if (!l) return view.innerHTML = backBar() + empty('Playlist introuvable', 'Elle a peut-être changé de nom.');
     const v = l.versions[prefs.mix], ts = v.titres;
     view.innerHTML = `${backBar()}<article class="sheet"><div class="side">${mosaic(ts, 500)}</div><div class="body"><h1>${esc(l.nom)}</h1><p class="facts">${esc(l.desc)}<br>${total(ts)}</p>
-      <div class="acts">${v.deezer ? `<a class="btn main" href="${deezer('playlist', Number(v.deezer))}" target="_blank" rel="noopener">Lancer sur Deezer</a>` : `<button class="btn main" data-copy="${esc(id)}">Copier la liste</button>`}</div>${mixTabs()}
+      <div class="acts">${v.deezer ? `<a class="btn main" href="${deezer('playlist', Number(v.deezer))}" target="_blank" rel="noopener">Lancer sur Deezer</a>` : `<button class="btn main" data-copy="${esc(id)}">Copier la liste</button>`}</div><div id="how"></div>${mixTabs()}
       <ol class="tracks mixed">${ts.map((t) => `<li><button class="tr" data-track="${t.id}" data-alb="${t.alb}" data-title="${esc(t.t)}" data-artist="${esc(t.an)}"><span class="pc">${img(cover(t, 250), 'cover')}<i>${icon('play')}</i></span><span class="two"><span class="t">${esc(t.t)}</span><span class="a">${esc(t.an)}</span></span></button><a class="dz" href="${deezer('track', t.id)}" target="_blank" rel="noopener" aria-label="Ouvrir ${esc(t.t)} sur Deezer">Deezer</a></li>`).join('')}</ol></div></article>`;
   });
 }
@@ -306,7 +306,10 @@ document.addEventListener('click', async (e) => {
   else if (d.mix) { prefs.mix = d.mix; savePrefs(); const y = scrollY; route(true); scrollTo(0, y); }
   else if (d.copy) {
     const text = lists.listes.find((l) => l.id === d.copy).versions[prefs.mix].titres.map((t) => `${t.an.split(', ')[0]} - ${t.t}`).join('\n');
-    navigator.clipboard?.writeText(text).then(() => toast('Liste copiée, prête à importer.'), () => toast('Copie impossible.'));
+    navigator.clipboard?.writeText(text).then(() => {
+      toast('Liste copiée.');
+      if ($('#how')) $('#how').innerHTML = `<ol class="how"><li>Ouvre <a href="https://www.tunemymusic.com/fr/transfer/freetext-to-deezer" target="_blank" rel="noopener">TuneMyMusic</a>, un site indépendant qui crée la playlist sur ton compte.</li><li>Colle la liste dans la zone de texte.</li><li>Choisis Deezer, connecte-toi et lance le transfert.</li></ol>`;
+    }, () => toast('Copie impossible.'));
   }
   else if (d.track) { const r = releaseOf(d.of); listen({ id: Number(d.track), title: d.title, artist: r.an[0], album: r }); }
   else if ('toggle' in d) { if (now.track) listen(now.track); }
