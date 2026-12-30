@@ -4,6 +4,7 @@
 
 import { predictTime } from './engine/vdot.js';
 import { addDays } from './engine/dates.js';
+import { bonusRunIds, coreKm } from './engine/runs.js';
 import { loadStatus, loadTrend, manualActivities, LOAD_LABELS } from './engine/load.js';
 import { esc, duration, pace, dateShort } from './format.js';
 
@@ -98,13 +99,14 @@ export function progressData(state, today) {
     const done = w.sessions.filter((s) => state.log[s.id]?.done && !s.optional && !state.log[s.id]?.replacedBy)
       .reduce((a, s) => a + (state.log[s.id].actualKm ?? s.km), 0)
       + free.filter((r) => r.date >= w.start && r.date < end).reduce((a, r) => a + r.distanceKm, 0);
-    return { n: w.index + 1, planned: w.volumeKm, done };
+    return { n: w.index + 1, planned: coreKm(w, state.log, today), done };
   });
 
   // 4. Chiffres clés
   const tests = sessions.filter((s) => s.type === 'test' && state.log[s.id]?.testDistanceM)
     .map((s) => ({ date: s.date, vma: state.log[s.id].testDistanceM / 100 }));
-  const past = sessions.filter((s) => s.date < today && !s.optional && s.type !== 'race');
+  const bonus = bonusRunIds(plan, state.log, today);
+  const past = sessions.filter((s) => s.date < today && !s.optional && s.type !== 'race' && !bonus.has(s.id));
   const doneCount = past.filter((s) => state.log[s.id]?.done).length;
   const totalKm = volume.reduce((a, r) => a + r.done, 0);
 

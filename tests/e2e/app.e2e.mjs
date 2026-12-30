@@ -673,11 +673,41 @@ test('accueil : valider la séance du jour en 3 appuis, sans quitter l\'écran',
 
 test('séance manquée : tranchée depuis l\'accueil, sans ouvrir la fiche', async () => {
   const p = await newPage(env.browser, '2026-11-17T18:00:00');
+  // Une seule course manquée : les 2 autres suffisent à l'objectif, l'app ne demande rien.
   await seed(p, { now: '2026-11-17T18:00:00' });
   const run = (await stored(p)).plan.weeks[0].sessions.find((s) => s.date === '2026-11-16' && s.type !== 'strength');
+  assert.equal(await p.locator('[data-skip]').count(), 0);
+  // Deux courses passées sans retour : il en manque une pour l'objectif, on demande.
+  await seed(p, { now: '2026-11-20T18:00:00' });
   await p.click(`[data-skip="${run.id}"]`); await p.waitForTimeout(300);
   assert.ok((await stored(p)).log[run.id]?.skipped);
   assert.equal(await p.locator(`[data-skip="${run.id}"]`).count(), 0);
+  noErrors(p);
+});
+
+test('objectif 2 courses : la 3e est facultative partout, sans reproche', async () => {
+  const p = await newPage(env.browser, '2026-11-17T21:00:00');
+  await seed(p, { now: '2026-11-17T21:00:00', mutate: `
+    const run = st.plan.weeks[0].sessions.find((s) => s.date === '2026-11-16' && s.type !== 'strength');
+    st.log[run.id] = { done: true, feel: 'ok', actualKm: 3, recapShown: true, at: '2026-11-16' };
+    st.acts = { 71: { id: 71, date: '2026-11-17', type: 'soccer', durationSec: 3600, calories: 500 } };` });
+  const { sessions } = (await stored(p)).plan.weeks[0];
+  const [, second, long] = sessions.filter((s) => !s.optional && !['strength', 'sport'].includes(s.type));
+  assert.equal(long.type, 'long');
+  let txt = await p.locator('#view').innerText();
+  assert.match(txt, /Courses 1\/2/); assert.match(txt, /la 3e est facultative/);
+  assert.match(txt, /Course facultative\. Tu as déjà fait un autre sport/, 'prochaine séance signalée comme facultative');
+  await p.evaluate((id) => { location.hash = `#/session/${id}`; }, second.id); await p.waitForTimeout(300);
+  assert.match(await p.locator('#view').innerText(), /Course facultative/);
+  await p.evaluate((id) => { location.hash = `#/session/${id}`; }, long.id); await p.waitForTimeout(300);
+  assert.doesNotMatch(await p.locator('#view').innerText(), /facultative/, 'la sortie longue compte');
+  // Sortie longue faite, 2e footing laissé de côté : objectif atteint, rien à justifier.
+  await p.evaluate((id) => { const st = JSON.parse(localStorage.getItem('run-coach:v1')); st.log[id] = { done: true, feel: 'ok', actualKm: 4, recapShown: true, at: '2026-11-22' };
+    localStorage.setItem('run-coach:v1', JSON.stringify(st)); localStorage.setItem('__now', '2026-11-22T20:00:00'); location.hash = '#/'; }, long.id);
+  await p.reload(); await p.waitForTimeout(500);
+  txt = await p.locator('#view').innerText();
+  assert.match(txt, /Courses 2\/2/); assert.match(txt, /Objectif de la semaine atteint/);
+  assert.doesNotMatch(txt, /sans retour/);
   noErrors(p);
 });
 

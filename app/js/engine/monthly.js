@@ -7,6 +7,7 @@
 import { todayISO } from './dates.js';
 import { kcalFactor, latestWeightKg } from './weight.js';
 import { watchSportKind } from './load.js';
+import { bonusRunIds } from './runs.js';
 
 const SOCCER = /soccer|football|futsal/i;
 const STRENGTH = /strength|fitness_equipment/i;
@@ -78,7 +79,8 @@ export function monthlyReport(st, month, today = todayISO()) {
 
   // 3. Régularité : courses prévues (passées) vs faites ; renfo fait vs proposé
   const past = sessions.filter((s) => inMonth(s.date) && s.date <= today);
-  const plannedRuns = past.filter((s) => !s.optional && s.type !== 'strength');
+  const bonus = st.plan ? bonusRunIds(st.plan, st.log, today) : new Set();
+  const plannedRuns = past.filter((s) => !s.optional && s.type !== 'strength' && !bonus.has(s.id));
   r.regularity = { planned: plannedRuns.length, done: plannedRuns.filter((s) => st.log?.[s.id]?.done).length };
   r.strengthPlanned = past.filter((s) => s.type === 'strength').length;
 

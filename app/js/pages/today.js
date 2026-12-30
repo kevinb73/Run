@@ -5,13 +5,14 @@ import { loadStatus, manualActivities, extraSportActivities, muscuActivities, wa
 import { readinessAdvice, readinessNeedsRefresh, LEVEL_FR, HRV_FR } from '../engine/readiness.js';
 import { api } from '../garmin.js';
 import { buildRecap } from '../engine/recap.js';
+import { bonusRunIds, coreKm, splitRuns } from '../engine/runs.js';
 import { weeklyEffort } from '../engine/monthly.js';
 import { painAdvice } from '../engine/pain.js';
 import { daysBetween, addDays } from '../engine/dates.js';
 import { esc, pace, duration, dateLong, dateShort } from '../format.js';
 import { route } from '../app.js';
 import { bindCareBlocks, painBlock, pauseBlock } from '../care.js';
-import { DAY_SHORT, VERDICT, allSessions, closeSheet, extraSportOn, findSession, frDates, garminOn, iconOf, isRunType, onPause, persist, showSheet, sportIcon, state, toast, today, view, weekOf } from '../core.js';
+import { DAY_SHORT, VERDICT, allSessions, bonusNote, isBonusRun, runDone, sportOn, closeSheet, extraSportOn, findSession, frDates, garminOn, iconOf, isRunType, onPause, persist, showSheet, sportIcon, state, toast, today, view, weekOf } from '../core.js';
 import { newCycle } from './onboarding.js';
 import { celebrationCard, bindCelebration } from '../achievements.js';
 import { proposalCards, bindProposals, fetchProposals } from '../proposals.js';
@@ -158,6 +159,7 @@ export function nextCard(s, t, canMove, bonusOk) {
     <p class="eyebrow">Prochaine séance · ${esc(dateShort(s.date))}</p>
     <a class="next-link" href="#/session/${s.id}"><span class="icon">${iconOf(s)}</span><span><strong>${esc(s.title)}</strong>
       <small class="muted">${num(s.km)} km · ${Math.round(s.min)} min${['easy', 'long'].includes(s.type) && E ? ` · ${pace(E[0])}–${pace(E[1])}/km` : ''}</small></span><span class="row-end">${ICONS.next}</span></a>
+    ${isBonusRun(s) ? `<p class="muted small">${bonusNote(s)}</p>` : ''}
     ${canMove || bonusOk ? `<div class="hero-actions">
       ${canMove ? `<button class="btn" data-move="${s.id}">La faire aujourd'hui</button>` : ''}
       ${bonusOk ? '<button class="btn" id="add-bonus">Footing en plus</button>' : ''}</div>` : ''}
@@ -178,6 +180,7 @@ export function todayHero(s, t) {
       <div class="today-stats"><div><b>${num(s.km)}</b><span>km</span></div><div><b>${Math.round(s.min)}</b><span>min</span></div>${paceStat}</div>
       <span class="more-link">Voir le détail ${ICONS.next}</span>
     </a>
+    ${isBonusRun(s) ? `<p class="muted today-alt">${bonusNote(s)}</p>` : ''}
     ${formNote(t, s)}
     ${s.alt ? `<p class="muted today-alt">ou ${sportIcon(s.alt)} ${esc(SPORTS[s.alt].label.toLowerCase())} si tu y vas</p>` : ''}
     <div class="hero-actions"><button class="btn primary" data-log="${s.id}">C'est fait</button><button class="btn" data-edit="${s.id}">Changer</button></div>
@@ -289,9 +292,10 @@ export function weekSummaryData(t) {
   if (!week) return null;
   const start = week.start;
   const end = addDays(start, 7);
-  const sportOn = (d) => watchSports(state.acts).some((w) => w.date === d) || !!(extraSportOn(d)?.done);
   const runsAll = week.sessions.filter((s) => !s.optional && isRunType(s));
-  const runsDone = runsAll.filter((s) => state.log[s.id]?.done || sportOn(s.date)).length;
+  const { core, bonus } = splitRuns(week, state.log, t, runDone); // objectif : 2 courses, la 3e en bonus
+  const runsDone = core.filter(runDone).length;
+  const extraDone = bonus.filter(runDone).length;
   const runDates = new Set(runsAll.map((s) => s.date));
   const sportBonus = Array.from({ length: 7 }, (_, i) => addDays(start, i)).filter((d) => sportOn(d) && !runDates.has(d)).length;
   const muscuDone = (state.muscu?.log ?? []).filter((x) => x.done && x.date >= start && x.date < end).length;
@@ -302,21 +306,21 @@ export function weekSummaryData(t) {
     : (load.enoughData && (load.zone === 'high' || load.zone === 'elevated'))
       ? 'ta charge est élevée cette semaine'
       : week.recovery ? 'c\'est une semaine allégée, l\'objectif est de récupérer' : null;
-  return { runsDone, runsTarget: runsAll.length, sportBonus, muscuDone, easeReason };
+  return { runsDone, runsTarget: core.length, extraDone, extraLeft: bonus.some((s) => isBonusRun(s) && !state.log[s.id]?.skipped && s.date >= t), sportBonus, muscuDone, easeReason };
 }
 
 /** Texte du compteur (sans cadre) : réutilisé sous les 7 pastilles de l'accueil et dans la vue semaine. */
 function weekCount(t) {
   const d = weekSummaryData(t);
   if (!d) return '';
-  const { runsDone, runsTarget, sportBonus, muscuDone, easeReason } = d;
+  const { runsDone, runsTarget, extraDone, extraLeft, sportBonus, muscuDone, easeReason } = d;
   const left = runsTarget - runsDone;
   let note;
-  if (left <= 0) note = easeReason ? `Tes courses sont faites — et n'en rajoute surtout pas : ${easeReason}.` : 'Toutes tes courses sont faites, bravo !';
+  if (left <= 0) note = easeReason ? `Tes courses sont faites — et n'en rajoute surtout pas : ${easeReason}.` : extraLeft ? `Objectif de la semaine atteint. ${sportBonus ? 'Avec ton sport en plus, tu peux laisser la 3e course de côté.' : 'La 3e course est un bonus, seulement si tu es frais.'}` : 'Objectif de la semaine atteint, bravo !';
   else if (easeReason) note = `Tu es à ${runsDone}/${runsTarget}, et c'est très bien comme ça : ${easeReason}. La ou les courses restantes ne sont pas une obligation cette semaine.`;
-  else note = `Plus que ${left} course${left > 1 ? 's' : ''} cette semaine.`;
+  else note = `Encore ${left} course${left > 1 ? 's' : ''} pour ton objectif de la semaine${extraLeft ? ', la 3e est facultative' : ''}.`;
   const km = weekKm(t);
-  return `<p class="wk-count"><strong>Courses ${runsDone}/${runsTarget}</strong>${km ? ` · ${num(km.done)} / ${num(km.planned)} km` : ''}${sportBonus ? ` · <strong>+${sportBonus} sport bonus</strong>` : ''}${muscuDone ? ` · ${muscuDone} muscu` : ''}</p>
+  return `<p class="wk-count"><strong>Courses ${runsDone}/${runsTarget}</strong>${extraDone ? ` · <strong>+${extraDone} en bonus</strong>` : ''}${km ? ` · ${num(km.done)} / ${num(km.planned)} km` : ''}${sportBonus ? ` · <strong>+${sportBonus} sport bonus</strong>` : ''}${muscuDone ? ` · ${muscuDone} muscu` : ''}</p>
     ${km ? `<div class="meter"><div style="width:${Math.min(100, (km.done / km.planned) * 100)}%"></div></div>` : ''}
     <p class="muted small">${note}${sportBonus && !easeReason ? ' Le sport (futsal, arbitrage) est compté en bonus, pas comme une course.' : ''}</p>`;
 }
@@ -328,7 +332,7 @@ function weekKm(t) {
   const end = addDays(week.start, 7);
   const done = week.sessions.filter((s) => !s.optional && state.log[s.id]?.done).reduce((a, s) => a + (state.log[s.id].actualKm ?? s.km ?? 0), 0)
     + state.freeRuns.filter((r) => r.date >= week.start && r.date < end).reduce((a, r) => a + r.distanceKm, 0);
-  return { done, planned: week.volumeKm };
+  return { done, planned: coreKm(week, state.log, t, runDone) };
 }
 
 export function weekCountCard(t) {
@@ -402,8 +406,11 @@ export function renderToday() {
   const upcoming = allSessions().filter((s) => s.date >= t && !s.optional && !state.log[s.id]?.done && !state.log[s.id]?.skipped && !extraSportOn(s.date));
   const next = upcoming[0];
   const week = currentWeek(p, t);
-  const makeup = missedKeySession(p, state.log, t, state.extraSports);
-  const missed = allSessions().filter((s) => s.date < t && !s.optional && !state.log[s.id] && s.id !== makeup?.id && !extraSportOn(s.date)).slice(-3);
+  const bonusIds = bonusRunIds(p, state.log, t, runDone);
+  // Objectif atteint sans elle : une course facultative non faite n'est ni à rattraper, ni à justifier.
+  const missedKey = missedKeySession(p, state.log, t, state.extraSports);
+  const makeup = missedKey && !bonusIds.has(missedKey.id) ? missedKey : null;
+  const missed = allSessions().filter((s) => s.date < t && !s.optional && !state.log[s.id] && s.id !== makeup?.id && !bonusIds.has(s.id) && !extraSportOn(s.date)).slice(-3);
 
   const fitness = p.mode === 'fitness';
   const goal = fitness

@@ -5,6 +5,7 @@
 // et le meilleur 5 km n'est estimé (allure moyenne × 5) que sur une sortie d'au moins 5 km.
 
 import { addDays, todayISO } from './dates.js';
+import { splitRuns } from './runs.js';
 
 const RUN = /running/i;
 const WALK_PACE = 630; // au-delà de 10'30/km en moyenne, c'est surtout de la marche
@@ -50,7 +51,7 @@ export const MILESTONES = [
 export const TOTAL_MILESTONES = [50, 100, 250, 500, 1000];
 
 /**
- * Semaines régulières consécutives : toutes les courses prévues faites (ou remplacées par le sport).
+ * Semaines régulières consécutives : l'objectif de courses est tenu (ou remplacé par le sport), la 3e est facultative.
  * La semaine en cours compte dès qu'elle est complète ; une semaine sans course prévue ne casse pas la série.
  */
 export function streak(st, today = todayISO()) {
@@ -58,7 +59,7 @@ export function streak(st, today = todayISO()) {
   let current = 0, best = 0, run = 0;
   for (const w of st.plan.weeks) {
     const end = addDays(w.start, 6);
-    const runs = w.sessions.filter((s) => !s.optional && s.type !== 'strength');
+    const runs = splitRuns(w, st.log, today).core;
     if (!runs.length) continue;
     const ok = runs.every((s) => st.log?.[s.id]?.done);
     if (end >= today && !ok) break; // semaine en cours pas encore complète : ne casse pas la série
