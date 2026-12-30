@@ -1,7 +1,7 @@
 // Extraits de 30 secondes. Leurs adresses expirent : on les demande à Deezer au moment de l'écoute.
 // L'API n'autorise pas les appels directs d'un site (CORS) mais propose le JSONP, prévu pour cet usage.
 let n = 0;
-function jsonp(path) {
+export function jsonp(path) {
   return new Promise((ok, ko) => {
     const cb = `__dz${++n}`, s = document.createElement('script');
     const end = (f, v) => { clearTimeout(t); globalThis[cb] = () => {}; s.remove(); f(v); };

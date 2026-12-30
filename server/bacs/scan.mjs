@@ -126,7 +126,9 @@ await each(Object.keys(A), async (id) => {
 const titres = {};
 const month = async (m) => titres[m] ??= await load(join(dir, 'titres', `${m}.json`), {});
 const seen = now.toISOString().slice(0, 16) + 'Z';
-const refresh = base.sorties.filter((r) => r.d > today); // pas encore sorties : la date et les titres peuvent changer
+// À relire : ce qui n'est pas encore sorti (date et titres peuvent changer) et le dernier mois (la popularité évolue).
+const recent = new Date(now - 32 * 864e5).toISOString().slice(0, 10);
+const refresh = base.sorties.filter((r) => r.d >= recent && A[r.a[0]]);
 const addAlbum = async (id) => {
   const al = await dz(`/album/${id}`);
   if (al === undefined) return;

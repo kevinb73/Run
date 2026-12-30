@@ -50,6 +50,7 @@ selon le rythme (tranquille, équilibré, cadencé) et la part de lieux peu tour
 - `.github/workflows/bacs.yml` : relevé toutes les 3 heures, et autour de minuit la nuit de jeudi à vendredi. La base est publiée sur la branche `bacs-donnees` ; `app/bacs/donnees/` est la copie de départ et de secours.
 - `server/bacs/playlists.py` : playlists par usage (run, road trip, apéro, muscu, tard le soir). Tempo et énergie mesurés sur les extraits, popularité donnée par Deezer. `playlists-deezer.json` : lien vers une playlist Deezer existante, par exemple `{"run-mix": "123456"}`.
 - `server/bacs/concerts.mjs` : concerts en France des artistes suivis, avec lien de billetterie (API officielle Ticketmaster). Demande une clé gratuite, rangée dans le secret GitHub `TICKETMASTER_KEY` ; sans clé, l'étape est ignorée.
+- « À ne pas rater » : sorties de la semaine des artistes suivis et des artistes à plus d'un million de fans (`GROS` dans `js/base.js`). « Top du mois » : popularité Deezer, relue à chaque passage pendant 30 jours. L'onglet Concerts reste caché tant qu'aucune date n'est relevée.
 - Un artiste manque ? L'ajouter à `artistes.json`. Homonyme : `Nom#identifiantDeezer`. Hors sujet : son nom ou son identifiant dans `exclus`.
 
 ## Installer sur iPhone

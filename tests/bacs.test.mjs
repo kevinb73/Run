@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
-import { norm, pickArtist, kindOf, judge, dedupe, validDate } from '../server/bacs/regles.mjs';
+import { norm, pickArtist, kindOf, popularity, judge, dedupe, validDate } from '../server/bacs/regles.mjs';
 import { toConcert, uniques, ville } from '../server/bacs/concerts.mjs';
 import { dayTitle, span, clock } from '../app/bacs/js/dates.js';
 
@@ -35,6 +35,10 @@ test('doublons : une seule fiche, version explicite', () => {
   const out = dedupe([r({}), r({ id: 2, x: 1, s: 'c' }), r({ id: 3, d: '2026-05-01' }), r({ id: 4, k: 'single' })]);
   assert.deepEqual(out.map((x) => x.id).sort(), [2, 3, 4]);
   assert.equal(out.find((x) => x.id === 2).s, 'b');
+});
+test('popularité : trois meilleurs titres, rien tant que Deezer n\'a pas de recul', () => {
+  assert.equal(popularity([{ rank: 900000 }, { rank: 600000 }, { rank: 300000 }, { rank: 1 }]), 600000);
+  assert.equal(popularity([{ rank: 100000 }, { rank: 100000 }]), undefined); assert.equal(popularity([]), undefined);
 });
 test('dates en français', () => {
   assert.equal(validDate('0000-00-00'), false);

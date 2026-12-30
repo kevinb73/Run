@@ -11,7 +11,7 @@ const ROOT = resolve(import.meta.dirname, '../../app');
 const TYPE = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml' };
 
 const day = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-const rel = (id, t, a, an, n, k, c, s = '2020-01-01T00:00Z') => ({ id, t, a, an, d: day(n), k, c, i: 'c'.repeat(32), n: k === 'single' ? 1 : 3, m: 540, l: 'Label', s });
+const rel = (id, t, a, an, n, k, c, s = '2020-01-01T00:00Z') => ({ id, t, a, an, d: day(n), k, c, p: id * 100001, i: 'c'.repeat(32), n: k === 'single' ? 1 : 3, m: 540, l: 'Label', s });
 const sorties = [
   rel(1, 'À venir <b>', [10], ['Ninho'], 9, 'album', 'rap'), rel(2, 'Disque du jour', [10], ['Ninho'], 0, 'album', 'rap', new Date().toISOString()),
   rel(3, 'Le single', [10, 77], ['Ninho', 'Invité'], -1, 'single', 'rap'), rel(4, 'Fuego', [20], ['KAROL G'], -2, 'album', 'reggaeton'), rel(5, 'Deuxième', [11], ['Été 92'], -2, 'album', 'rap')];
@@ -36,19 +36,26 @@ test('de l\'accueil à Deezer : catégories, album, extrait, suivi, recherche', 
     await ctx.route(/raw\.githubusercontent\.com/, (r) => { const u = r.request().url(); r.fulfill({ headers: cors, json: u.endsWith('sorties.json') ? base : u.endsWith('concerts.json') ? concerts : u.endsWith('playlists.json') ? playlists : { 2: titles } }); });
     await ctx.route(/dzcdn\.net\/images/, (r) => r.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>' }));
     await ctx.route(/preview\.test/, (r) => r.fulfill({ contentType: 'audio/wav', body: wav }));
-    await ctx.route(/api\.deezer\.com/, (r) => { const u = new URL(r.request().url()); const id = u.pathname.split('/')[2]; r.fulfill({ contentType: 'text/javascript', body: `${u.searchParams.get('callback')}(${JSON.stringify({ data: id === '2' ? titles.map(([i]) => ({ id: i, preview: `https://preview.test/${i}.wav` })) : [{ id: 1, preview: '' }] })})` }); });
+    await ctx.route(/api\.deezer\.com/, (r) => { const u = new URL(r.request().url()); const id = u.pathname.split('/')[2]; const user = u.pathname === '/search/user' ? { data: [{ id: 555, name: 'Kev <i>' }] } : u.pathname === '/user/555/artists' ? { data: [{ id: 10 }, { id: 20 }, { id: 9999 }] } : null;
+      if (user) return r.fulfill({ contentType: 'text/javascript', body: `${u.searchParams.get('callback')}(${JSON.stringify(user)})` });
+      r.fulfill({ contentType: 'text/javascript', body: `${u.searchParams.get('callback')}(${JSON.stringify({ data: id === '2' ? titles.map(([i]) => ({ id: i, preview: `https://preview.test/${i}.wav` })) : [{ id: 1, preview: '' }] })})` }); });
     await ctx.addInitScript(() => { if (!localStorage.bacs) localStorage.bacs = JSON.stringify({ visite: '2025-01-01T00:00Z' }); });
     const p = await ctx.newPage(); const errors = []; p.on('pageerror', (e) => errors.push(e.message));
     await p.goto(`http://localhost:${srv.address().port}/bacs/`);
 
     await p.getByRole('heading', { name: 'À venir', exact: true }).waitFor();
     assert.equal(await p.locator('#list .card').count(), 2, 'albums rap déjà sortis');
+    assert.deepEqual(await p.locator('.must .t').allInnerTexts(), ['Disque du jour', 'Le single'], 'gros noms de la semaine, sans l\'artiste peu connu');
     assert.equal(await p.locator('.neuf').count(), 1, 'une seule nouveauté depuis la dernière visite');
     assert.equal(await p.locator('#view b b').count(), 0, 'les titres sont échappés');
     await p.getByRole('link', { name: 'Reggaeton' }).click();
     await p.locator('#list', { hasText: 'Fuego' }).waitFor();
     await p.locator('#nav').getByRole('link', { name: 'Rap', exact: true }).click();
     await p.getByRole('heading', { name: 'Rap français' }).waitFor();
+    await p.getByRole('button', { name: 'Garder Deuxième à écouter' }).click();
+    await p.locator('.top30').click();
+    assert.deepEqual(await p.locator('#list .row .t').allInnerTexts(), ['Deuxième', 'Disque du jour']); assert.equal(await p.locator('.must').count(), 0);
+    await p.locator('.top30').click();
     await p.getByRole('button', { name: 'Singles' }).click();
     assert.equal(await p.getByRole('link', { name: 'Ouvrir Le single sur Deezer' }).getAttribute('href'), 'https://www.deezer.com/album/3');
     await p.getByRole('button', { name: 'Écouter un extrait de Le single' }).click();
@@ -63,9 +70,15 @@ test('de l\'accueil à Deezer : catégories, album, extrait, suivi, recherche', 
     assert.equal(await p.locator('#player .dz').getAttribute('href'), 'https://www.deezer.com/track/202');
     await p.locator('#player [aria-label="Pause"]').click(); await p.locator('#player [aria-label="Lecture"]').waitFor();
     await p.getByRole('button', { name: 'Suivre Ninho' }).click();
-    await p.getByRole('link', { name: 'Suivis' }).click();
+    await p.getByRole('link', { name: 'Pour moi' }).click();
+    await p.locator('.row', { hasText: 'Deuxième' }).waitFor();
+    await p.getByRole('button', { name: 'Garder Deuxième à écouter' }).click(); await p.getByRole('heading', { name: 'Rien de côté' }).waitFor();
+    await p.getByRole('button', { name: 'Mes artistes' }).click();
     await p.getByRole('heading', { name: 'Leurs sorties' }).waitFor();
     assert.equal(await p.locator('.rows .row').count(), 3);
+    await p.getByLabel('Pseudo Deezer').fill('kev'); await p.getByRole('button', { name: 'Chercher' }).click();
+    await p.getByRole('button', { name: "C'est moi" }).click();
+    await p.getByText('1 artiste ajouté sur 3 favoris').waitFor(); assert.equal(await p.locator('.faces a').count(), 2); assert.equal(await p.locator('#view i i').count(), 0);
     await p.locator('#nav').getByRole('link', { name: 'Rap', exact: true }).click();
     await p.getByRole('link', { name: 'Rechercher' }).click();
     await p.getByRole('searchbox').fill('ete');
