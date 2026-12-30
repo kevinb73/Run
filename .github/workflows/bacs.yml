@@ -33,6 +33,14 @@ jobs:
             cp -r app/bacs/donnees/. "$RUNNER_TEMP/base/"
           fi
       - run: node server/bacs/scan.mjs "$RUNNER_TEMP/base"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Playlists
+        continue-on-error: true # des playlists de la veille valent mieux qu'un relevé perdu
+        run: |
+          pip install -q librosa==1.1.0
+          python server/bacs/playlists.py "$RUNNER_TEMP/base"
       - name: Publier la base
         run: |
           cd "$RUNNER_TEMP/base"

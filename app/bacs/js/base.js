@@ -18,6 +18,7 @@ export async function loadBase() {
   for (const r of b.sorties) r.q = ` ${norm(`${r.t} ${r.an.join(' ')}`)}`;
   return b;
 }
+export const loadPlaylists = () => read('playlists.json');
 const months = {};
 export async function tracksOf(r) {
   const m = r.d.slice(0, 7);
@@ -35,7 +36,7 @@ export function search(b, text) {
 }
 
 const KEY = 'bacs';
-export const prefs = { cat: 'rap', kind: 'albums', suivis: [], visite: null, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
+export const prefs = { cat: 'rap', kind: 'albums', mix: 'mix', suivis: [], visite: null, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
 export const savePrefs = () => { try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch { /* stockage plein ou privé */ } };
 export function toggleFollow(id) {
   id = Number(id);

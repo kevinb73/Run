@@ -18,6 +18,9 @@ const sorties = [
 const base = { maj: new Date().toISOString(), artistes: { 10: { n: 'Ninho', g: 9e6, p: '', c: 'rap' }, 11: { n: 'Été 92', g: 50, p: '', c: 'rap' }, 20: { n: 'KAROL G', g: 5e6, p: '', c: 'reggaeton' } }, sorties };
 const titles = [[201, 'Intro', 60, 1], [202, "L'été", 200, 0], [203, 'Outro', 280, 0]];
 
+const pl = (deezer) => ({ deezer, titres: [{ id: 202, t: "L'été", an: 'Ninho', alb: 2, i: '', m: 200, bpm: 85 }] });
+const playlists = { maj: base.maj, listes: [{ id: 'run', nom: 'Run', desc: 'Foulée', versions: { mix: pl(null), rap: pl(1234), reggaeton: pl(null) } }] };
+
 test('de l\'accueil à Deezer : catégories, album, extrait, suivi, recherche', { timeout: 60000 }, async () => {
   const srv = createServer(async (q, r) => {
     let p = new URL(q.url, 'http://x').pathname; if (p.endsWith('/')) p += 'index.html';
@@ -28,7 +31,7 @@ test('de l\'accueil à Deezer : catégories, album, extrait, suivi, recherche', 
     const ctx = await browser.newContext({ ...devices['iPhone 15'], locale: 'fr-FR', serviceWorkers: 'block' });
     const wav = Buffer.concat([Buffer.from('RIFF\x24\xe2\x04\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x40\x1f\0\0\x01\0\x08\0data\0\xe2\x04\0', 'latin1'), Buffer.alloc(320000, 128)]);
     const cors = { 'access-control-allow-origin': '*' };
-    await ctx.route(/raw\.githubusercontent\.com/, (r) => { const u = r.request().url(); r.fulfill({ headers: cors, json: u.endsWith('sorties.json') ? base : { 2: titles } }); });
+    await ctx.route(/raw\.githubusercontent\.com/, (r) => { const u = r.request().url(); r.fulfill({ headers: cors, json: u.endsWith('sorties.json') ? base : u.endsWith('playlists.json') ? playlists : { 2: titles } }); });
     await ctx.route(/dzcdn\.net\/images/, (r) => r.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>' }));
     await ctx.route(/preview\.test/, (r) => r.fulfill({ contentType: 'audio/wav', body: wav }));
     await ctx.route(/api\.deezer\.com/, (r) => { const u = new URL(r.request().url()); const id = u.pathname.split('/')[2]; r.fulfill({ contentType: 'text/javascript', body: `${u.searchParams.get('callback')}(${JSON.stringify({ data: id === '2' ? titles.map(([i]) => ({ id: i, preview: `https://preview.test/${i}.wav` })) : [{ id: 1, preview: '' }] })})` }); });
@@ -40,9 +43,10 @@ test('de l\'accueil à Deezer : catégories, album, extrait, suivi, recherche', 
     assert.equal(await p.locator('#list .card').count(), 2, 'albums rap déjà sortis');
     assert.equal(await p.locator('.neuf').count(), 1, 'une seule nouveauté depuis la dernière visite');
     assert.equal(await p.locator('#view b b').count(), 0, 'les titres sont échappés');
-    await p.getByRole('button', { name: 'Reggaeton' }).click();
-    assert.match(await p.locator('#list').innerText(), /Fuego/);
-    await p.getByRole('button', { name: 'Rap français' }).click();
+    await p.getByRole('link', { name: 'Reggaeton' }).click();
+    await p.locator('#list', { hasText: 'Fuego' }).waitFor();
+    await p.locator('#nav').getByRole('link', { name: 'Rap', exact: true }).click();
+    await p.getByRole('heading', { name: 'Rap français' }).waitFor();
     await p.getByRole('button', { name: 'Singles' }).click();
     assert.equal(await p.getByRole('link', { name: 'Ouvrir Le single sur Deezer' }).getAttribute('href'), 'https://www.deezer.com/album/3');
     await p.getByRole('button', { name: 'Écouter un extrait de Le single' }).click();
@@ -57,12 +61,18 @@ test('de l\'accueil à Deezer : catégories, album, extrait, suivi, recherche', 
     assert.equal(await p.locator('#player .dz').getAttribute('href'), 'https://www.deezer.com/track/202');
     await p.locator('#player [aria-label="Pause"]').click(); await p.locator('#player [aria-label="Lecture"]').waitFor();
     await p.getByRole('button', { name: 'Suivre Ninho' }).click();
-    await p.getByRole('link', { name: 'Mes artistes' }).click();
+    await p.getByRole('link', { name: 'Suivis' }).click();
     await p.getByRole('heading', { name: 'Leurs sorties' }).waitFor();
     assert.equal(await p.locator('.rows .row').count(), 3);
     await p.getByRole('link', { name: 'Recherche' }).click();
     await p.getByRole('searchbox').fill('ete');
     assert.match(await p.locator('#res').innerText(), /Été 92/);
+    await p.getByRole('link', { name: 'Playlists' }).click();
+    await p.locator('.pl', { hasText: 'Run' }).click();
+    await p.getByRole('button', { name: 'Copier la liste' }).waitFor();
+    await p.locator('[data-mix="rap"]').click();
+    assert.equal(await p.getByRole('link', { name: 'Lancer sur Deezer' }).getAttribute('href'), 'https://www.deezer.com/playlist/1234');
+    await p.locator('.mixed .tr').click(); await p.locator('#player [aria-label="Pause"]').waitFor();
     assert.equal(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'pas de débordement horizontal');
     assert.deepEqual(errors, []);
   } finally { await browser.close(); srv.close(); }

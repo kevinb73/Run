@@ -1,4 +1,4 @@
-import { loadBase, tracksOf, search, prefs, savePrefs, toggleFollow, cover, portrait, deezer } from './base.js';
+import { loadBase, loadPlaylists, tracksOf, search, prefs, savePrefs, toggleFollow, cover, portrait, deezer } from './base.js';
 import { iso, dayTitle, fullDate, shortDate, clock, span, ago, gap } from './dates.js';
 import { play, stop, previews, onPlayer, now } from './player.js';
 
@@ -12,7 +12,8 @@ const I = {
   pause: '<path d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z" fill="currentColor"/>',
   back: '<path d="M15 5l-7 7 7 7"/>', close: '<path d="M6 6l12 12M18 6L6 18"/>',
   share: '<path d="M12 15V3.5M8 7l4-4 4 4M5 12v8h14v-8"/>',
-  bin: '<path d="M4 10h16v10H4zM6 7h12M8 4h8"/>', find: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/>', sun: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/>',
+  list: '<path d="M4 6h16M4 11h16M4 16h7"/><path d="M15 14v6l5-3z"/>', find: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
   mine: '<path d="M6 3.5h12V21l-6-4.5L6 21z"/>',
 };
 const icon = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
@@ -67,10 +68,11 @@ const ofKind = (r) => (r.k === 'single') === (prefs.kind === 'singles');
 const empty = (t, p) => `<div class="empty"><h2>${t}</h2><p>${p}</p></div>`;
 
 // ---------- Pages ----------
-function pageFeed() {
+function pageFeed(cat) {
+  if (cat && cat !== prefs.cat) { prefs.cat = cat; savePrefs(); }
   const all = base.sorties.filter((r) => r.c === prefs.cat && ofKind(r)), t = today();
   const next = all.filter((r) => r.d > t).reverse(), out = all.filter((r) => r.d <= t);
-  view.innerHTML = `<header class="top"><h1 class="cats">${Object.entries(CATS).map(([k, l]) => `<button data-cat="${k}" aria-pressed="${prefs.cat === k}">${l}</button>`).join(' ')}</h1>
+  view.innerHTML = `<header class="top"><h1>${CATS[prefs.cat]}</h1>
     <div class="bar">${kindTabs()}<span class="maj">Relevé ${ago(base.maj, Date.now())}</span></div></header>
     ${next.length ? `<section class="next"><h2>À venir</h2><div class="strip">${next.slice(0, 20).map((r) => `<a href="#/sortie/${r.id}">${img(cover(r, 250), 'cover')}<b>${dayTitle(r.d, t) === 'Demain' ? 'Demain' : shortDate(r.d)}</b><span class="t">${esc(r.t)}</span><span class="a">${names(r)}</span></a>`).join('')}</div></section>` : ''}
     <div id="list"></div>`;
@@ -139,18 +141,49 @@ function pageMine() {
     ${rs.length ? `<section class="day"><h2>Leurs sorties</h2><ul class="rows">${rs.slice(0, 100).map((r) => row(r, true)).join('')}</ul></section>` : ''}`}`;
 }
 
+const MIX = { mix: 'Mélange', rap: 'Rap', reggaeton: 'Reggaeton' };
+const mixTabs = () => `<div class="bar"><div class="tabs" role="group" aria-label="Style">${Object.entries(MIX).map(([k, l]) => `<button data-mix="${k}" aria-pressed="${prefs.mix === k}">${l}</button>`).join('')}</div></div>`;
+const total = (ts) => `${ts.length} titres, ${span(ts.reduce((n, t) => n + t.m, 0))}`;
+const mosaic = (ts, size) => `<span class="mosaic">${[...new Map(ts.map((t) => [t.i, t])).values()].slice(0, 4).map((t) => img(cover(t, size), 'cover', true)).join('')}</span>`;
+let lists = null;
+async function withLists(draw) {
+  const here = location.hash;
+  if (!lists) {
+    view.innerHTML = '<p class="boot">Chargement des playlists</p>';
+    try { lists = await loadPlaylists(); } catch { if (location.hash === here) view.innerHTML = `<header class="top"><h1>Playlists</h1></header>${empty('Playlists indisponibles', 'Elles se chargeront dès que la connexion revient.')}`; return; }
+    if (location.hash !== here) return;
+  }
+  draw(); paintPlayer();
+}
+function pagePlaylists() {
+  return withLists(() => {
+    view.innerHTML = `<header class="top"><h1>Playlists</h1>${mixTabs()}</header><div class="pls">${lists.listes.map((l) => { const ts = l.versions[prefs.mix].titres;
+      return `<a class="pl" href="#/playlist/${l.id}">${mosaic(ts, 250)}<span class="x"><span class="t">${esc(l.nom)}</span><span class="a">${esc(l.desc)}</span><span class="m">${total(ts)}</span></span></a>`; }).join('')}</div>`;
+  });
+}
+function pagePlaylist(id) {
+  return withLists(() => {
+    const l = lists.listes.find((x) => x.id === id);
+    if (!l) return view.innerHTML = backBar() + empty('Playlist introuvable', 'Elle a peut-être changé de nom.');
+    const v = l.versions[prefs.mix], ts = v.titres;
+    view.innerHTML = `${backBar()}<article class="sheet"><div class="side">${mosaic(ts, 500)}</div><div class="body"><h1>${esc(l.nom)}</h1><p class="facts">${esc(l.desc)}<br>${total(ts)}</p>
+      <div class="acts">${v.deezer ? `<a class="btn main" href="${deezer('playlist', Number(v.deezer))}" target="_blank" rel="noopener">Lancer sur Deezer</a>` : `<button class="btn main" data-copy="${esc(id)}">Copier la liste</button>`}</div>${mixTabs()}
+      <ol class="tracks mixed">${ts.map((t) => `<li><button class="tr" data-track="${t.id}" data-alb="${t.alb}" data-title="${esc(t.t)}" data-artist="${esc(t.an)}"><span class="pc">${img(cover(t, 250), 'cover')}<i>${icon('play')}</i></span><span class="two"><span class="t">${esc(t.t)}</span><span class="a">${esc(t.an)}</span></span></button><a class="dz" href="${deezer('track', t.id)}" target="_blank" rel="noopener" aria-label="Ouvrir ${esc(t.t)} sur Deezer">Deezer</a></li>`).join('')}</ol></div></article>`;
+  });
+}
+
 const backBar = (extra = '') => `<div class="backbar"><button class="ib" data-back aria-label="Retour">${icon('back')}</button>${extra}</div>`;
 
 // ---------- Navigation ----------
 const scrolls = {}; let current = null, depth = 0;
 function route(keep) {
-  const [, page = '', id] = location.hash.split('/');
+  const [, asked, id] = location.hash.split('/'), page = asked || prefs.cat; // l'app rouvre sur le dernier univers consulté
   if (current !== null && current !== location.hash) { scrolls[current] = scrollY; depth++; }
   const back = scrolls[location.hash]; current = location.hash;
-  ({ sortie: pageRelease, artiste: pageArtist, recherche: pageSearch, suivis: pageMine }[page] ?? pageFeed)(id);
-  $('#nav').innerHTML = `<a class="logo" href="#/">Bacs</a>${[['', 'Sorties', 'bin'], ['recherche', 'Recherche', 'find'], ['suivis', 'Mes artistes', 'mine']].map(([p, l, i]) => `<a href="#/${p}" ${page === p ? 'aria-current="page"' : ''}>${icon(i)}<span>${l}</span></a>`).join('')}`;
+  ({ sortie: pageRelease, artiste: pageArtist, recherche: pageSearch, suivis: pageMine, playlists: pagePlaylists, playlist: pagePlaylist }[page] ?? (() => pageFeed(CATS[page] ? page : null)))(id);
+  $('#nav').innerHTML = `<a class="logo" href="#/">Bacs</a>${[['rap', 'Rap', 'mic'], ['reggaeton', 'Reggaeton', 'sun'], ['playlists', 'Playlists', 'list'], ['recherche', 'Recherche', 'find'], ['suivis', 'Suivis', 'mine']].map(([p, l, i]) => `<a href="#/${p}" ${page === p ? 'aria-current="page"' : ''}>${icon(i)}<span>${l}</span></a>`).join('')}`;
   const title = view.querySelector('.sheet h1, .artist h1')?.textContent; document.title = title ? `${title} · Bacs` : 'Bacs';
-  if (!keep) scrollTo(0, ['', 'recherche', 'suivis'].includes(page) ? back ?? 0 : 0);
+  if (!keep) scrollTo(0, ['rap', 'reggaeton', 'playlists', 'recherche', 'suivis'].includes(page) ? back ?? 0 : 0);
   paintPlayer();
 }
 
@@ -163,7 +196,7 @@ function paintPlayer() {
   }
   if (!t) return;
   p.innerHTML = `<button class="ib" data-toggle aria-label="${now.playing ? 'Pause' : 'Lecture'}">${icon(now.playing || now.loading ? 'pause' : 'play')}</button>
-    <a class="txt" href="#/sortie/${t.album.id}"><span class="t">${esc(t.title)}</span><span class="a">${now.loading ? 'Chargement' : 'Extrait'}, ${esc(t.artist)}</span></a>
+    <a class="txt" ${base.byId.has(t.album.id) ? `href="#/sortie/${t.album.id}"` : ''}><span class="t">${esc(t.title)}</span><span class="a">${now.loading ? 'Chargement' : 'Extrait'}, ${esc(t.artist)}</span></a>
     <a class="dz" href="${t.id ? deezer('track', t.id) : deezer('album', t.album.id)}" target="_blank" rel="noopener">Deezer</a><button class="ib" data-stop aria-label="Fermer l'extrait">${icon('close')}</button>`;
   p.style.setProperty('--at', now.at);
 }
@@ -175,10 +208,15 @@ const listen = async (track) => { if (!await play(track)) toast('Pas d\'extrait 
 
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
-  if (d.cat) { prefs.cat = d.cat; savePrefs(); pageFeed(); scrollTo(0, 0); paintPlayer(); }
-  else if (d.kind) { prefs.kind = d.kind; savePrefs(); pageFeed(); scrollTo(0, 0); paintPlayer(); }
+  if (d.kind) { prefs.kind = d.kind; savePrefs(); pageFeed(); scrollTo(0, 0); paintPlayer(); }
   else if ('back' in d) { if (depth > 0) history.back(); else location.hash = '#/'; }
   else if (d.play) { const r = base.byId.get(Number(d.play)); listen({ id: 0, title: r.t, artist: r.an[0], album: r }); }
+  else if (d.alb) listen({ id: Number(d.track), title: d.title, artist: d.artist, album: { id: Number(d.alb) } });
+  else if (d.mix) { prefs.mix = d.mix; savePrefs(); const y = scrollY; route(true); scrollTo(0, y); }
+  else if (d.copy) {
+    const text = lists.listes.find((l) => l.id === d.copy).versions[prefs.mix].titres.map((t) => `${t.an.split(', ')[0]} - ${t.t}`).join('\n');
+    navigator.clipboard?.writeText(text).then(() => toast('Liste copiée, prête à importer.'), () => toast('Copie impossible.'));
+  }
   else if (d.track) { const r = base.byId.get(Number(d.of)); listen({ id: Number(d.track), title: d.title, artist: r.an[0], album: r }); }
   else if ('toggle' in d) { if (now.track) listen(now.track); }
   else if ('stop' in d) stop();

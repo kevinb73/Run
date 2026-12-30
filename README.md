@@ -48,6 +48,7 @@ selon le rythme (tranquille, équilibré, cadencé) et la part de lieux peu tour
 - `server/bacs/scan.mjs` : robot qui interroge l'API publique de Deezer (sans clé). `regles.mjs` : tri (album ou single, doublons, qui entre dans quelle catégorie), fonctions pures, `tests/bacs.test.mjs`.
 - `server/bacs/artistes.json` : artistes de départ et liste `exclus`. Le robot en trouve d'autres seul : artistes reliés à plusieurs artistes suivis, étiquetés rap, avec des enregistrements déposés en France, Belgique ou Suisse.
 - `.github/workflows/bacs.yml` : relevé toutes les 3 heures, et autour de minuit la nuit de jeudi à vendredi. La base est publiée sur la branche `bacs-donnees` ; `app/bacs/donnees/` est la copie de départ et de secours.
+- `server/bacs/playlists.py` : playlists par usage (run, road trip, apéro, muscu, tard le soir). Tempo et énergie mesurés sur les extraits, popularité donnée par Deezer. `playlists-deezer.json` : lien vers une playlist Deezer existante, par exemple `{"run-mix": "123456"}`.
 - Un artiste manque ? L'ajouter à `artistes.json`. Homonyme : `Nom#identifiantDeezer`. Hors sujet : son nom ou son identifiant dans `exclus`.
 
 ## Installer sur iPhone
