@@ -19,6 +19,7 @@ export async function loadBase() {
   return b;
 }
 export const loadPlaylists = () => read('playlists.json');
+export const loadConcerts = () => read('concerts.json');
 const months = {};
 export async function tracksOf(r) {
   const m = r.d.slice(0, 7);
@@ -36,7 +37,7 @@ export function search(b, text) {
 }
 
 const KEY = 'bacs';
-export const prefs = { cat: 'rap', kind: 'albums', mix: 'mix', suivis: [], visite: null, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
+export const prefs = { cat: 'rap', kind: 'albums', mix: 'mix', scene: 'tout', ville: '', top: false, onglet: 'garde', garde: [], profil: null, suivis: [], visite: null, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
 export const savePrefs = () => { try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch { /* stockage plein ou privé */ } };
 export function toggleFollow(id) {
   id = Number(id);
@@ -44,6 +45,35 @@ export function toggleFollow(id) {
   prefs.suivis = on ? [...prefs.suivis, id] : prefs.suivis.filter((x) => x !== id);
   savePrefs();
   return on;
+}
+
+/** « À écouter » garde une copie de la fiche : elle reste lisible quand la sortie quitte la base, au bout d'un an. */
+export const isKept = (id) => prefs.garde.some((r) => r.id === Number(id));
+export function toggleKeep(r) {
+  const on = !isKept(r.id);
+  prefs.garde = on ? [{ id: r.id, t: r.t, a: r.a, an: r.an, d: r.d, k: r.k, c: r.c, i: r.i, n: r.n, m: r.m, s: r.s }, ...prefs.garde] : prefs.garde.filter((x) => x.id !== r.id);
+  savePrefs();
+  return on;
+}
+
+export const GROS = 1e6; // « gros nom » : un million de fans sur Deezer
+/** À ne pas rater : sorties des 7 derniers jours des artistes suivis, puis des gros noms. */
+export function unmissable(b, cat, today, gap) {
+  const mine = new Set(prefs.suivis), own = (r) => r.a.some((x) => mine.has(x)), fans = (r) => b.artistes[r.a[0]]?.g ?? 0;
+  return b.sorties.filter((r) => r.c === cat && gap(today, r.d) >= 0 && gap(today, r.d) < 7 && (own(r) || fans(r) >= GROS))
+    .sort((x, y) => own(y) - own(x) || (x.k === 'single') - (y.k === 'single') || fans(y) - fans(x));
+}
+/** Sorties des 30 derniers jours, de la plus populaire à la moins populaire. */
+export const topMonth = (b, today, gap, keep) => b.sorties.filter((r) => r.p && keep(r) && gap(today, r.d) >= 0 && gap(today, r.d) <= 30).sort((x, y) => y.p - x.p).slice(0, 50);
+
+/** Suit les favoris d'un profil Deezer présents dans la base. Un artiste retiré à la main ensuite n'est pas remis. */
+export function followAll(b, ids) {
+  const done = new Set(prefs.profil?.vus ?? []), add = ids.filter((id) => b.artistes[id] && !done.has(id));
+  const news = add.filter((id) => !prefs.suivis.includes(id));
+  prefs.suivis = [...prefs.suivis, ...news];
+  if (prefs.profil) prefs.profil.vus = [...done, ...add];
+  savePrefs();
+  return news.length;
 }
 
 export const cover = (r, size = 500) => r.i ? `https://cdn-images.dzcdn.net/images/cover/${r.i}/${size}x${size}-000000-80-0-0.jpg` : '';

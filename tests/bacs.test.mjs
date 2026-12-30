@@ -7,7 +7,8 @@ import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
-import { norm, pickArtist, kindOf, judge, dedupe, validDate } from '../server/bacs/regles.mjs';
+import { norm, pickArtist, kindOf, popularity, judge, dedupe, validDate } from '../server/bacs/regles.mjs';
+import { toConcert, uniques, ville } from '../server/bacs/concerts.mjs';
 import { dayTitle, span, clock } from '../app/bacs/js/dates.js';
 
 const ROOT = resolve(import.meta.dirname, '..');
@@ -35,6 +36,10 @@ test('doublons : une seule fiche, version explicite', () => {
   assert.deepEqual(out.map((x) => x.id).sort(), [2, 3, 4]);
   assert.equal(out.find((x) => x.id === 2).s, 'b');
 });
+test('popularité : trois meilleurs titres, rien tant que Deezer n\'a pas de recul', () => {
+  assert.equal(popularity([{ rank: 900000 }, { rank: 600000 }, { rank: 300000 }, { rank: 1 }]), 600000);
+  assert.equal(popularity([{ rank: 100000 }, { rank: 100000 }]), undefined); assert.equal(popularity([]), undefined);
+});
 test('dates en français', () => {
   assert.equal(validDate('0000-00-00'), false);
   assert.equal(dayTitle('2026-12-30', '2026-12-30'), "Aujourd'hui");
@@ -45,6 +50,20 @@ test('dates en français', () => {
 test('service worker : tous les modules sont en cache', async () => {
   const sw = readFileSync(join(ROOT, 'app/bacs/sw.js'), 'utf8');
   for (const f of await readdir(join(ROOT, 'app/bacs/js'))) assert.ok(sw.includes(`'./js/${f}'`), f);
+});
+
+test('concerts : bons artistes, une date par ville, sans annexes', () => {
+  const by = new Map([['ninho', { id: 1, n: 'Ninho', g: 9e6, c: 'rap' }], ['zed', { id: 2, n: 'Zed', g: 2e5, c: 'rap' }]]), now = '2026-12-30T10:00:00Z';
+  const at = (name, genre) => ({ name, classifications: [{ genre: { name: genre } }] });
+  const ev = (o = {}, bill = [at('NINHO', 'Hip-Hop/Rap')]) => ({ id: 'x', name: 'NINHO', url: 'https://www.ticketmaster.fr/x', dates: { start: { localDate: '2027-03-01', localTime: '20:00:00' }, status: { code: 'onsale' } }, _embedded: { attractions: bill, venues: [{ name: 'Zénith', city: { name: 'PARIS 19' } }] }, ...o });
+  const c = toConcert(ev(), by, now);
+  assert.deepEqual([c.an, c.v, c.h, c.t, c.e], [['Ninho'], 'Paris', '20:00', undefined, undefined]);
+  assert.equal(toConcert(ev({}, [at('Zed', 'Rock')]), by, now), null); assert.equal(toConcert(ev({}, [at('Zed', 'Undefined')]), by, now), null, 'nom court non confirmé');
+  assert.equal(toConcert(ev({ name: 'NINHO - PARKING' }), by, now), null); assert.equal(toConcert(ev({ url: 'javascript:1' }), by, now), null);
+  assert.equal(toConcert(ev({ dates: { start: { localDate: '2026-12-01' } } }), by, now), null); assert.equal(toConcert(ev({ dates: { start: { localDate: '2027-03-01' }, status: { code: 'cancelled' } } }), by, now), null);
+  assert.equal(toConcert(ev({ sales: { public: { startDateTime: '2027-01-05T09:00:00Z' } } }), by, now).o, '2027-01-05');
+  assert.equal(toConcert(ev({ name: 'Les Ardentes Festival' }), by, now).t, 'Les Ardentes Festival');
+  assert.equal(uniques([{ ...c, e: 'ferme' }, c]).length, 1); assert.equal(ville('SAINT-ETIENNE CEDEX 2'), 'Saint-Etienne');
 });
 
 test('robot : premier relevé, puis nouveautés', async () => {

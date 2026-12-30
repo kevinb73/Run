@@ -48,13 +48,20 @@ export function dedupe(releases) {
   return [...best.values()].flat();
 }
 
+/** Popularité d'une sortie : moyenne de ses trois titres les plus populaires (0 à 1 000 000). Deezer met 100 000 tant qu'il n'a pas de recul. */
+export function popularity(tracks) {
+  const r = (tracks ?? []).map((t) => t.rank ?? 0).sort((a, b) => b - a).slice(0, 3);
+  const p = r.length ? Math.round(r.reduce((a, b) => a + b) / r.length) : 0;
+  return p > 100000 ? p : undefined;
+}
+
 /** Fiche compacte d'une sortie, à partir de la réponse /album/{id}. */
 export function toRelease(al, cat, seen) {
   const people = [al.artist, ...(al.contributors ?? []).filter((c) => c.id !== al.artist.id)];
   return {
     id: al.id, t: al.title, a: people.map((p) => p.id), an: people.map((p) => p.name),
     d: al.release_date, k: kindOf(al.record_type, al.nb_tracks), c: cat, i: al.md5_image,
-    n: al.nb_tracks, m: al.duration, l: al.label || undefined, x: al.explicit_lyrics ? 1 : undefined, s: seen,
+    n: al.nb_tracks, m: al.duration, l: al.label || undefined, x: al.explicit_lyrics ? 1 : undefined, s: seen, p: popularity(al.tracks?.data),
   };
 }
 

@@ -33,6 +33,11 @@ jobs:
             cp -r app/bacs/donnees/. "$RUNNER_TEMP/base/"
           fi
       - run: node server/bacs/scan.mjs "$RUNNER_TEMP/base"
+      - name: Concerts
+        continue-on-error: true
+        env:
+          TICKETMASTER_KEY: ${{ secrets.TICKETMASTER_KEY }}
+        run: node server/bacs/concerts.mjs "$RUNNER_TEMP/base"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
