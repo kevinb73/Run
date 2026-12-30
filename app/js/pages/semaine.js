@@ -10,7 +10,7 @@ import { ICONS } from '../icons.js';
 import { effortBar, num, planTabs } from '../ui.js';
 import { QUALITY_TYPES } from '../engine/analysis.js';
 import { editSheet, logSheet } from './session.js';
-import { bindDayRows, currentLoad, dayDots, weekCountCard, weekSportsCard } from './today.js';
+import { bindDayRows, currentLoad, dayDots, weekCountCard, weekEffortCard } from './today.js';
 
 const ZONE = {
   low: { cls: '', txt: 'Tu peux pousser un peu si la forme suit.' },
@@ -214,7 +214,7 @@ export function renderSemaine(arg) {
     <div class="strip pager" role="group" aria-label="Jours de la semaine">${dayDots(days, t, sel, 'data-go')}</div>
     <div class="deck">${days.map((d) => `<div class="deck-item" data-card="${d}">${dayCard(d, t)}</div>`).join('')}</div>
     ${tiles.length ? `<h2 class="section-title">${isCur ? 'À venir' : 'Toute la semaine'}</h2><div class="mosaic">${tiles.map((d) => dayTile(d, t)).join('')}</div>` : ''}
-    ${isCur ? weekCountCard(t) + weekSportsCard(t) + loadBanner()
+    ${isCur ? weekCountCard(t) + weekEffortCard(t) + loadBanner()
     : `<section class="card"><p><strong>${num(week.volumeKm)} km</strong> prévus sur ${week.sessions.filter((s) => !s.optional && isRunType(s)).length} courses.</p></section>
       <a class="btn" href="#/semaine">Revenir à cette semaine</a>`}`;
   bindDeck(sel);
