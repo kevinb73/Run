@@ -1,0 +1,69 @@
+// Bacs : parcours complet sur un iPhone simulé, avec une petite base et un faux Deezer.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { extname, join, resolve } from 'node:path';
+import { createRequire } from 'node:module';
+let pw; try { pw = await import('playwright'); } catch { pw = createRequire(import.meta.url)('playwright'); }
+const { chromium, devices } = pw.chromium ? pw : pw.default;
+const ROOT = resolve(import.meta.dirname, '../../app');
+const TYPE = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml' };
+
+const day = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const rel = (id, t, a, an, n, k, c, s = '2020-01-01T00:00Z') => ({ id, t, a, an, d: day(n), k, c, i: 'c'.repeat(32), n: k === 'single' ? 1 : 3, m: 540, l: 'Label', s });
+const sorties = [
+  rel(1, 'À venir <b>', [10], ['Ninho'], 9, 'album', 'rap'), rel(2, 'Disque du jour', [10], ['Ninho'], 0, 'album', 'rap', new Date().toISOString()),
+  rel(3, 'Le single', [10, 77], ['Ninho', 'Invité'], -1, 'single', 'rap'), rel(4, 'Fuego', [20], ['KAROL G'], -2, 'album', 'reggaeton'), rel(5, 'Deuxième', [11], ['Été 92'], -2, 'album', 'rap')];
+const base = { maj: new Date().toISOString(), artistes: { 10: { n: 'Ninho', g: 9e6, p: '', c: 'rap' }, 11: { n: 'Été 92', g: 50, p: '', c: 'rap' }, 20: { n: 'KAROL G', g: 5e6, p: '', c: 'reggaeton' } }, sorties };
+const titles = [[201, 'Intro', 60, 1], [202, "L'été", 200, 0], [203, 'Outro', 280, 0]];
+
+test('de l\'accueil à Deezer : catégories, album, extrait, suivi, recherche', { timeout: 60000 }, async () => {
+  const srv = createServer(async (q, r) => {
+    let p = new URL(q.url, 'http://x').pathname; if (p.endsWith('/')) p += 'index.html';
+    try { const b = await readFile(join(ROOT, p)); r.writeHead(200, { 'Content-Type': TYPE[extname(p)] ?? 'application/octet-stream' }); r.end(b); } catch { r.writeHead(404); r.end(); }
+  }).listen(0);
+  const browser = await chromium.launch();
+  try {
+    const ctx = await browser.newContext({ ...devices['iPhone 15'], locale: 'fr-FR', serviceWorkers: 'block' });
+    const wav = Buffer.concat([Buffer.from('RIFF\x24\xe2\x04\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x40\x1f\0\0\x01\0\x08\0data\0\xe2\x04\0', 'latin1'), Buffer.alloc(320000, 128)]);
+    const cors = { 'access-control-allow-origin': '*' };
+    await ctx.route(/raw\.githubusercontent\.com/, (r) => { const u = r.request().url(); r.fulfill({ headers: cors, json: u.endsWith('sorties.json') ? base : { 2: titles } }); });
+    await ctx.route(/dzcdn\.net\/images/, (r) => r.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>' }));
+    await ctx.route(/preview\.test/, (r) => r.fulfill({ contentType: 'audio/wav', body: wav }));
+    await ctx.route(/api\.deezer\.com/, (r) => { const u = new URL(r.request().url()); const id = u.pathname.split('/')[2]; r.fulfill({ contentType: 'text/javascript', body: `${u.searchParams.get('callback')}(${JSON.stringify({ data: id === '2' ? titles.map(([i]) => ({ id: i, preview: `https://preview.test/${i}.wav` })) : [{ id: 1, preview: '' }] })})` }); });
+    await ctx.addInitScript(() => { if (!localStorage.bacs) localStorage.bacs = JSON.stringify({ visite: '2025-01-01T00:00Z' }); });
+    const p = await ctx.newPage(); const errors = []; p.on('pageerror', (e) => errors.push(e.message));
+    await p.goto(`http://localhost:${srv.address().port}/bacs/`);
+
+    await p.getByRole('heading', { name: 'À venir', exact: true }).waitFor();
+    assert.equal(await p.locator('#list .card').count(), 2, 'albums rap déjà sortis');
+    assert.equal(await p.locator('.neuf').count(), 1, 'une seule nouveauté depuis la dernière visite');
+    assert.equal(await p.locator('#view b b').count(), 0, 'les titres sont échappés');
+    await p.getByRole('button', { name: 'Reggaeton' }).click();
+    assert.match(await p.locator('#list').innerText(), /Fuego/);
+    await p.getByRole('button', { name: 'Rap français' }).click();
+    await p.getByRole('button', { name: 'Singles' }).click();
+    assert.equal(await p.getByRole('link', { name: 'Ouvrir Le single sur Deezer' }).getAttribute('href'), 'https://www.deezer.com/album/3');
+    await p.getByRole('button', { name: 'Écouter un extrait de Le single' }).click();
+    await p.getByText('Pas d\'extrait disponible').waitFor();
+
+    await p.getByRole('button', { name: 'Albums et EP' }).click();
+    await p.locator('.card', { hasText: 'Disque du jour' }).click();
+    assert.equal(await p.getByRole('link', { name: 'Écouter sur Deezer' }).getAttribute('href'), 'https://www.deezer.com/album/2');
+    assert.equal(await p.getByRole('link', { name: "Ouvrir L'été sur Deezer" }).getAttribute('href'), 'https://www.deezer.com/track/202');
+    await p.locator('[data-track="202"]').click();
+    await p.locator('#player [aria-label="Pause"]').waitFor();
+    assert.equal(await p.locator('#player .dz').getAttribute('href'), 'https://www.deezer.com/track/202');
+    await p.locator('#player [aria-label="Pause"]').click(); await p.locator('#player [aria-label="Lecture"]').waitFor();
+    await p.getByRole('button', { name: 'Suivre Ninho' }).click();
+    await p.getByRole('link', { name: 'Mes artistes' }).click();
+    await p.getByRole('heading', { name: 'Leurs sorties' }).waitFor();
+    assert.equal(await p.locator('.rows .row').count(), 3);
+    await p.getByRole('link', { name: 'Recherche' }).click();
+    await p.getByRole('searchbox').fill('ete');
+    assert.match(await p.locator('#res').innerText(), /Été 92/);
+    assert.equal(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'pas de débordement horizontal');
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); srv.close(); }
+});
