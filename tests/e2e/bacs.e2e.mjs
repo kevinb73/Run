@@ -91,7 +91,8 @@ test('de l\'accueil à Deezer : catégories, album, extrait, suivi, recherche', 
     await p.locator('.gig a').first().click(); await p.getByRole('heading', { name: 'En concert en France' }).waitFor();
     await p.getByRole('link', { name: 'Playlists' }).click();
     await p.locator('.pl', { hasText: 'Run' }).click();
-    await p.getByRole('button', { name: 'Copier la liste' }).waitFor();
+    await ctx.grantPermissions(['clipboard-read', 'clipboard-write']); await p.getByRole('button', { name: 'Copier la liste' }).click();
+    await p.getByRole('link', { name: 'TuneMyMusic' }).waitFor(); assert.equal(await p.evaluate(() => navigator.clipboard.readText()), "Ninho - L'été");
     await p.locator('[data-mix="rap"]').click();
     assert.equal(await p.getByRole('link', { name: 'Lancer sur Deezer' }).getAttribute('href'), 'https://www.deezer.com/playlist/1234');
     await p.locator('.mixed .tr').click(); await p.locator('#player [aria-label="Pause"]').waitFor();

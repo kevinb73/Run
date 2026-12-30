@@ -3,7 +3,7 @@ from playlists import USAGES, composer, meler, pli, sans_id3
 
 
 def lot(n):
-    return [dict(id=i, t=f"Titre {i}", a=i % 25, bpm=70 + i % 70, energie=i, pop=(i * 37) % n, net=(i * 13) % n, clair=(i * 7) % n, grave=(i * 3) % n) for i in range(n)]
+    return [dict(id=i, t=f"Titre {i}", a=i % 40, m=180, bpm=70 + i % 70, energie=i, pop=(i * 37) % n, net=(i * 13) % n, clair=(i * 7) % n, grave=(i * 3) % n) for i in range(n)]
 
 
 class Playlists(unittest.TestCase):
@@ -13,8 +13,8 @@ class Playlists(unittest.TestCase):
     def test_regles(self):
         for u in USAGES:
             p = composer(lot(200), u)
-            self.assertEqual(len(p), 30, u["id"]); self.assertEqual(len({t["id"] for t in p}), 30)
-            self.assertLessEqual(max(sum(x["a"] == t["a"] for x in p) for t in p), 2)
+            self.assertEqual(len(p), 80, u["id"]); self.assertEqual(len({t["id"] for t in p}), 80)
+            self.assertLessEqual(max(sum(x["a"] == t["a"] for x in p) for t in p), 3)
 
     def test_run_au_bon_tempo_et_nuit_calme(self):
         d = {u["id"]: composer(lot(400), u) for u in USAGES}
@@ -28,4 +28,11 @@ class Playlists(unittest.TestCase):
     def test_id3(self):
         self.assertEqual(sans_id3(b'ID3\x04\0\0\0\0\x01\x02' + b'x' * 130 + b'son'), b'son'); self.assertEqual(sans_id3(b'son'), b'son')
 
-    def test_melange(self): self.assertEqual(meler([1, 3], [2, 4, 5]), [1, 2, 3, 4, 5])
+    def test_melange(self):
+        x = [dict(id=i, m=3600) for i in range(8)]
+        self.assertEqual([t["id"] for t in meler(x[::2], x[1::2])], [0, 1, 2, 3], "quatre heures au plus")
+
+    def test_les_meilleurs_dans_la_premiere_heure(self):
+        p = composer(lot(400), USAGES[0]); ecart = lambda q: sum(abs(t["bpm"] - 85) for t in q) / len(q)
+        self.assertLess(ecart(p[:20]), ecart(p[-20:]) + 1)
+        self.assertEqual([t["energie"] for t in p[:5]], sorted(t["energie"] for t in p[:5]), "l'énergie monte dans le bloc")
