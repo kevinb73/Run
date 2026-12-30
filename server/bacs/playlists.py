@@ -18,8 +18,8 @@ USAGES = [
     dict(id="run", nom="Run", desc="Calé sur ta foulée, de 160 à 180 pas par minute.", tempo=(85, 7), poids=dict(tempo=1.2, energie=.8, pop=.5, net=.4)),
     dict(id="route", nom="Road trip", desc="Les plus gros titres du moment, pour rouler longtemps.", tempo=(100, 22), poids=dict(tempo=.3, pop=1.4, clair=.4, energie=.2)),
     dict(id="apero", nom="Apéro", desc="Dansant et lumineux, sans couvrir les conversations.", tempo=(100, 9), poids=dict(tempo=1, net=.7, clair=.6, pop=.7, energie=-.2)),
-    dict(id="muscu", nom="Muscu", desc="Lourd et tendu, le plus d'énergie possible.", tempo=(100, 45), poids=dict(energie=1.4, grave=.6, clair=-.3, pop=.5)),
-    dict(id="nuit", nom="Tard le soir", desc="Calme et mélancolique, pour redescendre.", tempo=(85, 25), poids=dict(energie=-1.4, clair=-.5, pop=.6)),
+    dict(id="muscu", nom="Muscu", desc="Lourd et tendu, le plus d'énergie possible.", tempo=(100, 45), poids=dict(energie=1.4, grave=.7, clair=-.3, net=-.3, pop=.4)),
+    dict(id="nuit", nom="Tard le soir", desc="Calme et mélancolique, pour redescendre.", tempo=(78, 14), poids=dict(energie=-1.4, tempo=.7, net=-.6, clair=-.4, pop=.4)),
 ]
 
 
@@ -84,10 +84,16 @@ def get(url, brut=False):
     return None
 
 
+def sans_id3(son):
+    """Le décodeur bute sur l'étiquette ID3 placée en tête des extraits : on la saute (taille sur 4 octets de 7 bits)."""
+    if son[:3] != b"ID3": return son
+    return son[10 + sum((o & 127) << d for o, d in zip(son[6:10], (21, 14, 7, 0))):]
+
+
 def mesurer(son):
     """30 s de musique → tempo, netteté de la pulsation, énergie, clarté du timbre, poids des graves."""
     import numpy as np, librosa
-    y, sr = librosa.load(io.BytesIO(son), sr=22050, mono=True)
+    y, sr = librosa.load(io.BytesIO(sans_id3(son)), sr=22050, mono=True)
     if len(y) < sr * 10: return None
     env = librosa.onset.onset_strength(y=y, sr=sr)
     bpm = pli(float(np.atleast_1d(librosa.feature.tempo(onset_envelope=env, sr=sr, start_bpm=95))[0]))

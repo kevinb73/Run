@@ -63,6 +63,12 @@ for (const c of ['rap', 'reggaeton']) await each([...new Set(seed[c])], async (e
   mem.noms[entry] = a?.id ?? 0;
   if (a) put(a, c); else missing.push(name);
 });
+// Un nom de départ à moins de 1 000 abonnés est presque toujours un homonyme (sauf identifiant forcé) ; un nom retiré de la liste s'en va aussi.
+const seeds = new Set([...seed.rap, ...seed.reggaeton]);
+for (const [entry, id] of Object.entries(mem.noms)) {
+  if (!seeds.has(entry)) { delete mem.noms[entry]; if (!Object.entries(mem.noms).some(([e, i]) => i === id && seeds.has(e))) delete A[id]; }
+  else if (!entry.includes('#') && A[id] && A[id].g < 1000) delete A[id];
+}
 for (const id of Object.keys(A)) if (isBanned(id, A[id].n)) delete A[id];
 
 // 2. Découverte : les « artistes similaires » des artistes suivis, et les invités des sorties récentes.
