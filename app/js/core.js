@@ -3,6 +3,7 @@ import { SPORTS } from './engine/plan.js';
 import { api } from './garmin.js';
 import { ICONS } from './icons.js';
 import { todayISO, addDays } from './engine/dates.js';
+import { checkLoads } from './engine/load.js';
 import { esc, dateLong, dateShort, hm } from './format.js';
 import { route } from './app.js';
 
@@ -14,7 +15,7 @@ export function normalize(st) {
   const n = { garmin: null, pushed: {}, known: {}, freeRuns: [], extraSports: [], muscu: { enabled: false, days: [] }, acts: {}, coachNotes: [], lastSync: 0, weight: null, ...st };
   // La muscu est un objet imbriqué : on garantit `log` même pour un état enregistré avant son ajout.
   n.muscu = { enabled: false, days: [], log: [], ...n.muscu };
-  return n;
+  return checkLoads(n);
 }
 
 /** Nouveau plan : on garde la connexion Garmin, on retire de la montre les séances de l'ancien plan. */
@@ -38,6 +39,7 @@ tabbar.querySelectorAll('[data-icon]').forEach((el) => { el.innerHTML = ICONS[el
 export const today = () => todayISO();
 
 export function persist() {
+  checkLoads(state);
   if (!store.save(state)) toast('Impossible d\'enregistrer (stockage plein ou mode privé).');
   scheduleBackup();
 }

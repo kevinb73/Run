@@ -48,6 +48,37 @@ export function watchSports(acts = []) {
     .map(({ a, kind }) => ({ date: a.date, kind, durationSec: a.durationSec, trainingLoad: a.trainingLoad, avgHr: a.avgHr, name: a.name, source: 'garmin' }));
 }
 
+const RUNNING = /run|cours|jog|trail|tread/i;
+
+/**
+ * Cœur mesuré trop bas pour être vrai : une course ou un sport d'au moins 15 min dont la moyenne reste sous
+ * 30 % de la réserve (l'effort d'une marche). La ceinture a décroché, et charge et calories sont sous-estimées.
+ */
+export function hrSuspect(a, hr) {
+  if (!a?.avgHr || !hr?.maxHr || (a.durationSec ?? 0) < 15 * 60) return false;
+  if (!watchSportKind(a.type) && !RUNNING.test(a.type ?? '')) return false;
+  return hr.restHr && hr.maxHr > hr.restHr ? (a.avgHr - hr.restHr) / (hr.maxHr - hr.restHr) < 0.3 : a.avgHr / hr.maxHr < 0.5;
+}
+
+/**
+ * Remplace la charge Garmin des activités au cœur incohérent par durée × ressenti (Foster), comme pour un sport noté
+ * sans montre. Corrigée à la source : tous les écrans et la sauvegarde lue par le coach voient la même valeur.
+ * La valeur de Garmin est gardée dans `garminLoad` ; sans ressenti, on compte « Correct ». Jamais plus bas que Garmin.
+ */
+export function checkLoads(st) {
+  for (const [id, a] of Object.entries(st.acts ?? {})) {
+    const raw = a.hrSuspect ? a.garminLoad : a.trainingLoad;
+    if (!hrSuspect(a, st.hr)) {
+      if (a.hrSuspect) { const { hrSuspect: _s, garminLoad, ...rest } = a; st.acts[id] = { ...rest, trainingLoad: garminLoad }; }
+      continue;
+    }
+    const e = st.log?.[st.known?.[id]] ?? st.log?.[`act-${id}`];
+    const load = Math.round((a.durationSec / 60) * (FEEL_RPE[e?.feel] ?? FEEL_RPE.ok) * RPE_SCALE);
+    st.acts[id] = { ...a, hrSuspect: true, garminLoad: raw, trainingLoad: Math.max(load, raw ?? 0) };
+  }
+  return st;
+}
+
 /** Charge d'une activité : celle calculée par Garmin, sinon TRIMP de Banister, sinon durée × intensité moyenne. */
 export function activityLoad(a, hr) {
   if (a.trainingLoad) return a.trainingLoad;

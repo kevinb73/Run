@@ -386,12 +386,12 @@ function weekEffort(t) {
 export function weekEffortCard(t) {
   const w = weekEffort(t);
   if (!w?.items.length) return '';
-  const rows = w.items.map((i) => `<div class="row between effort-row"><span>${sportIcon(EFFORT_ICON[i.kind] ?? i.kind)} ${esc(EFFORT_LABEL[i.kind] ?? SPORTS[i.kind]?.label ?? 'Sport')} <small class="muted">${DAY_SHORT[weekday(i.date)].toLowerCase()} · ${i.min} min</small></span><span>${i.kcal} kcal <small class="muted">${i.estimated ? 'estimé' : 'mesuré'}</small></span></div>`).join('');
+  const rows = w.items.map((i) => `<div class="row between effort-row"><span>${sportIcon(EFFORT_ICON[i.kind] ?? i.kind)} ${esc(EFFORT_LABEL[i.kind] ?? SPORTS[i.kind]?.label ?? 'Sport')} <small class="muted">${DAY_SHORT[weekday(i.date)].toLowerCase()} · ${i.min} min</small></span><span>${i.kcal} kcal <small class="muted">${i.estimated ? 'estimé' : i.low ? 'minimum' : 'mesuré'}</small></span></div>`).join('');
   return `<section class="card">
     <h2>Ta dépense cette semaine</h2>
     ${rows}
     <div class="row between effort-row total"><strong>Total</strong><strong>${num(w.totalKcal)} kcal ≈ ${w.grammes} g de gras</strong></div>
-    <p class="muted small">Depuis lundi, toutes activités comprises. C'est un ordre de grandeur, pas une perte de poids promise.${w.anyEstimated ? ' « estimé » = noté sans montre.' : ''}</p>
+    <p class="muted small">Depuis lundi, toutes activités comprises. C'est un ordre de grandeur, pas une perte de poids promise.${w.anyEstimated ? ' « estimé » = noté sans montre.' : ''}${w.anyLow ? ' « minimum » = la ceinture a mal capté, tu as sans doute dépensé plus.' : ''}</p>
   </section>`;
 }
 

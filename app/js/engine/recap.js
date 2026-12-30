@@ -52,7 +52,7 @@ export function buildRecap(session, entry, ctx = {}) {
   add('Dénivelé +', e.elevationGainM != null ? `${Math.round(e.elevationGainM)} m` : null);
   add('Cadence', e.cadence ? `${Math.round(e.cadence)} pas/min` : null);
   add('Effet aérobie', e.trainingEffect ? `${e.trainingEffect.toFixed(1).replace('.', ',')} / 5` : null);
-  add('Charge', e.trainingLoad ? `${Math.round(e.trainingLoad)}` : null);
+  add(e.hrSuspect ? 'Charge recalculée' : 'Charge', e.trainingLoad ? `${Math.round(e.trainingLoad)}` : null);
 
   // Prévu / réalisé
   const compare = [];
@@ -128,7 +128,10 @@ export function conclusion(session, e, plan, ctx) {
     const min = e.durationSec ? Math.round(e.durationSec / 60) : null;
     out.push(`${session.title}${min ? ` de ${min} min` : ''} : ${v === 'hard' ? 'séance dure, ta charge en tient compte.' : 'du vrai travail pour ton cœur, compté dans ta charge.'}`);
     const pct = e.avgHr && ctx.hr?.maxHr ? e.avgHr / ctx.hr.maxHr : null;
-    if (pct != null && pct < 0.5 && min >= 20) out.push(`Cœur à ${Math.round(e.avgHr)} bpm de moyenne, c'est très bas pour ce sport : beaucoup de pauses, ou une ceinture qui a mal capté. Dans ce cas, charge et calories sont sous-estimées.`);
+    if (e.hrSuspect) {
+      out.push(`Cœur à ${Math.round(e.avgHr)} bpm de moyenne : trop bas pour ce sport, ta ceinture a sans doute mal capté.`);
+      out.push(`J'ai donc recalculé ta charge avec ta durée et ton ressenti : ${Math.round(e.trainingLoad)}${e.garminLoad ? ` au lieu de ${Math.round(e.garminLoad)}` : ''}. Les calories de Garmin, elles, restent un minimum.`);
+    }
     else if (pct != null) out.push(`Cœur à ${Math.round(e.avgHr)} bpm de moyenne : effort ${pct >= 0.7 ? 'soutenu' : 'modéré'}.`);
   } else {
     out.push(v === 'hard' ? 'Séance ressentie dure : on en tient compte.' : 'Séance faite ✓');

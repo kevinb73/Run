@@ -135,11 +135,11 @@ export function weeklyEffort(st, start, end) {
   const inRange = (d) => d && start && end && d >= start && d < end;
   const wf = kcalFactor(latestWeightKg(st?.weight));
   const seen = new Set(); // "date|type" : la montre prime sur une saisie manuelle du même jour
-  const add = (date, kind, minutes, kcal, source) => {
+  const add = (date, kind, minutes, kcal, source, low = false) => {
     const min = Math.round(minutes ?? 0);
     const real = kcal > 0;
     if (!real && !min) return;
-    items.push({ date, kind, min, kcal: Math.round(real ? kcal : min * EST_KCAL_MIN[kind] * wf), estimated: !real, source });
+    items.push({ date, kind, min, kcal: Math.round(real ? kcal : min * EST_KCAL_MIN[kind] * wf), estimated: !real, low: real && low, source });
     seen.add(`${date}|${kind}`);
   };
   const sessions = st?.plan ? st.plan.weeks.flatMap((w) => w.sessions) : [];
@@ -152,7 +152,7 @@ export function weeklyEffort(st, start, end) {
     const kind = watchSportKind(type) ?? (linked?.type === 'sport' ? linked.sport
       : linked?.type === 'strength' || STRENGTH.test(type) ? 'strength'
         : /walk|hik/i.test(type) ? 'walk' : !type || RUN.test(type) ? 'run' : 'other');
-    add(a.date, kind, (a.durationSec ?? 0) / 60, a.calories, 'garmin');
+    add(a.date, kind, (a.durationSec ?? 0) / 60, a.calories, 'garmin', !!a.hrSuspect);
   }
   // 2. Séances du plan notées à la main
   for (const s of sessions) {
@@ -171,7 +171,7 @@ export function weeklyEffort(st, start, end) {
   for (const x of st?.muscu?.log ?? []) if (x.done && x.min > 0 && inRange(x.date) && !seen.has(`${x.date}|strength`)) add(x.date, 'muscu', x.min, null, 'manuel');
   items.sort((a, b) => a.date.localeCompare(b.date));
   const totalKcal = items.reduce((n, i) => n + i.kcal, 0);
-  return { items, totalMin: items.reduce((n, i) => n + i.min, 0), totalKcal, grammes: Math.round(totalKcal / 7.7), anyEstimated: items.some((i) => i.estimated) };
+  return { items, totalMin: items.reduce((n, i) => n + i.min, 0), totalKcal, grammes: Math.round(totalKcal / 7.7), anyEstimated: items.some((i) => i.estimated), anyLow: items.some((i) => i.low) };
 }
 
 /** Mois couverts par les données (du plus ancien au mois en cours). */
