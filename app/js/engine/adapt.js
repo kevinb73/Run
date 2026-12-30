@@ -5,6 +5,7 @@ import { generatePlan } from './plan.js';
 import { vdotFromPerformance } from './vdot.js';
 import { addDays, mondayOf, daysBetween } from './dates.js';
 import { dataSignals } from './coach.js';
+import { bonusRunIds } from './runs.js';
 
 /**
  * Bilan des 14 derniers jours.
@@ -16,13 +17,16 @@ export function recentStats(plan, log, today) {
     .filter((s) => s.date >= from && s.date < today && s.type !== 'race' && !s.optional);
   const entries = planned.map((s) => ({ s, e: log[s.id] }));
   const done = entries.filter((x) => x.e?.done);
+  // La 3e course est facultative : la sauter ne fait pas baisser le bilan, la faire compte dans les km et le ressenti.
+  const bonus = bonusRunIds(plan, log, today);
+  const core = entries.filter((x) => !bonus.has(x.s.id));
   const feels = done.map((x) => x.e.feel).filter(Boolean);
   const share = (f) => (feels.length ? feels.filter((x) => x === f).length / feels.length : 0);
   const km = done.reduce((sum, x) => sum + (x.e.actualKm ?? x.s.km), 0);
   return {
     planned: planned.length,
     done: done.length,
-    completion: planned.length ? done.length / planned.length : null,
+    completion: core.length ? core.filter((x) => x.e?.done).length / core.length : null,
     hardShare: share('hard'),
     easyShare: share('easy'),
     kmPerWeek: km / 2,

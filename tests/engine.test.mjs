@@ -854,35 +854,41 @@ test('bilan mensuel : course, futsal, arbitrage, renfo, calories, sans double co
   assert.equal(monthLabel('2026-11'), 'novembre 2026');
 });
 
-test('carte sports hebdo : vraies calories Garmin, estimation en secours, sans double comptage', async () => {
-  const { weeklySports } = await import('../app/js/engine/monthly.js');
+test('dépense de la semaine : courses comprises, vraies calories Garmin, sans double comptage', async () => {
+  const { weeklyEffort } = await import('../app/js/engine/monthly.js');
   const start = '2026-12-21', end = '2026-12-28'; // semaine [start, end)
+  const S = (id, date, type, x = {}) => ({ id, date, type, km: 3, min: 30, ...x });
   const st = {
     weight: { latest: { kg: 111 } },
+    plan: { weeks: [{ sessions: [S('run1', '2026-12-24', 'easy'), S('run2', '2026-12-27', 'long'), S('fut', '2026-12-23', 'sport', { sport: 'futsal' }),
+      S('ref', '2026-12-26', 'sport', { sport: 'referee' }), S('renfo', '2026-12-22', 'strength', { min: 16 }), S('todo', '2026-12-25', 'easy')] }] },
+    known: { 10: 'fut', 13: 'run1', 14: 'ref' },
+    log: { fut: { done: true, garminId: 10, source: 'garmin', calories: 800 }, run1: { done: true, garminId: 13, source: 'garmin', calories: 200 },
+      ref: { done: true, garminId: 14, source: 'garmin' }, run2: { done: true, actualKm: 3 }, renfo: { done: true, feel: 'ok' } },
     acts: {
-      10: { id: 10, date: '2026-12-23', type: 'indoor_soccer', durationSec: 80 * 60, calories: 800 }, // futsal mesuré
-      11: { id: 11, date: '2026-12-26', type: 'basketball', durationSec: 90 * 60, calories: 650 },     // arbitrage mesuré
+      10: { id: 10, date: '2026-12-23', type: 'indoor_soccer', durationSec: 80 * 60, calories: 800 },
       12: { id: 12, date: '2026-12-15', type: 'indoor_soccer', durationSec: 60 * 60, calories: 500 },  // hors semaine → exclu
-      13: { id: 13, date: '2026-12-24', type: 'running', durationSec: 20 * 60, calories: 200 },        // course → exclue
+      13: { id: 13, date: '2026-12-24', type: 'running', durationSec: 20 * 60, calories: 200 },
+      14: { id: 14, date: '2026-12-26', type: 'running', durationSec: 90 * 60, calories: 650 },         // arbitrage enregistré en course
+      15: { id: 15, date: '2026-12-25', type: 'walking', durationSec: 30 * 60, calories: 170 },
     },
     extraSports: [
-      { date: '2026-12-23', kind: 'futsal', sportMin: 80, done: true }, // doublon d'une activité Garmin → ignoré
-      { date: '2026-12-25', kind: 'futsal', sportMin: 60, done: true }, // manuel sans montre → estimé
+      { date: '2026-12-23', kind: 'futsal', sportMin: 80, done: true }, // doublon de la montre → ignoré
+      { date: '2026-12-25', kind: 'futsal', sportMin: 60, done: true }, // sans montre → estimé
       { date: '2026-12-22', kind: 'futsal', sportMin: 50, done: false }, // non fait → ignoré
     ],
+    muscu: { log: [{ date: '2026-12-21', min: 45, done: true }] },
   };
-  const ws = weeklySports(st, start, end);
-  assert.equal(ws.items.length, 3, 'futsal + arbitrage Garmin + futsal manuel ; course, hors-semaine, doublon et non-fait exclus');
-  const fut = ws.items.find((i) => i.date === '2026-12-23');
-  assert.equal(fut.kind, 'futsal'); assert.equal(fut.kcal, 800); assert.equal(fut.estimated, false);
-  const ref = ws.items.find((i) => i.date === '2026-12-26');
-  assert.equal(ref.kind, 'referee'); assert.equal(ref.kcal, 650); assert.equal(ref.estimated, false);
-  const man = ws.items.find((i) => i.date === '2026-12-25');
-  assert.equal(man.kind, 'futsal'); assert.equal(man.estimated, true); assert.ok(man.kcal > 0, 'calories estimées > 0');
-  assert.equal(ws.totalKcal, 800 + 650 + man.kcal);
-  assert.equal(ws.grammes, Math.round(ws.totalKcal / 7.7));
-  assert.ok(ws.anyEstimated);
-  assert.deepEqual(weeklySports({}, start, end), { items: [], totalKcal: 0, grammes: 0, anyEstimated: false }, 'état vide : pas de plantage');
+  const w = weeklyEffort(st, start, end);
+  assert.deepEqual(w.items.map((i) => `${i.date.slice(8)} ${i.kind}`), ['21 muscu', '22 strength', '23 futsal', '24 run', '25 walk', '25 futsal', '26 referee', '27 run']);
+  const at = (d, k) => w.items.find((i) => i.date.endsWith(d) && i.kind === k);
+  assert.equal(at('24', 'run').kcal, 200, 'la course compte, avec ses vraies calories'); assert.equal(at('24', 'run').estimated, false);
+  assert.equal(at('23', 'futsal').kcal, 800); assert.equal(at('26', 'referee').kcal, 650);
+  assert.ok(at('27', 'run').estimated && at('27', 'run').kcal > 0, 'course notée à la main : estimée');
+  assert.equal(w.totalKcal, w.items.reduce((n, i) => n + i.kcal, 0));
+  assert.equal(w.totalMin, 45 + 16 + 80 + 20 + 30 + 60 + 90 + 30);
+  assert.equal(w.grammes, Math.round(w.totalKcal / 7.7));
+  assert.equal(weeklyEffort({}, start, end).totalKcal, 0, 'état vide : pas de plantage');
 });
 
 test('records, jalons, série : calcul et nouveautés à célébrer', async () => {
@@ -975,4 +981,67 @@ test('avancer une séance : liste courses + renfo à venir, jamais faites ni jou
   // une séance faite n'est plus proposée
   const first = list[0];
   assert.ok(!movableToToday(plan, { [first.id]: { done: true } }, t).some((s) => s.id === first.id));
+});
+
+test('récap d\'un sport : effort décrit, ceinture qui capte mal signalée, prudence si course le lendemain', async () => {
+  const { buildRecap } = await import('../app/js/engine/recap.js');
+  const s = { id: 'x', type: 'sport', title: 'Futsal', steps: [] };
+  const hr = { maxHr: 200, restHr: 60 };
+  const ok = buildRecap(s, { durationSec: 3600, avgHr: 145, calories: 600 }, { hr }).conclusion.join(' ');
+  assert.match(ok, /Futsal de 60 min/); assert.match(ok, /soutenu/); assert.doesNotMatch(ok, /mal capté/);
+  const low = buildRecap(s, { durationSec: 3600, avgHr: 90, hrSuspect: true, garminLoad: 8, trainingLoad: 162 }, { hr, next: { title: 'Footing', dateLabel: 'jeudi', tomorrow: true } }).conclusion.join(' ');
+  assert.match(low, /mal capté/); assert.match(low, /162 au lieu de 8/); assert.match(low, /demain/);
+});
+
+test('cœur incohérent : charge recalculée avec durée et ressenti, valeur Garmin gardée, réversible', async () => {
+  const { checkLoads, hrSuspect, loadStatus } = await import('../app/js/engine/load.js');
+  const hr = { maxHr: 211, restHr: 60 };
+  const A = (id, type, min, avgHr, trainingLoad) => ({ id, date: '2026-12-30', type, durationSec: min * 60, avgHr, trainingLoad });
+  const st = { hr, known: { 1: 'fut', 2: 'run' }, log: { fut: { done: true, feel: 'ok' }, run: { done: true, feel: 'easy' } },
+    acts: { 1: A(1, 'soccer', 64.2, 90, 8.3), 2: A(2, 'running', 20, 142, 45), 3: A(3, 'walking', 30, 95, 5), 4: A(4, 'soccer', 5, 80, 1), 5: A(5, 'basketball', 90, 128, 110) } };
+  checkLoads(st);
+  assert.equal(st.acts[1].trainingLoad, 173, '64 min × 6 × 0,45'); assert.equal(st.acts[1].garminLoad, 8.3);
+  assert.deepEqual([2, 3, 4, 5].map((k) => st.acts[k].trainingLoad), [45, 5, 1, 110], 'course normale, marche, activité courte et arbitrage crédible : intacts');
+  checkLoads(st); assert.equal(st.acts[1].trainingLoad, 173, 'rejouable sans dériver'); assert.equal(st.acts[1].garminLoad, 8.3);
+  st.log.fut.feel = 'hard'; checkLoads(st); assert.equal(st.acts[1].trainingLoad, 231, 'suit le ressenti');
+  assert.ok(loadStatus(Object.values(st.acts), '2026-12-30', hr).acute > 390, 'la charge de la semaine en tient compte');
+  st.acts[1] = { ...st.acts[1], avgHr: 150 }; checkLoads(st);
+  assert.equal(st.acts[1].trainingLoad, 8.3, 'cœur redevenu crédible : valeur Garmin'); assert.equal(st.acts[1].hrSuspect, undefined);
+  assert.ok(hrSuspect(A(9, 'running', 20, 90), hr), 'vaut aussi pour une course');
+  assert.equal(hrSuspect(A(9, 'soccer', 60, 90), null), false, 'sans profil cardiaque, on ne juge pas');
+});
+
+test('objectif 2 courses : socle = sortie longue + une courte, la 3e est un bonus', async () => {
+  const { splitRuns, coreKm } = await import('../app/js/engine/runs.js');
+  const { recentStats } = await import('../app/js/engine/adapt.js');
+  const { streak } = await import('../app/js/engine/records.js');
+  const S = (id, date, type, km = 3, x = {}) => ({ id, date, type, km, min: 30, ...x });
+  const week = (start, d, x = {}) => ({ start, volumeKm: 10, sessions: [S(`${start}a`, d[0], 'easy'), S(`${start}b`, d[1], 'easy'), S(`${start}c`, d[2], 'long', 4), S(`${start}f`, d[1], 'sport', 0, { optional: true, sport: 'futsal' })], ...x });
+  const w = week('2027-01-04', ['2027-01-04', '2027-01-07', '2027-01-10']);
+  const [a, b, c] = w.sessions.map((s) => s.id);
+  const bonus = (log, today) => splitRuns(w, log, today).bonus.map((s) => s.id);
+  assert.deepEqual(bonus({}, '2027-01-04'), [b]);
+  assert.deepEqual(bonus({ [a]: { done: true } }, '2027-01-05'), [b]);
+  assert.deepEqual(bonus({ [b]: { done: true } }, '2027-01-08'), [a], 'n\'importe quelle course courte compte');
+  assert.deepEqual(bonus({}, '2027-01-05'), [a], 'lundi raté : jeudi le remplace');
+  assert.deepEqual(bonus({ [a]: { skipped: true } }, '2027-01-04'), [a]);
+  assert.deepEqual(bonus({ [a]: { done: true }, [b]: { done: true } }, '2027-01-08'), [c], 'deux courses faites : objectif atteint');
+  assert.equal(coreKm(w, {}, '2027-01-04'), 7);
+  // Semaine de course, 4 courses ou 2 courses : rien ne change
+  assert.equal(splitRuns({ ...w, raceWeek: true }, {}, '2027-01-04').bonus.length, 0);
+  assert.equal(splitRuns({ ...w, sessions: [...w.sessions, S('d', '2027-01-08', 'intervals')] }, {}, '2027-01-04').core.length, 4);
+  assert.equal(splitRuns({ ...w, sessions: w.sessions.slice(1) }, {}, '2027-01-04').core.length, 2);
+  // Un footing ajouté à la main compte pour l'objectif, sans le relever
+  const more = { ...w, sessions: [...w.sessions, S('x', '2027-01-05', 'easy', 2, { bonus: true })] };
+  assert.equal(splitRuns(more, { x: { done: true } }, '2027-01-06').core.length, 2);
+  assert.ok(splitRuns(more, { x: { done: true } }, '2027-01-06').core.some((s) => s.id === 'x'));
+  // Bilan et série : 2 courses sur 3 = semaine tenue ; 1 sur 3 = non
+  const w2 = week('2027-01-11', ['2027-01-11', '2027-01-14', '2027-01-17']);
+  const plan = { weeks: [w, w2] };
+  const log = { [a]: { done: true, feel: 'ok' }, [c]: { done: true, feel: 'ok' }, [w2.sessions[0].id]: { done: true, feel: 'ok' }, [w2.sessions[2].id]: { done: true, feel: 'ok' } };
+  assert.equal(recentStats(plan, log, '2027-01-18').completion, 1);
+  assert.equal(recentStats(plan, log, '2027-01-18').kmPerWeek, 7);
+  assert.equal(streak({ plan, log }, '2027-01-18').best, 2);
+  const { [a]: _, ...less } = log;
+  assert.equal(recentStats(plan, less, '2027-01-18').completion, 0.75); assert.equal(streak({ plan, log: less }, '2027-01-18').best, 1);
 });

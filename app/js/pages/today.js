@@ -5,13 +5,14 @@ import { loadStatus, manualActivities, extraSportActivities, muscuActivities, wa
 import { readinessAdvice, readinessNeedsRefresh, LEVEL_FR, HRV_FR } from '../engine/readiness.js';
 import { api } from '../garmin.js';
 import { buildRecap } from '../engine/recap.js';
-import { weeklySports } from '../engine/monthly.js';
+import { bonusRunIds, coreKm, splitRuns } from '../engine/runs.js';
+import { weeklyEffort } from '../engine/monthly.js';
 import { painAdvice } from '../engine/pain.js';
 import { daysBetween, addDays } from '../engine/dates.js';
 import { esc, pace, duration, dateLong, dateShort } from '../format.js';
 import { route } from '../app.js';
 import { bindCareBlocks, painBlock, pauseBlock } from '../care.js';
-import { VERDICT, allSessions, closeSheet, extraSportOn, findSession, frDates, garminOn, iconOf, isRunType, onPause, persist, showSheet, sportIcon, state, toast, today, view, weekOf } from '../core.js';
+import { DAY_SHORT, VERDICT, allSessions, bonusNote, isBonusRun, runDone, sportOn, closeSheet, extraSportOn, findSession, frDates, garminOn, iconOf, isRunType, onPause, persist, showSheet, sportIcon, state, toast, today, view, weekOf } from '../core.js';
 import { newCycle } from './onboarding.js';
 import { celebrationCard, bindCelebration } from '../achievements.js';
 import { proposalCards, bindProposals, fetchProposals } from '../proposals.js';
@@ -20,7 +21,7 @@ import { latestWeightKg, weightTrend, weightCoachLine } from '../engine/weight.j
 import { weekday } from '../engine/dates.js';
 import { ICONS } from '../icons.js';
 import { effortBar, num } from '../ui.js';
-import { dayItems, dayItemRow } from './semaine.js';
+import { bindDay, dayCard, dayItems, doneStats, sportsDone } from './semaine.js';
 import { editSheet, logSheet, skipSession } from './session.js';
 
 /** Déjà couru aujourd'hui (séance du plan, bonus ou course libre) : on ne propose pas une 2e course. */
@@ -97,9 +98,26 @@ export function coachLine(s, e) {
 const SPORT_FEEL = { easy: 'Facile', ok: 'Correct', hard: 'Dur' };
 export const ACT_KINDS = [['referee', 'Arbitrage'], ['futsal', 'Futsal'], ['hiit', 'HIIT'], ['muscu', 'Muscu']];
 
+/** Sport fait aujourd'hui (futsal, arbitrage…) : affiché comme une vraie séance, avec ses chiffres et son récap. */
+function sportDoneBlock(t) {
+  return sportsDone(t).map((x) => `<section class="today">
+      <h1 class="mega">${esc(x.label)} ✓</h1>
+      ${x.replaces ? '<p class="today-detail">À la place de ta course</p>' : ''}
+      ${doneStats({ sport: x })}
+      <a class="coach-quote" href="#/recap/${x.recapId}"><span class="coach-head">Le mot du coach</span>${esc(sportRecap(x).conclusion[0])}</a>
+      <div class="hero-actions"><a class="btn" href="#/recap/${x.recapId}">Voir le récap</a></div>
+    </section>`).join('');
+}
+
+/** Récap d'un sport : ses chiffres, sans les comparer à une course qui n'a pas eu lieu. */
+export function sportRecap(x, next = null) {
+  return buildRecap({ id: x.recapId, type: 'sport', title: x.label, steps: [] }, x.entry, { hr: state.hr, next });
+}
+
 export function todayState(t) {
+  const sportsHtml = sportDoneBlock(t);
   const xs = extraSportOn(t);
-  if (xs) {
+  if (xs && !sportsHtml) {
     return `<section class="today">
       <h1 class="mega">${esc(SPORTS[xs.kind].label)}${xs.done ? ' ✓' : ''}</h1>
       <p class="today-detail">${xs.done ? `${xs.sportMin} min${xs.feel ? ` · ${SPORT_FEEL[xs.feel]}` : ''} · compté dans ta charge` : 'Prévu aujourd\'hui — note la durée après ta séance'}</p>
@@ -113,7 +131,7 @@ export function todayState(t) {
     const s = done[0], e = state.log[s.id];
     const km = e.actualKm ?? s.km, min = e.durationSec ? e.durationSec / 60 : s.min;
     const fr = num;
-    return `<section class="today">
+    return `${sportsHtml}<section class="today">
       <h1 class="mega">Séance faite ✓</h1>
       <p class="today-detail">${esc(s.title)}</p>
       <div class="today-stats"><div><b>${fr(km)}</b><span>km</span></div><div><b>${Math.round(min)}</b><span>min</span></div>${e.avgHr ? `<div><b>${e.avgHr}</b><span>bpm moy.</span></div>` : ''}</div>
@@ -123,10 +141,11 @@ export function todayState(t) {
   }
   if (free.length) {
     const r = free[0];
-    return `<section class="today">
+    return `${sportsHtml}<section class="today">
       <h1 class="mega">Course libre ✓</h1>
       <div class="today-stats"><div><b>${Number(r.distanceKm).toLocaleString('fr-FR', { maximumFractionDigits: 1 })}</b><span>km</span></div></div></section>`;
   }
+  if (sportsHtml) return sportsHtml;
   return `<section class="today rest">
     <h1 class="mega">Repos</h1>
     <p class="today-detail">${sport ? `${sportIcon(sport.sport)} ${esc(sport.title)}` : 'Pas de course prévue : la récupération fait partie de l\'entraînement.'}</p>
@@ -140,6 +159,7 @@ export function nextCard(s, t, canMove, bonusOk) {
     <p class="eyebrow">Prochaine séance · ${esc(dateShort(s.date))}</p>
     <a class="next-link" href="#/session/${s.id}"><span class="icon">${iconOf(s)}</span><span><strong>${esc(s.title)}</strong>
       <small class="muted">${num(s.km)} km · ${Math.round(s.min)} min${['easy', 'long'].includes(s.type) && E ? ` · ${pace(E[0])}–${pace(E[1])}/km` : ''}</small></span><span class="row-end">${ICONS.next}</span></a>
+    ${isBonusRun(s) ? `<p class="muted small">${bonusNote(s)}</p>` : ''}
     ${canMove || bonusOk ? `<div class="hero-actions">
       ${canMove ? `<button class="btn" data-move="${s.id}">La faire aujourd'hui</button>` : ''}
       ${bonusOk ? '<button class="btn" id="add-bonus">Footing en plus</button>' : ''}</div>` : ''}
@@ -160,6 +180,7 @@ export function todayHero(s, t) {
       <div class="today-stats"><div><b>${num(s.km)}</b><span>km</span></div><div><b>${Math.round(s.min)}</b><span>min</span></div>${paceStat}</div>
       <span class="more-link">Voir le détail ${ICONS.next}</span>
     </a>
+    ${isBonusRun(s) ? `<p class="muted today-alt">${bonusNote(s)}</p>` : ''}
     ${formNote(t, s)}
     ${s.alt ? `<p class="muted today-alt">ou ${sportIcon(s.alt)} ${esc(SPORTS[s.alt].label.toLowerCase())} si tu y vas</p>` : ''}
     <div class="hero-actions"><button class="btn primary" data-log="${s.id}">C'est fait</button><button class="btn" data-edit="${s.id}">Changer</button></div>
@@ -271,9 +292,10 @@ export function weekSummaryData(t) {
   if (!week) return null;
   const start = week.start;
   const end = addDays(start, 7);
-  const sportOn = (d) => watchSports(state.acts).some((w) => w.date === d) || !!(extraSportOn(d)?.done);
   const runsAll = week.sessions.filter((s) => !s.optional && isRunType(s));
-  const runsDone = runsAll.filter((s) => state.log[s.id]?.done || sportOn(s.date)).length;
+  const { core, bonus } = splitRuns(week, state.log, t, runDone); // objectif : 2 courses, la 3e en bonus
+  const runsDone = core.filter(runDone).length;
+  const extraDone = bonus.filter(runDone).length;
   const runDates = new Set(runsAll.map((s) => s.date));
   const sportBonus = Array.from({ length: 7 }, (_, i) => addDays(start, i)).filter((d) => sportOn(d) && !runDates.has(d)).length;
   const muscuDone = (state.muscu?.log ?? []).filter((x) => x.done && x.date >= start && x.date < end).length;
@@ -284,21 +306,21 @@ export function weekSummaryData(t) {
     : (load.enoughData && (load.zone === 'high' || load.zone === 'elevated'))
       ? 'ta charge est élevée cette semaine'
       : week.recovery ? 'c\'est une semaine allégée, l\'objectif est de récupérer' : null;
-  return { runsDone, runsTarget: runsAll.length, sportBonus, muscuDone, easeReason };
+  return { runsDone, runsTarget: core.length, extraDone, extraLeft: bonus.some((s) => isBonusRun(s) && !state.log[s.id]?.skipped && s.date >= t), sportBonus, muscuDone, easeReason };
 }
 
 /** Texte du compteur (sans cadre) : réutilisé sous les 7 pastilles de l'accueil et dans la vue semaine. */
 function weekCount(t) {
   const d = weekSummaryData(t);
   if (!d) return '';
-  const { runsDone, runsTarget, sportBonus, muscuDone, easeReason } = d;
+  const { runsDone, runsTarget, extraDone, extraLeft, sportBonus, muscuDone, easeReason } = d;
   const left = runsTarget - runsDone;
   let note;
-  if (left <= 0) note = easeReason ? `Tes courses sont faites — et n'en rajoute surtout pas : ${easeReason}.` : 'Toutes tes courses sont faites, bravo !';
+  if (left <= 0) note = easeReason ? `Tes courses sont faites — et n'en rajoute surtout pas : ${easeReason}.` : extraLeft ? `Objectif de la semaine atteint. ${sportBonus ? 'Avec ton sport en plus, tu peux laisser la 3e course de côté.' : 'La 3e course est un bonus, seulement si tu es frais.'}` : 'Objectif de la semaine atteint, bravo !';
   else if (easeReason) note = `Tu es à ${runsDone}/${runsTarget}, et c'est très bien comme ça : ${easeReason}. La ou les courses restantes ne sont pas une obligation cette semaine.`;
-  else note = `Plus que ${left} course${left > 1 ? 's' : ''} cette semaine.`;
+  else note = `Encore ${left} course${left > 1 ? 's' : ''} pour ton objectif de la semaine${extraLeft ? ', la 3e est facultative' : ''}.`;
   const km = weekKm(t);
-  return `<p class="wk-count"><strong>Courses ${runsDone}/${runsTarget}</strong>${km ? ` · ${num(km.done)} / ${num(km.planned)} km` : ''}${sportBonus ? ` · <strong>+${sportBonus} sport bonus</strong>` : ''}${muscuDone ? ` · ${muscuDone} muscu` : ''}</p>
+  return `<p class="wk-count"><strong>Courses ${runsDone}/${runsTarget}</strong>${extraDone ? ` · <strong>+${extraDone} en bonus</strong>` : ''}${km ? ` · ${num(km.done)} / ${num(km.planned)} km` : ''}${sportBonus ? ` · <strong>+${sportBonus} sport bonus</strong>` : ''}${muscuDone ? ` · ${muscuDone} muscu` : ''}</p>
     ${km ? `<div class="meter"><div style="width:${Math.min(100, (km.done / km.planned) * 100)}%"></div></div>` : ''}
     <p class="muted small">${note}${sportBonus && !easeReason ? ' Le sport (futsal, arbitrage) est compté en bonus, pas comme une course.' : ''}</p>`;
 }
@@ -310,7 +332,7 @@ function weekKm(t) {
   const end = addDays(week.start, 7);
   const done = week.sessions.filter((s) => !s.optional && state.log[s.id]?.done).reduce((a, s) => a + (state.log[s.id].actualKm ?? s.km ?? 0), 0)
     + state.freeRuns.filter((r) => r.date >= week.start && r.date < end).reduce((a, r) => a + r.distanceKm, 0);
-  return { done, planned: week.volumeKm };
+  return { done, planned: coreKm(week, state.log, t, runDone) };
 }
 
 export function weekCountCard(t) {
@@ -319,7 +341,9 @@ export function weekCountCard(t) {
 }
 
 // ---- Les 7 jours de la semaine, en haut de l'accueil. Toucher un jour montre ce qu'il contient, sur place. ----
-let pickedDay = null;
+let pickedDay = null, pickedOn = null;
+/** Jour affiché : celui qu'on a touché aujourd'hui, sinon aujourd'hui. */
+const shownDay = (t) => (pickedDay && pickedOn === t ? pickedDay : t);
 
 /** Pastilles des 7 jours : vert = fait, cercle vide = repos ou passé. `attr` porte la date touchée. */
 export function dayDots(days, t, sel, attr) {
@@ -334,13 +358,12 @@ export function dayDots(days, t, sel, attr) {
 
 function weekStrip(t) {
   const start = weekOf(t)?.start ?? addDays(t, -weekday(t));
-  return `<div class="strip" role="group" aria-label="Ma semaine">${dayDots(Array.from({ length: 7 }, (_, i) => addDays(start, i)), t, pickedDay, 'data-day')}</div>`;
+  return `<div class="strip" role="group" aria-label="Ma semaine">${dayDots(Array.from({ length: 7 }, (_, i) => addDays(start, i)), t, shownDay(t), 'data-day')}</div>`;
 }
 
 function dayPanel(t) {
-  if (!pickedDay || pickedDay === t) return '';
-  const items = dayItems(pickedDay, t);
-  return `<p class="eyebrow">${esc(dateLong(pickedDay))}</p>${items.length ? items.map(dayItemRow).join('') : '<p class="muted">Repos.</p>'}`;
+  const d = shownDay(t);
+  return d === t ? '' : `${dayCard(d, t)}<button type="button" class="btn ghost wide" data-day="${t}">Revenir à aujourd'hui</button>`;
 }
 
 /** Saisie rapide depuis une ligne de jour (sport noté, muscu). */
@@ -350,26 +373,29 @@ export function bindDayRows(root) {
 }
 
 function weekHead(t) {
-  return `<section class="card wk-summary wk-head${weekSummaryData(t)?.easeReason ? ' wk-ease' : ''}">${weekStrip(t)}<div id="day-panel" class="day-panel" ${dayPanel(t) ? '' : 'hidden'}>${dayPanel(t)}</div><a class="wk-link" href="#/semaine">${weekCount(t) || 'Voir ma semaine'}</a></section>`;
+  return `<section class="card wk-summary wk-head${weekSummaryData(t)?.easeReason ? ' wk-ease' : ''}">${weekStrip(t)}<a class="wk-link" href="#/semaine">${weekCount(t) || 'Voir ma semaine'}</a></section>`;
 }
 
-// Carte « Tes sports cette semaine » : valorise ce que le futsal/arbitrage apportent (vraies calories
-// Garmin quand dispo), sans les compter comme des courses. Ne s'affiche que s'il y a eu un sport.
-export function weekSportsCard(t) {
+const EFFORT_LABEL = { run: 'Course', strength: 'Renforcement', muscu: 'Muscu', walk: 'Marche', other: 'Autre activité' };
+const EFFORT_ICON = { run: 'easy', walk: 'easy', other: 'progress' };
+
+/** Tout l'effort de la semaine en cours : courses, sports, renfo et muscu. */
+function weekEffort(t) {
   const week = currentWeek(state.plan, t);
-  if (!week) return '';
-  const ws = weeklySports(state, week.start, addDays(week.start, 7));
-  if (!ws.items.length) return '';
-  const rows = ws.items.map((i) => {
-    const label = SPORTS[i.kind]?.label ?? i.kind;
-    const tag = i.estimated ? '<span class="muted small">estimé</span>' : '<span class="muted small">mesuré</span>';
-    return `<div class="row between"><span>${sportIcon(i.kind)} ${esc(label)} · ${i.min} min</span><span>${i.kcal} kcal ${tag}</span></div>`;
-  }).join('');
+  return week && weeklyEffort(state, week.start, addDays(week.start, 7));
+}
+
+// Carte « Ta dépense cette semaine » : chaque séance (course comprise) avec ses vraies calories Garmin quand
+// elles existent, et le total. Le compteur de courses, lui, reste à part (weekCount).
+export function weekEffortCard(t) {
+  const w = weekEffort(t);
+  if (!w?.items.length) return '';
+  const rows = w.items.map((i) => `<div class="row between effort-row"><span>${sportIcon(EFFORT_ICON[i.kind] ?? i.kind)} ${esc(EFFORT_LABEL[i.kind] ?? SPORTS[i.kind]?.label ?? 'Sport')} <small class="muted">${DAY_SHORT[weekday(i.date)].toLowerCase()} · ${i.min} min</small></span><span>${i.kcal} kcal <small class="muted">${i.estimated ? 'estimé' : i.low ? 'minimum' : 'mesuré'}</small></span></div>`).join('');
   return `<section class="card">
-    <h2>Tes sports cette semaine</h2>
+    <h2>Ta dépense cette semaine</h2>
     ${rows}
-    <div class="row between" style="margin-top:.4rem"><strong>Total</strong><strong>${ws.totalKcal} kcal ≈ ${ws.grammes} g</strong></div>
-    <p class="muted small">Ces dépenses soutiennent ta perte de poids — et donc, indirectement, ton 10 km.${ws.anyEstimated ? ' « estimé » = sport noté sans montre.' : ''}</p>
+    <div class="row between effort-row total"><strong>Total</strong><strong>${num(w.totalKcal)} kcal ≈ ${w.grammes} g de gras</strong></div>
+    <p class="muted small">Depuis lundi, toutes activités comprises. C'est un ordre de grandeur, pas une perte de poids promise.${w.anyEstimated ? ' « estimé » = noté sans montre.' : ''}${w.anyLow ? ' « minimum » = la ceinture a mal capté, tu as sans doute dépensé plus.' : ''}</p>
   </section>`;
 }
 
@@ -380,8 +406,11 @@ export function renderToday() {
   const upcoming = allSessions().filter((s) => s.date >= t && !s.optional && !state.log[s.id]?.done && !state.log[s.id]?.skipped && !extraSportOn(s.date));
   const next = upcoming[0];
   const week = currentWeek(p, t);
-  const makeup = missedKeySession(p, state.log, t, state.extraSports);
-  const missed = allSessions().filter((s) => s.date < t && !s.optional && !state.log[s.id] && s.id !== makeup?.id && !extraSportOn(s.date)).slice(-3);
+  const bonusIds = bonusRunIds(p, state.log, t, runDone);
+  // Objectif atteint sans elle : une course facultative non faite n'est ni à rattraper, ni à justifier.
+  const missedKey = missedKeySession(p, state.log, t, state.extraSports);
+  const makeup = missedKey && !bonusIds.has(missedKey.id) ? missedKey : null;
+  const missed = allSessions().filter((s) => s.date < t && !s.optional && !state.log[s.id] && s.id !== makeup?.id && !bonusIds.has(s.id) && !extraSportOn(s.date)).slice(-3);
 
   const fitness = p.mode === 'fitness';
   const goal = fitness
@@ -401,21 +430,29 @@ export function renderToday() {
     ${pauseBlock(t)}
     ${painBlock(t)}
     ${weekHead(t)}
-    ${next ? (next.date === t ? todayHero(next, t) : todayState(t)) : finished}
+    <div id="day-panel" ${dayPanel(t) ? '' : 'hidden'}>${dayPanel(t)}</div>
+    <div id="today-main" ${dayPanel(t) ? 'hidden' : ''}>
+    ${next ? (next.date === t ? sportDoneBlock(t) + todayHero(next, t) : todayState(t)) : finished}
     ${also ? `<section class="card rows">${also}</section>` : ''}
     ${todoBlock([feelPrompt(t), readinessBlock(t, next), ...proposalCards(t), arbitrageBlock(t), makeupBlock(t, makeup), loadAlert(t), missedBlock(missed)])}
     ${next && next.date !== t ? nextCard(next, t, canMove, bonusOk) : ''}
+    </div>
     ${celebrationCard(t)}
     ${tiles(t)}
     ${syncLine(t)}`;
-  view.querySelectorAll('[data-day]').forEach((b) => b.addEventListener('click', () => {
-    pickedDay = pickedDay === b.dataset.day || b.dataset.day === t ? null : b.dataset.day;
-    view.querySelectorAll('[data-day]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.day === pickedDay)));
+  // Toucher un jour montre ce jour-là à la place d'aujourd'hui ; un second appui (ou le bouton) revient à aujourd'hui.
+  const pickDay = (d) => {
+    pickedDay = shownDay(t) === d || d === t ? null : d;
+    pickedOn = t;
+    view.querySelectorAll('.day-dot').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.day === shownDay(t))));
     const panel = view.querySelector('#day-panel');
     panel.innerHTML = dayPanel(t);
     panel.hidden = !panel.innerHTML;
-    bindDayRows(panel);
-  }));
+    view.querySelector('#today-main').hidden = !panel.hidden;
+    bindDay(panel);
+    panel.querySelectorAll('[data-day]').forEach((b) => b.addEventListener('click', () => pickDay(b.dataset.day)));
+  };
+  view.querySelectorAll('[data-day]').forEach((b) => b.addEventListener('click', () => pickDay(b.dataset.day)));
   view.querySelectorAll('[data-log]').forEach((b) => b.addEventListener('click', () => logSheet(findSession(b.dataset.log))));
   view.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => editSheet(findSession(b.dataset.edit))));
   view.querySelectorAll('[data-skip]').forEach((b) => b.addEventListener('click', () => skipSession(findSession(b.dataset.skip))));
@@ -508,14 +545,13 @@ function tiles(t) {
       out.push(tile('load', 'gauge', 'Charge', l.ratio == null ? Math.round(l.acute) : num(l.ratio, 2), l.ratio == null ? 'sur 7 jours' : LOAD_LABELS[l.zone], l.zone === 'high' ? 'alert' : ''));
     }
   }
-  const week = currentWeek(state.plan, t);
-  const ws = week && weeklySports(state, week.start, addDays(week.start, 7));
-  if (ws?.items.length) out.push(tile('sports', 'hiit', 'Sports', `${ws.totalKcal}<i>kcal</i>`, `${ws.items.reduce((a, i) => a + i.min, 0)} min cette semaine`));
+  const w = weekEffort(t);
+  if (w?.items.length) out.push(tile('effort', 'hiit', 'Dépense', `${num(w.totalKcal)}<i>kcal</i>`, `${w.totalMin} min cette semaine`));
   return out.length ? `<div class="m-tiles n${out.length}">${out.join('')}</div>` : '';
 }
 
 function tileSheet(k, t) {
-  const body = { sleep: sleepBlock, load: loadBlock, sports: weekSportsCard }[k](t);
+  const body = { sleep: sleepBlock, load: loadBlock, effort: weekEffortCard }[k](t);
   showSheet(`${body}<button class="btn" data-close>Fermer</button>`);
 }
 
@@ -715,7 +751,8 @@ export function feelPrompt(t) {
   if (!todo.length) return '';
   return `<section class="card"><h2>Comment c'était ?</h2>${todo.map((s) => {
     const e = state.log[s.id];
-    return `<div class="feel-row"><p><strong>${esc(s.title)}</strong> <span class="muted">· ${esc(dateShort(s.date))} · ${e.actualKm} km${e.paceSecPerKm ? ` à ${pace(e.paceSecPerKm)}/km` : ''}${e.avgHr ? ` · ${e.avgHr} bpm` : ''}</span></p>
+    const size = e.actualKm != null ? `${num(e.actualKm)} km` : `${Math.round((e.durationSec ?? 0) / 60)} min`;
+    return `<div class="feel-row"><p><strong>${esc(s.title.replace(' (si tu y vas)', ''))}</strong> <span class="muted">· ${esc(dateShort(s.date))} · ${size}${e.paceSecPerKm ? ` à ${pace(e.paceSecPerKm)}/km` : ''}${e.avgHr ? ` · ${e.avgHr} bpm` : ''}</span></p>
       <div class="choices">${[['easy', 'Facile'], ['ok', 'Correct'], ['hard', 'Dur']].map(([f, l]) => `<button class="btn small-btn" data-feel="${s.id}:${f}">${l}</button>`).join('')}</div></div>`;
   }).join('')}</section>`;
 }

@@ -3,6 +3,8 @@ import { SPORTS } from './engine/plan.js';
 import { api } from './garmin.js';
 import { ICONS } from './icons.js';
 import { todayISO, addDays } from './engine/dates.js';
+import { checkLoads, watchSports } from './engine/load.js';
+import { splitRuns } from './engine/runs.js';
 import { esc, dateLong, dateShort, hm } from './format.js';
 import { route } from './app.js';
 
@@ -14,7 +16,7 @@ export function normalize(st) {
   const n = { garmin: null, pushed: {}, known: {}, freeRuns: [], extraSports: [], muscu: { enabled: false, days: [] }, acts: {}, coachNotes: [], lastSync: 0, weight: null, ...st };
   // La muscu est un objet imbriqué : on garantit `log` même pour un état enregistré avant son ajout.
   n.muscu = { enabled: false, days: [], log: [], ...n.muscu };
-  return n;
+  return checkLoads(n);
 }
 
 /** Nouveau plan : on garde la connexion Garmin, on retire de la montre les séances de l'ancien plan. */
@@ -38,6 +40,7 @@ tabbar.querySelectorAll('[data-icon]').forEach((el) => { el.innerHTML = ICONS[el
 export const today = () => todayISO();
 
 export function persist() {
+  checkLoads(state);
   if (!store.save(state)) toast('Impossible d\'enregistrer (stockage plein ou mode privé).');
   scheduleBackup();
 }
@@ -123,7 +126,7 @@ export function sessionCard(s, { big = false } = {}) {
     <span class="body">
       <span class="date">${esc(big ? dateLong(s.date) : dateShort(s.date))}</span>
       <span class="title">${esc(s.title)}</span>
-      <span class="meta">${s.type === 'strength' ? `~${s.min} min · sans matériel` : s.optional ? 'Facultatif' : `${km(s.km)} km · ~${hm(s.min)}`}${s.alt ? ` · ou ${sportIcon(s.alt)} ${SPORTS[s.alt].label.toLowerCase()}` : ''}</span>
+      <span class="meta">${s.type === 'strength' ? `~${s.min} min · sans matériel` : s.optional ? 'Facultatif' : `${km(s.km)} km · ~${hm(s.min)}${isBonusRun(s) ? ' · facultative' : ''}`}${s.alt ? ` · ou ${sportIcon(s.alt)} ${SPORTS[s.alt].label.toLowerCase()}` : ''}</span>
     </span>${status}</a>`;
 }
 
@@ -145,6 +148,21 @@ export function analysisCard(a) {
 export function weekOf(date) {
   return state.plan.weeks.find((w) => w.start <= date && date < addDays(w.start, 7));
 }
+
+/** Un sport fait ce jour-là (montre ou saisie) tient lieu de course. */
+export const sportOn = (d) => watchSports(state.acts).some((w) => w.date === d) || !!extraSportOn(d)?.done;
+/** Course faite, ou remplacée par un sport le même jour. */
+export const runDone = (s) => !!state.log[s.id]?.done || sportOn(s.date);
+/** 3e course de la semaine, encore à faire : facultative. */
+export function isBonusRun(s) {
+  const w = isRunType(s) && state.plan.weeks.find((x) => x.sessions.some((y) => y.id === s.id));
+  return !!w && !runDone(s) && splitRuns(w, state.log, today(), runDone).bonus.some((x) => x.id === s.id);
+}
+/** Un sport déjà fait cette semaine-là : la 3e course n'apporte plus grand-chose. */
+export const sportInWeek = (date) => { const w = weekOf(date); return !!w && Array.from({ length: 7 }, (_, i) => addDays(w.start, i)).some(sportOn); };
+export const bonusNote = (s) => (s.date < today() ? 'Course facultative, pas faite : rien à rattraper.' : sportInWeek(s.date)
+  ? 'Course facultative. Tu as déjà fait un autre sport cette semaine : le repos est le meilleur choix.'
+  : 'Course facultative : fais-la seulement si tu es frais et sans douleur.');
 
 export const garminOn = () => !!state.garmin?.connected;
 

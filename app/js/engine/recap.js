@@ -52,7 +52,7 @@ export function buildRecap(session, entry, ctx = {}) {
   add('Dénivelé +', e.elevationGainM != null ? `${Math.round(e.elevationGainM)} m` : null);
   add('Cadence', e.cadence ? `${Math.round(e.cadence)} pas/min` : null);
   add('Effet aérobie', e.trainingEffect ? `${e.trainingEffect.toFixed(1).replace('.', ',')} / 5` : null);
-  add('Charge', e.trainingLoad ? `${Math.round(e.trainingLoad)}` : null);
+  add(e.hrSuspect ? 'Charge recalculée' : 'Charge', e.trainingLoad ? `${Math.round(e.trainingLoad)}` : null);
 
   // Prévu / réalisé
   const compare = [];
@@ -124,10 +124,20 @@ export function conclusion(session, e, plan, ctx) {
     else if (v === 'easy') out.push('Séance facile pour toi : tu as de la marge.');
     if (a?.details?.length) out.push(a.details.find((d) => d.includes('baisse') || d.includes('plus rapides')) ?? '');
     out.push(a?.note ?? (v === 'success' ? 'La progression continue comme prévu.' : ''));
+  } else if (session.type === 'sport') {
+    const min = e.durationSec ? Math.round(e.durationSec / 60) : null;
+    out.push(`${session.title}${min ? ` de ${min} min` : ''} : ${v === 'hard' ? 'séance dure, ta charge en tient compte.' : 'du vrai travail pour ton cœur, compté dans ta charge.'}`);
+    const pct = e.avgHr && ctx.hr?.maxHr ? e.avgHr / ctx.hr.maxHr : null;
+    if (e.hrSuspect) {
+      out.push(`Cœur à ${Math.round(e.avgHr)} bpm de moyenne : trop bas pour ce sport, ta ceinture a sans doute mal capté.`);
+      out.push(`J'ai donc recalculé ta charge avec ta durée et ton ressenti : ${Math.round(e.trainingLoad)}${e.garminLoad ? ` au lieu de ${Math.round(e.garminLoad)}` : ''}. Les calories de Garmin, elles, restent un minimum.`);
+    }
+    else if (pct != null) out.push(`Cœur à ${Math.round(e.avgHr)} bpm de moyenne : effort ${pct >= 0.7 ? 'soutenu' : 'modéré'}.`);
   } else {
     out.push(v === 'hard' ? 'Séance ressentie dure : on en tient compte.' : 'Séance faite ✓');
   }
   if (e.note) out.push(noteEcho(e.note));
+  if (session.type === 'sport' && ctx.next?.tomorrow) out.push('Tu cours demain : pars vraiment doucement, et décale si tes jambes ou un tendon tirent.');
   if (ctx.next) out.push(`Prochaine séance : ${ctx.next.title} (${ctx.next.dateLabel}).`);
   return out.filter(Boolean);
 }

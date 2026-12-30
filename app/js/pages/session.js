@@ -5,7 +5,7 @@ import { easyHrCeiling } from '../engine/coach.js';
 import { isRunningActivity, entryFrom } from '../engine/garminsync.js';
 import { addDays } from '../engine/dates.js';
 import { esc, pace, paceRange, duration, dateLong, dateShort, ZONES, stepDuration, KIND_LABEL, hm } from '../format.js';
-import { analysisCard, closeSheet, extraSportOn, findSession, garminOn, onPause, persist, showSheet, sportIcon, state, toast, today, view } from '../core.js';
+import { analysisCard, bonusNote, closeSheet, isBonusRun, extraSportOn, findSession, garminOn, onPause, persist, showSheet, sportIcon, state, toast, today, view } from '../core.js';
 import { readTimeFields, timeFields } from './profile.js';
 import { advanceSheet, alreadyRan, doAdapt, moveToToday, sportSheet } from './today.js';
 import { actionRow, effortBar, num } from '../ui.js';
@@ -60,6 +60,7 @@ export function renderSession(id) {
     <p class="eyebrow">${esc(dateLong(s.date))}</p>
     <h1>${esc(s.title)}</h1>
     ${s.optional ? '<p class="big-meta">Facultatif</p>' : `<p class="big-meta">${num(s.km)} km · ~${hm(s.min)}</p>`}
+    ${isBonusRun(s) ? `<p class="muted">${bonusNote(s)}</p>` : ''}
     ${s.type === 'strength' ? '' : effortBar(s.steps)}
     ${e.skipped ? '<section class="card note"><p>Cette séance est marquée <strong>sautée</strong>.</p><button class="btn primary" id="unskip">La remettre dans mon planning</button></section>' : ''}
     ${xs ? sportReplacementBlock(xs) : ''}
@@ -74,7 +75,7 @@ export function renderSession(id) {
     ${analysisCard(e.analysis)}
     ${s.optional ? '' : garminSessionCard(s)}
     <div class="action-bar">
-      ${ranDone ? `<a class="btn primary recap-btn" href="#/recap/${s.id}">Voir le récap</a>`
+      ${ranDone || (e.done && e.replacedBy) ? `<a class="btn primary recap-btn" href="#/recap/${s.id}">Voir le récap</a>`
     : s.date <= t && !e.skipped ? `<button type="button" class="btn primary" id="log-open">${doneLabel(s)}</button>`
       : '<span class="muted small">Ton retour se saisit le jour de la séance.</span>'}
       <button type="button" class="btn" id="edit-session">Changer</button>
@@ -176,7 +177,7 @@ export function logSheet(s) {
 
 /** « Pas faite » : une séance clé (longue / dure) demande confirmation, on propose d'abord de la déplacer. */
 export function skipSession(s) {
-  if (isKeySession(s) && !s.optional) { confirmSkipKey(s); return; }
+  if (isKeySession(s) && !s.optional && !isBonusRun(s)) { confirmSkipKey(s); return; }
   markSkipped(s, state.log[s.id]);
 }
 

@@ -119,18 +119,17 @@ test('alerte « sport rapprochés » : nomme le vrai sport (futsal, pas arbitrag
   noErrors(p);
 });
 
-test('carte « Tes sports cette semaine » : affiche les vraies calories Garmin, pas une estimation', async () => {
+test('cartouche « Dépense » : total de toute la semaine, course de la veille comprise', async () => {
   const p = await newPage(env.browser);
   await seed(p, { now: '2026-11-18T18:00:00', mutate: `
-    st.acts = Object.assign(st.acts || {}, { 777: { id: 777, date: '2026-11-18', type: 'indoor_soccer', name: 'Futsal', durationSec: 4800, calories: 812 } });` });
-  assert.match(await p.locator('[data-tile=sports]').innerText(), /812/, 'les kcal se lisent sur l\'accueil sans ouvrir');
-  await p.click('[data-tile=sports]');
-  const card = p.locator('.sheet', { hasText: 'Tes sports cette semaine' });
+    st.acts = Object.assign(st.acts || {}, { 777: { id: 777, date: '2026-11-18', type: 'indoor_soccer', name: 'Futsal', durationSec: 4800, calories: 812 },
+      778: { id: 778, date: '2026-11-17', type: 'running', name: 'Footing', distanceKm: 2.1, durationSec: 1200, calories: 187 } });` });
+  assert.match((await p.locator('[data-tile=effort]').innerText()).replace(/\s/g, ''), /999kcal100mincettesemaine/, 'futsal + course, lisible sans ouvrir');
+  await p.click('[data-tile=effort]');
+  const card = p.locator('.sheet', { hasText: 'Ta dépense cette semaine' });
   await card.waitFor({ timeout: 2000 });
   const txt = await card.innerText();
-  assert.match(txt, /812 kcal/, 'affiche les vraies calories Garmin mesurées');
-  assert.match(txt, /mesuré/, 'les calories Garmin sont marquées « mesuré »');
-  assert.match(txt, /Futsal/i, 'le sport est nommé');
+  for (const re of [/Futsal/, /812 kcal/, /Course/, /187 kcal/, /999 kcal/, /mesuré/]) assert.match(txt, re);
   noErrors(p);
 });
 
@@ -602,8 +601,59 @@ test('accueil : la bande des 7 jours montre chaque journée sur place, sans chan
   await p.locator('.day-dot').nth(6).click(); await p.waitForTimeout(200);
   assert.match(await p.locator('#day-panel').innerText(), new RegExp(long.title), 'le dimanche affiche la sortie longue');
   assert.equal(await p.evaluate(() => location.hash.replace('#/', '')), '', 'on n\'a pas quitté l\'accueil');
+  assert.ok(!(await p.locator('#today-main').isVisible()), 'la journée d\'aujourd\'hui s\'efface : un seul jour à l\'écran');
+  assert.equal(await p.locator('.day-dot[aria-pressed=true]').count(), 1, 'une seule pastille allumée');
+  assert.ok(await p.locator(`#day-panel [data-edit="${long.id}"]`).isVisible(), 'la séance de ce jour reste modifiable');
   await p.locator('.day-dot').nth(6).click(); await p.waitForTimeout(200);
   assert.ok(!(await p.locator('#day-panel').isVisible()), 'un second appui referme');
+  assert.ok(await p.locator('#today-main').isVisible());
+  await p.locator('.day-dot').nth(6).click(); await p.click('#day-panel button[data-day]'); await p.waitForTimeout(200);
+  assert.ok(await p.locator('#today-main').isVisible(), 'le bouton ramène à aujourd\'hui');
+  noErrors(p);
+});
+
+test('futsal capté par la montre : affiché sur l\'accueil avec ses chiffres et un vrai récap, une seule fois', async () => {
+  const p = await newPage(env.browser, '2026-11-18T21:00:00');
+  // Futsal prévu (facultatif) et coché par la montre, puis un HIIT que rien ne prévoyait.
+  await seed(p, { now: '2026-11-18T21:00:00', mutate: `
+    const w = st.plan.weeks[0]; w.sessions = w.sessions.filter((s) => s.date !== '2026-11-18');
+    w.sessions.push({ id: 'fut1', date: '2026-11-18', type: 'sport', sport: 'futsal', title: 'Futsal (si tu y vas)', optional: true, km: 0, min: 0, steps: [], description: '' });
+    st.acts = { 71: { id: 71, date: '2026-11-18', type: 'soccer', distanceKm: 4.7, durationSec: 3840, avgHr: 141, maxHr: 178, calories: 640, trainingLoad: 120 },
+                72: { id: 72, date: '2026-11-17', type: 'hiit', durationSec: 1500, avgHr: 150, calories: 260 } };
+    st.log.fut1 = { done: true, durationSec: 3840, avgHr: 141, calories: 640, garminId: 71, source: 'garmin', at: '2026-11-18' };` });
+  const home = await p.locator('#today-main').innerText();
+  assert.match(home, /Futsal ✓/); assert.match(home, /640/); assert.match(home, /141/);
+  assert.doesNotMatch(home, /undefined/, 'pas de distance manquante dans « Comment c\'était ? »');
+  assert.doesNotMatch(home, /Repos|si tu y vas/, 'plus de « Repos » quand le sport est fait');
+  await p.click('.today a.btn[href="#/recap/fut1"]'); await p.waitForTimeout(200);
+  const recap = await p.locator('#view').innerText();
+  assert.match(recap, /1 ?h ?04|64 min/); assert.match(recap, /640 kcal/); assert.match(recap, /178 bpm/);
+  await p.fill('#note-form [name=note]', 'Bien, bon rythme'); await p.click('#note-form button'); await p.waitForTimeout(200);
+  const st = await stored(p);
+  assert.equal(st.log.fut1.note, 'Bien, bon rythme'); assert.equal(st.log.fut1.garminId, 71, 'les données de la montre restent rattachées');
+  await p.evaluate(() => { location.hash = '#/semaine'; }); await p.waitForTimeout(300);
+  assert.equal((await p.locator('[data-card="2026-11-18"]').innerText()).match(/Futsal/g).length, 1, 'une seule ligne, pas de doublon');
+  await p.evaluate(() => { location.hash = '#/recap/act-72'; }); await p.waitForTimeout(300);
+  assert.match(await p.locator('#view').innerText(), /260 kcal/, 'récap aussi pour un sport non prévu');
+  await p.fill('#note-form [name=note]', 'Court'); await p.click('#note-form button'); await p.waitForTimeout(200);
+  assert.equal(await p.locator('#note-form [name=note]').inputValue(), 'Court');
+  noErrors(p);
+});
+
+test('ceinture qui décroche au futsal : charge recalculée, et mise à jour quand on donne son ressenti', async () => {
+  const p = await newPage(env.browser, '2026-11-18T21:00:00');
+  await seed(p, { now: '2026-11-18T21:00:00', mutate: `
+    const w = st.plan.weeks[0]; w.sessions = w.sessions.filter((s) => s.date !== '2026-11-18');
+    w.sessions.push({ id: 'fut1', date: '2026-11-18', type: 'sport', sport: 'futsal', title: 'Futsal (si tu y vas)', optional: true, km: 0, min: 0, steps: [], description: '' });
+    st.hr = { maxHr: 200, restHr: 60 }; st.known = { 71: 'fut1' };
+    st.acts = { 71: { id: 71, date: '2026-11-18', type: 'soccer', durationSec: 3600, avgHr: 90, calories: 423, trainingLoad: 8 } };
+    st.log.fut1 = { done: true, durationSec: 3600, avgHr: 90, calories: 423, garminId: 71, source: 'garmin', at: '2026-11-18' };` });
+  await p.click('[data-feel="fut1:hard"]'); await p.waitForTimeout(200);
+  assert.equal((await stored(p)).acts[71].trainingLoad, 216, '60 min × 8 × 0,45');
+  await p.click('[data-tile=effort]'); await p.waitForTimeout(200);
+  assert.match(await p.locator('.sheet').innerText(), /423 kcal minimum/); await p.click('.sheet-x'); await p.waitForTimeout(400);
+  await p.click('.today a.btn[href="#/recap/fut1"]'); await p.waitForTimeout(200);
+  assert.match(await p.locator('#view').innerText(), /216 au lieu de 8/);
   noErrors(p);
 });
 
@@ -623,11 +673,41 @@ test('accueil : valider la séance du jour en 3 appuis, sans quitter l\'écran',
 
 test('séance manquée : tranchée depuis l\'accueil, sans ouvrir la fiche', async () => {
   const p = await newPage(env.browser, '2026-11-17T18:00:00');
+  // Une seule course manquée : les 2 autres suffisent à l'objectif, l'app ne demande rien.
   await seed(p, { now: '2026-11-17T18:00:00' });
   const run = (await stored(p)).plan.weeks[0].sessions.find((s) => s.date === '2026-11-16' && s.type !== 'strength');
+  assert.equal(await p.locator('[data-skip]').count(), 0);
+  // Deux courses passées sans retour : il en manque une pour l'objectif, on demande.
+  await seed(p, { now: '2026-11-20T18:00:00' });
   await p.click(`[data-skip="${run.id}"]`); await p.waitForTimeout(300);
   assert.ok((await stored(p)).log[run.id]?.skipped);
   assert.equal(await p.locator(`[data-skip="${run.id}"]`).count(), 0);
+  noErrors(p);
+});
+
+test('objectif 2 courses : la 3e est facultative partout, sans reproche', async () => {
+  const p = await newPage(env.browser, '2026-11-17T21:00:00');
+  await seed(p, { now: '2026-11-17T21:00:00', mutate: `
+    const run = st.plan.weeks[0].sessions.find((s) => s.date === '2026-11-16' && s.type !== 'strength');
+    st.log[run.id] = { done: true, feel: 'ok', actualKm: 3, recapShown: true, at: '2026-11-16' };
+    st.acts = { 71: { id: 71, date: '2026-11-17', type: 'soccer', durationSec: 3600, calories: 500 } };` });
+  const { sessions } = (await stored(p)).plan.weeks[0];
+  const [, second, long] = sessions.filter((s) => !s.optional && !['strength', 'sport'].includes(s.type));
+  assert.equal(long.type, 'long');
+  let txt = await p.locator('#view').innerText();
+  assert.match(txt, /Courses 1\/2/); assert.match(txt, /la 3e est facultative/);
+  assert.match(txt, /Course facultative\. Tu as déjà fait un autre sport/, 'prochaine séance signalée comme facultative');
+  await p.evaluate((id) => { location.hash = `#/session/${id}`; }, second.id); await p.waitForTimeout(300);
+  assert.match(await p.locator('#view').innerText(), /Course facultative/);
+  await p.evaluate((id) => { location.hash = `#/session/${id}`; }, long.id); await p.waitForTimeout(300);
+  assert.doesNotMatch(await p.locator('#view').innerText(), /facultative/, 'la sortie longue compte');
+  // Sortie longue faite, 2e footing laissé de côté : objectif atteint, rien à justifier.
+  await p.evaluate((id) => { const st = JSON.parse(localStorage.getItem('run-coach:v1')); st.log[id] = { done: true, feel: 'ok', actualKm: 4, recapShown: true, at: '2026-11-22' };
+    localStorage.setItem('run-coach:v1', JSON.stringify(st)); localStorage.setItem('__now', '2026-11-22T20:00:00'); location.hash = '#/'; }, long.id);
+  await p.reload(); await p.waitForTimeout(500);
+  txt = await p.locator('#view').innerText();
+  assert.match(txt, /Courses 2\/2/); assert.match(txt, /Objectif de la semaine atteint/);
+  assert.doesNotMatch(txt, /sans retour/);
   noErrors(p);
 });
 

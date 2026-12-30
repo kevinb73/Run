@@ -7,6 +7,7 @@
 import { todayISO } from './dates.js';
 import { kcalFactor, latestWeightKg } from './weight.js';
 import { watchSportKind } from './load.js';
+import { bonusRunIds } from './runs.js';
 
 const SOCCER = /soccer|football|futsal/i;
 const STRENGTH = /strength|fitness_equipment/i;
@@ -78,7 +79,8 @@ export function monthlyReport(st, month, today = todayISO()) {
 
   // 3. Régularité : courses prévues (passées) vs faites ; renfo fait vs proposé
   const past = sessions.filter((s) => inMonth(s.date) && s.date <= today);
-  const plannedRuns = past.filter((s) => !s.optional && s.type !== 'strength');
+  const bonus = st.plan ? bonusRunIds(st.plan, st.log, today) : new Set();
+  const plannedRuns = past.filter((s) => !s.optional && s.type !== 'strength' && !bonus.has(s.id));
   r.regularity = { planned: plannedRuns.length, done: plannedRuns.filter((s) => st.log?.[s.id]?.done).length };
   r.strengthPlanned = past.filter((s) => s.type === 'strength').length;
 
@@ -121,44 +123,57 @@ export function monthlySummary(st, month, today = todayISO()) {
   return { cur, prev, delta: d, lines };
 }
 
-const SPORT_EST_KCAL_MIN = { futsal: 10, referee: 9, hiit: 10 };
+const EST_KCAL_MIN = { run: 11, futsal: 10, referee: 9, hiit: 10, strength: 5, muscu: 5, walk: 4, other: 7 };
 
 /**
- * Sports hors course et muscu faits sur la période [start, end) : vraies calories Garmin quand la
- * montre était portée, sinon estimation (durée × intensité × facteur poids). Alimente la carte
- * « Tes sports cette semaine » : on valorise ce que le futsal/arbitrage apportent, sans les compter
- * comme des courses. `end` est exclusif (même convention que la semaine dans l'accueil).
- * @param st { acts, extraSports, weight }
- * @returns { items:[{date,kind,min,kcal,estimated,source}], totalKcal, grammes, anyEstimated }
+ * Tout ce qui a été dépensé à l'entraînement sur la période [start, end) : courses, sports, renfo, muscu.
+ * Vraies calories Garmin quand la montre était portée, sinon estimation (durée × intensité × facteur poids).
+ * Une activité et la séance qu'elle a cochée ne comptent qu'une fois. `end` est exclusif.
+ * @param st { plan, log, acts, known, extraSports, muscu, weight }
+ * @returns { items:[{date,kind,min,kcal,estimated,source}], totalMin, totalKcal, grammes, anyEstimated }
  */
-export function weeklySports(st, start, end) {
-  const empty = { items: [], totalKcal: 0, grammes: 0, anyEstimated: false };
-  if (!start || !end) return empty;
-  const inRange = (d) => d && d >= start && d < end;
-  const wf = kcalFactor(latestWeightKg(st?.weight));
-  const est = (kind, min) => Math.round(min * (SPORT_EST_KCAL_MIN[kind] ?? 7) * wf);
+export function weeklyEffort(st, start, end) {
   const items = [];
-  const seen = new Set(); // "date|kind" : l'activité Garmin prime sur une saisie manuelle du même jour
-  // 1. Activités Garmin reconnues comme sport (référence : vraies calories mesurées)
-  for (const a of Object.values(st?.acts ?? {})) {
-    const kind = watchSportKind(a.type);
-    if (!kind || !inRange(a.date)) continue;
-    const min = Math.round((a.durationSec ?? 0) / 60);
-    const real = a.calories != null && a.calories > 0;
-    items.push({ date: a.date, kind, min, kcal: real ? Math.round(a.calories) : est(kind, min), estimated: !real, source: 'garmin' });
-    seen.add(`${a.date}|${kind}`);
+  const inRange = (d) => d && start && end && d >= start && d < end;
+  const wf = kcalFactor(latestWeightKg(st?.weight));
+  const seen = new Set(); // "date|type" : la montre prime sur une saisie manuelle du même jour
+  const add = (date, kind, minutes, kcal, source, low = false) => {
+    const min = Math.round(minutes ?? 0);
+    const real = kcal > 0;
+    if (!real && !min) return;
+    items.push({ date, kind, min, kcal: Math.round(real ? kcal : min * EST_KCAL_MIN[kind] * wf), estimated: !real, low: real && low, source });
+    seen.add(`${date}|${kind}`);
+  };
+  const sessions = st?.plan ? st.plan.weeks.flatMap((w) => w.sessions) : [];
+  const acts = st?.acts ?? {};
+  // 1. Montre : la référence
+  for (const a of Object.values(acts)) {
+    if (!inRange(a.date)) continue;
+    const linked = sessions.find((s) => s.id === st.known?.[a.id]);
+    const type = String(a.type ?? '');
+    const kind = watchSportKind(type) ?? (linked?.type === 'sport' ? linked.sport
+      : linked?.type === 'strength' || STRENGTH.test(type) ? 'strength'
+        : /walk|hik/i.test(type) ? 'walk' : !type || RUN.test(type) ? 'run' : 'other');
+    add(a.date, kind, (a.durationSec ?? 0) / 60, a.calories, 'garmin', !!a.hrSuspect);
   }
-  // 2. Sports libres notés à la main (estimation), sauf doublon d'une activité Garmin du même jour
-  for (const x of (st?.extraSports ?? [])) {
-    const kind = x?.kind === 'referee' ? 'referee' : x?.kind === 'hiit' ? 'hiit' : 'futsal';
-    if (!x?.done || !(x.sportMin > 0) || !inRange(x.date) || seen.has(`${x.date}|${kind}`)) continue;
-    const min = Math.round(x.sportMin);
-    items.push({ date: x.date, kind, min, kcal: est(kind, min), estimated: true, source: 'manuel' });
-    seen.add(`${x.date}|${kind}`);
+  // 2. Séances du plan notées à la main
+  for (const s of sessions) {
+    const e = st.log?.[s.id];
+    if (!e?.done || !inRange(s.date) || (e.garminId != null && acts[e.garminId])) continue;
+    const kind = e.replacedBy ?? (s.type === 'sport' ? s.sport : s.type === 'strength' ? 'strength' : 'run');
+    if (seen.has(`${s.date}|${kind}`)) continue;
+    const isSport = !['run', 'strength'].includes(kind);
+    add(s.date, kind, e.durationSec ? e.durationSec / 60 : isSport ? e.sportMin ?? (kind === 'referee' ? 90 : 60) : s.min ?? 15, e.calories, 'manuel');
   }
+  // 3. Sports libres et muscu notés à la main
+  for (const x of st?.extraSports ?? []) {
+    const kind = ['referee', 'hiit'].includes(x?.kind) ? x.kind : 'futsal';
+    if (x?.done && x.sportMin > 0 && inRange(x.date) && !seen.has(`${x.date}|${kind}`)) add(x.date, kind, x.sportMin, null, 'manuel');
+  }
+  for (const x of st?.muscu?.log ?? []) if (x.done && x.min > 0 && inRange(x.date) && !seen.has(`${x.date}|strength`)) add(x.date, 'muscu', x.min, null, 'manuel');
   items.sort((a, b) => a.date.localeCompare(b.date));
-  const totalKcal = items.reduce((s, i) => s + i.kcal, 0);
-  return { items, totalKcal, grammes: Math.round(totalKcal / 7.7), anyEstimated: items.some((i) => i.estimated) };
+  const totalKcal = items.reduce((n, i) => n + i.kcal, 0);
+  return { items, totalMin: items.reduce((n, i) => n + i.min, 0), totalKcal, grammes: Math.round(totalKcal / 7.7), anyEstimated: items.some((i) => i.estimated), anyLow: items.some((i) => i.low) };
 }
 
 /** Mois couverts par les données (du plus ancien au mois en cours). */
