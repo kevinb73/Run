@@ -35,7 +35,7 @@ jobs:
       - run: node server/bacs/scan.mjs "$RUNNER_TEMP/base"
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.13"
       - name: Playlists
         continue-on-error: true # des playlists de la veille valent mieux qu'un relevé perdu
         run: |
