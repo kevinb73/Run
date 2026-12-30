@@ -1010,3 +1010,38 @@ test('cœur incohérent : charge recalculée avec durée et ressenti, valeur Gar
   assert.ok(hrSuspect(A(9, 'running', 20, 90), hr), 'vaut aussi pour une course');
   assert.equal(hrSuspect(A(9, 'soccer', 60, 90), null), false, 'sans profil cardiaque, on ne juge pas');
 });
+
+test('objectif 2 courses : socle = sortie longue + une courte, la 3e est un bonus', async () => {
+  const { splitRuns, coreKm } = await import('../app/js/engine/runs.js');
+  const { recentStats } = await import('../app/js/engine/adapt.js');
+  const { streak } = await import('../app/js/engine/records.js');
+  const S = (id, date, type, km = 3, x = {}) => ({ id, date, type, km, min: 30, ...x });
+  const week = (start, d, x = {}) => ({ start, volumeKm: 10, sessions: [S(`${start}a`, d[0], 'easy'), S(`${start}b`, d[1], 'easy'), S(`${start}c`, d[2], 'long', 4), S(`${start}f`, d[1], 'sport', 0, { optional: true, sport: 'futsal' })], ...x });
+  const w = week('2027-01-04', ['2027-01-04', '2027-01-07', '2027-01-10']);
+  const [a, b, c] = w.sessions.map((s) => s.id);
+  const bonus = (log, today) => splitRuns(w, log, today).bonus.map((s) => s.id);
+  assert.deepEqual(bonus({}, '2027-01-04'), [b]);
+  assert.deepEqual(bonus({ [a]: { done: true } }, '2027-01-05'), [b]);
+  assert.deepEqual(bonus({ [b]: { done: true } }, '2027-01-08'), [a], 'n\'importe quelle course courte compte');
+  assert.deepEqual(bonus({}, '2027-01-05'), [a], 'lundi raté : jeudi le remplace');
+  assert.deepEqual(bonus({ [a]: { skipped: true } }, '2027-01-04'), [a]);
+  assert.deepEqual(bonus({ [a]: { done: true }, [b]: { done: true } }, '2027-01-08'), [c], 'deux courses faites : objectif atteint');
+  assert.equal(coreKm(w, {}, '2027-01-04'), 7);
+  // Semaine de course, 4 courses ou 2 courses : rien ne change
+  assert.equal(splitRuns({ ...w, raceWeek: true }, {}, '2027-01-04').bonus.length, 0);
+  assert.equal(splitRuns({ ...w, sessions: [...w.sessions, S('d', '2027-01-08', 'intervals')] }, {}, '2027-01-04').core.length, 4);
+  assert.equal(splitRuns({ ...w, sessions: w.sessions.slice(1) }, {}, '2027-01-04').core.length, 2);
+  // Un footing ajouté à la main compte pour l'objectif, sans le relever
+  const more = { ...w, sessions: [...w.sessions, S('x', '2027-01-05', 'easy', 2, { bonus: true })] };
+  assert.equal(splitRuns(more, { x: { done: true } }, '2027-01-06').core.length, 2);
+  assert.ok(splitRuns(more, { x: { done: true } }, '2027-01-06').core.some((s) => s.id === 'x'));
+  // Bilan et série : 2 courses sur 3 = semaine tenue ; 1 sur 3 = non
+  const w2 = week('2027-01-11', ['2027-01-11', '2027-01-14', '2027-01-17']);
+  const plan = { weeks: [w, w2] };
+  const log = { [a]: { done: true, feel: 'ok' }, [c]: { done: true, feel: 'ok' }, [w2.sessions[0].id]: { done: true, feel: 'ok' }, [w2.sessions[2].id]: { done: true, feel: 'ok' } };
+  assert.equal(recentStats(plan, log, '2027-01-18').completion, 1);
+  assert.equal(recentStats(plan, log, '2027-01-18').kmPerWeek, 7);
+  assert.equal(streak({ plan, log }, '2027-01-18').best, 2);
+  const { [a]: _, ...less } = log;
+  assert.equal(recentStats(plan, less, '2027-01-18').completion, 0.75); assert.equal(streak({ plan, log: less }, '2027-01-18').best, 1);
+});

@@ -2,13 +2,18 @@ import { PHASES } from '../engine/plan.js';
 import { currentWeek, recentStats } from '../engine/adapt.js';
 import { daysBetween, addDays } from '../engine/dates.js';
 import { esc, dateLong, dateShort, dateFull, duration, pace } from '../format.js';
-import { DAY_LONG, DAY_SHORT, fmtDays, onPause, sessionCard, showSheet, state, today, view } from '../core.js';
+import { DAY_LONG, DAY_SHORT, fmtDays, onPause, runDone, sessionCard, showSheet, state, today, view } from '../core.js';
 import { pauseSheet } from '../care.js';
 import { actionRow, num, planTabs } from '../ui.js';
 import { daysSheet } from './profile.js';
 import { bindDayRows, doAdapt } from './today.js';
 import { bindDay, dayCard, dayItemRow, dayItems, dayTile } from './semaine.js';
 import { ICONS } from '../icons.js';
+import { coreKm, splitRuns } from '../engine/runs.js';
+
+/** Séances qui comptent (la course facultative est à part) et kilomètres de l'objectif. */
+const counted = (w) => { const b = splitRuns(w, state.log, today(), runDone).bonus; return w.sessions.filter((s) => !s.optional && !b.includes(s)); };
+const goalKm = (w) => coreKm(w, state.log, today(), runDone);
 
 export function renderPlan(openIdx) {
   const t = today();
@@ -18,21 +23,21 @@ export function renderPlan(openIdx) {
   const weeks = state.plan.weeks;
   // Bande de phase au-dessus de ses semaines, puis une ligne par semaine : 7 jours, volume à droite.
   const grid = (list) => list.map((w, i) => {
-    const runs = w.sessions.filter((s) => !s.optional);
+    const runs = counted(w);
     const done = runs.filter((s) => state.log[s.id]?.done).length;
     const days = Array.from({ length: 7 }, (_, k) => addDays(w.start, k));
     const tag = w.raceWeek ? 'course' : w.recovery ? 'allégée' : done ? `${done}/${runs.length}` : 'km';
     return `${w.phase !== list[i - 1]?.phase ? `<div class="cal-phase"><strong>${PHASES[w.phase].label}</strong><small>${esc(PHASES[w.phase].goal)}</small></div>` : ''}
       <div class="cal-row${w === cur ? ' current' : ''}" id="w${w.index}">
-        <button type="button" class="cal-wk" data-week="${w.index}" aria-expanded="false" aria-label="Semaine ${w.index + 1}, du ${esc(dateShort(w.start))}, ${num(w.volumeKm)} km"><b>S${w.index + 1}</b><small>${Number(w.start.slice(8))}/${w.start.slice(5, 7)}</small></button>
+        <button type="button" class="cal-wk" data-week="${w.index}" aria-expanded="false" aria-label="Semaine ${w.index + 1}, du ${esc(dateShort(w.start))}, ${num(goalKm(w))} km"><b>S${w.index + 1}</b><small>${Number(w.start.slice(8))}/${w.start.slice(5, 7)}</small></button>
         ${days.map((d) => dayCell(d, t)).join('')}
-        <span class="cal-km${w.raceWeek ? ' race' : ''}"><b>${num(w.volumeKm)}</b><small>${tag}</small></span>
+        <span class="cal-km${w.raceWeek ? ' race' : ''}"><b>${num(goalKm(w))}</b><small>${tag}</small></span>
       </div>`;
   }).join('');
   const past = weeks.filter((w) => addDays(w.start, 7) <= t && w !== cur);
   // La semaine en cours se lit sans rien toucher ; les autres restent sur une ligne.
   const lead = cur ?? upcoming;
-  const leadRuns = lead.sessions.filter((s) => !s.optional);
+  const leadRuns = counted(lead);
   const leadDone = leadRuns.filter((s) => state.log[s.id]?.done).length;
   const leadDays = Array.from({ length: 7 }, (_, k) => addDays(lead.start, k)).filter((d) => dayItems(d, t).length);
   const next = weeks.filter((w) => !past.includes(w) && w !== lead);
@@ -48,7 +53,7 @@ export function renderPlan(openIdx) {
       <div class="volume-chart" aria-label="Volume hebdomadaire">${volumeChart()}</div>
     </section>
     <section class="lead-week" id="w${lead.index}">
-      <a class="lead-head" href="#/semaine/${lead.index}"><span><strong>${lead === cur ? 'Cette semaine' : `Semaine ${lead.index + 1}`}</strong><small class="muted">S${lead.index + 1} · ${esc(PHASES[lead.phase].label)}${lead.recovery ? ' · allégée' : ''}</small></span><span class="lead-km"><strong>${num(lead.volumeKm)} km</strong><small class="muted">${leadDone}/${leadRuns.length} faites</small></span></a>
+      <a class="lead-head" href="#/semaine/${lead.index}"><span><strong>${lead === cur ? 'Cette semaine' : `Semaine ${lead.index + 1}`}</strong><small class="muted">S${lead.index + 1} · ${esc(PHASES[lead.phase].label)}${lead.recovery ? ' · allégée' : ''}</small></span><span class="lead-km"><strong>${num(goalKm(lead))} km</strong><small class="muted">${leadDone}/${leadRuns.length} faites</small></span></a>
       <div class="mosaic">${leadDays.map((d) => dayTile(d, t)).join('')}</div>
     </section>
     <h2 class="section-title">Les semaines suivantes</h2>
@@ -105,7 +110,7 @@ function togglePanel(btn, html) {
 
 export function volumeChart() {
   const weeks = state.plan.weeks;
-  const max = Math.max(...weeks.map((w) => w.volumeKm));
+  const max = Math.max(...weeks.map((w) => goalKm(w)));
   const cur = currentWeek(state.plan, today());
-  return weeks.map((w) => `<a href="#/plan/${w.index}" class="bar phase-${w.phase} ${w === cur ? 'current' : ''}" style="height:${(w.volumeKm / max) * 100}%" title="S${w.index + 1} : ${w.volumeKm} km"></a>`).join('');
+  return weeks.map((w) => `<a href="#/plan/${w.index}" class="bar phase-${w.phase} ${w === cur ? 'current' : ''}" style="height:${(goalKm(w) / max) * 100}%" title="S${w.index + 1} : ${w.volumeKm} km"></a>`).join('');
 }

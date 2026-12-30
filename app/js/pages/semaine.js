@@ -5,9 +5,10 @@ import { currentWeek } from '../engine/adapt.js';
 import { esc, dateLong, dateShort, pace } from '../format.js';
 import { addDays, mondayOf, weekday } from '../engine/dates.js';
 import { watchSportKind, LOAD_LABELS } from '../engine/load.js';
-import { allSessions, DAY_LONG, DAY_SHORT, findSession, extraSportOn, iconOf, isRunType, showSheet, sportIcon, state, today, view, weekOf } from '../core.js';
+import { allSessions, bonusNote, isBonusRun, runDone, DAY_LONG, DAY_SHORT, findSession, extraSportOn, iconOf, isRunType, showSheet, sportIcon, state, today, view, weekOf } from '../core.js';
 import { ICONS } from '../icons.js';
 import { effortBar, num, planTabs } from '../ui.js';
+import { coreKm, splitRuns } from '../engine/runs.js';
 import { QUALITY_TYPES } from '../engine/analysis.js';
 import { editSheet, logSheet } from './session.js';
 import { bindDayRows, currentLoad, dayDots, weekCountCard, weekEffortCard } from './today.js';
@@ -76,7 +77,7 @@ export function dayItems(d, t) {
     // Course non faite + sport fait ce jour → on ne l'affiche pas en double : le sport tient lieu de séance.
     if (isRunType(s) && !e?.done && !e?.skipped && sportDone) continue;
     const status = e?.done ? 'done' : e?.skipped ? 'skip' : d < t ? 'missed' : 'todo';
-    const meta = s.type === 'strength' ? `~${s.min} min` : s.optional ? 'facultatif' : `${num(s.km)} km`;
+    const meta = s.type === 'strength' ? `~${s.min} min` : s.optional ? 'facultatif' : `${num(s.km)} km${isBonusRun(s) ? ' · facultative' : ''}`;
     // Course faite → directement le récap ; sinon la fiche de la séance.
     const href = e?.done && isRunType(s) && !e.replacedBy ? `#/recap/${s.id}` : `#/session/${s.id}`;
     items.push({ icon: iconOf(s), label: s.title, meta, status, href, main: isRunType(s) || s.type === 'sport', s, hard: isRunType(s) && isHard(s) });
@@ -137,6 +138,7 @@ export function dayCard(d, t) {
   const meta = [main.status === 'skip' ? 'sautée' : null, s.optional ? 'facultatif' : `${num(s.km)} km · ${Math.round(s.min)} min`, ['easy', 'long'].includes(s.type) && E ? `${pace(E[0])}–${pace(E[1])}/km` : null].filter(Boolean).join(' · ');
   return `<section class="card day-detail">
     <a class="today-link" href="${main.href}">${head}<h2 class="big">${esc(s.title)}</h2>${effortBar(s.steps)}<p class="day-meta">${esc(meta)}<span>${ICONS.next}</span></p></a>
+    ${isBonusRun(s) ? `<p class="muted small">${bonusNote(s)}</p>` : ''}
     <div class="hero-actions">${d <= t && main.status !== 'skip' ? `<button class="btn primary" data-log="${s.id}">C'est fait</button>` : ''}<button class="btn" data-edit="${s.id}">Changer</button></div>
     ${items.filter((it) => it !== main).map(dayItemRow).join('')}
   </section>`;
@@ -204,6 +206,7 @@ export function renderSemaine(arg) {
   // Jour affiché : celui qu'on a touché, sinon aujourd'hui, sinon la première séance de la semaine.
   const sel = pickedOn === t && days.includes(picked) ? picked : days.includes(t) ? t : days.find((d) => dayItems(d, t).some((it) => it.main)) ?? days[0];
   const tiles = isCur ? upcomingDays(t) : days.filter((d) => dayItems(d, t).length);
+  const split = splitRuns(week, state.log, t, runDone);
   const i = weeks.indexOf(week);
   const nav = (j, icon, label) => (weeks[j] ? `<a class="nav-btn" href="#/semaine/${j}" aria-label="${label}">${icon}</a>` : `<span class="nav-btn off">${icon}</span>`);
   view.innerHTML = `<h1 class="sr">Ma semaine</h1>${planTabs('semaine')}
@@ -215,7 +218,7 @@ export function renderSemaine(arg) {
     <div class="deck">${days.map((d) => `<div class="deck-item" data-card="${d}">${dayCard(d, t)}</div>`).join('')}</div>
     ${tiles.length ? `<h2 class="section-title">${isCur ? 'À venir' : 'Toute la semaine'}</h2><div class="mosaic">${tiles.map((d) => dayTile(d, t)).join('')}</div>` : ''}
     ${isCur ? weekCountCard(t) + weekEffortCard(t) + loadBanner()
-    : `<section class="card"><p><strong>${num(week.volumeKm)} km</strong> prévus sur ${week.sessions.filter((s) => !s.optional && isRunType(s)).length} courses.</p></section>
+    : `<section class="card"><p><strong>${num(coreKm(week, state.log, t, runDone))} km</strong> prévus sur ${split.core.length} courses${split.bonus.length ? `, plus une facultative de ${num(split.bonus[0].km)} km` : ''}.</p></section>
       <a class="btn" href="#/semaine">Revenir à cette semaine</a>`}`;
   bindDeck(sel);
   view.querySelectorAll('[data-tile-day]').forEach((b) => b.addEventListener('click', () => showSheet(dayCard(b.dataset.tileDay, t), bindDay)));

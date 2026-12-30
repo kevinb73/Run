@@ -24,7 +24,7 @@ export function daysSheet() {
   showSheet(`<h2>Mes jours</h2>
     <p class="muted">L'historique est conservé ; seules les séances à venir sont recalculées, à partir de ton niveau actuel.</p>
     <form id="df">
-      <p class="lbl">Jours de course (${min} minimum)</p>${row('run', (d) => pr.days.includes(d))}
+      <p class="lbl">Jours de course (${min} minimum)</p><p class="muted small">Avec 3 jours, l'objectif est de 2 courses par semaine : la 3e est facultative.</p>${row('run', (d) => pr.days.includes(d))}
       <label class="field">Sortie longue<select name="long">${DAY_LONG.map((l, d) => `<option value="${d}" ${d === pr.longRunDay ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       ${Object.keys(SPORTS).map((k) => `<p class="lbl">${esc(SPORTS[k].label)} (si tu y vas)</p>${row(`sp-${k}`, (d) => sports.some((x) => x.kind === k && x.day === d))}`).join('')}
       <label class="check"><input type="checkbox" name="strength" ${pr.strength === false ? '' : 'checked'}> Renforcement chevilles / genoux (2 × 15 min / sem.)</label>
