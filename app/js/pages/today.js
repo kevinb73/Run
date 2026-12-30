@@ -20,7 +20,7 @@ import { latestWeightKg, weightTrend, weightCoachLine } from '../engine/weight.j
 import { weekday } from '../engine/dates.js';
 import { ICONS } from '../icons.js';
 import { effortBar, num } from '../ui.js';
-import { dayItems, dayItemRow } from './semaine.js';
+import { bindDay, dayCard, dayItems, doneStats, sportsDone } from './semaine.js';
 import { editSheet, logSheet, skipSession } from './session.js';
 
 /** Déjà couru aujourd'hui (séance du plan, bonus ou course libre) : on ne propose pas une 2e course. */
@@ -97,9 +97,26 @@ export function coachLine(s, e) {
 const SPORT_FEEL = { easy: 'Facile', ok: 'Correct', hard: 'Dur' };
 export const ACT_KINDS = [['referee', 'Arbitrage'], ['futsal', 'Futsal'], ['hiit', 'HIIT'], ['muscu', 'Muscu']];
 
+/** Sport fait aujourd'hui (futsal, arbitrage…) : affiché comme une vraie séance, avec ses chiffres et son récap. */
+function sportDoneBlock(t) {
+  return sportsDone(t).map((x) => `<section class="today">
+      <h1 class="mega">${esc(x.label)} ✓</h1>
+      ${x.replaces ? '<p class="today-detail">À la place de ta course</p>' : ''}
+      ${doneStats({ sport: x })}
+      <a class="coach-quote" href="#/recap/${x.recapId}"><span class="coach-head">Le mot du coach</span>${esc(sportRecap(x).conclusion[0])}</a>
+      <div class="hero-actions"><a class="btn" href="#/recap/${x.recapId}">Voir le récap</a></div>
+    </section>`).join('');
+}
+
+/** Récap d'un sport : ses chiffres, sans les comparer à une course qui n'a pas eu lieu. */
+export function sportRecap(x, next = null) {
+  return buildRecap({ id: x.recapId, type: 'sport', title: x.label, steps: [] }, x.entry, { hr: state.hr, next });
+}
+
 export function todayState(t) {
+  const sportsHtml = sportDoneBlock(t);
   const xs = extraSportOn(t);
-  if (xs) {
+  if (xs && !sportsHtml) {
     return `<section class="today">
       <h1 class="mega">${esc(SPORTS[xs.kind].label)}${xs.done ? ' ✓' : ''}</h1>
       <p class="today-detail">${xs.done ? `${xs.sportMin} min${xs.feel ? ` · ${SPORT_FEEL[xs.feel]}` : ''} · compté dans ta charge` : 'Prévu aujourd\'hui — note la durée après ta séance'}</p>
@@ -113,7 +130,7 @@ export function todayState(t) {
     const s = done[0], e = state.log[s.id];
     const km = e.actualKm ?? s.km, min = e.durationSec ? e.durationSec / 60 : s.min;
     const fr = num;
-    return `<section class="today">
+    return `${sportsHtml}<section class="today">
       <h1 class="mega">Séance faite ✓</h1>
       <p class="today-detail">${esc(s.title)}</p>
       <div class="today-stats"><div><b>${fr(km)}</b><span>km</span></div><div><b>${Math.round(min)}</b><span>min</span></div>${e.avgHr ? `<div><b>${e.avgHr}</b><span>bpm moy.</span></div>` : ''}</div>
@@ -123,10 +140,11 @@ export function todayState(t) {
   }
   if (free.length) {
     const r = free[0];
-    return `<section class="today">
+    return `${sportsHtml}<section class="today">
       <h1 class="mega">Course libre ✓</h1>
       <div class="today-stats"><div><b>${Number(r.distanceKm).toLocaleString('fr-FR', { maximumFractionDigits: 1 })}</b><span>km</span></div></div></section>`;
   }
+  if (sportsHtml) return sportsHtml;
   return `<section class="today rest">
     <h1 class="mega">Repos</h1>
     <p class="today-detail">${sport ? `${sportIcon(sport.sport)} ${esc(sport.title)}` : 'Pas de course prévue : la récupération fait partie de l\'entraînement.'}</p>
@@ -319,7 +337,9 @@ export function weekCountCard(t) {
 }
 
 // ---- Les 7 jours de la semaine, en haut de l'accueil. Toucher un jour montre ce qu'il contient, sur place. ----
-let pickedDay = null;
+let pickedDay = null, pickedOn = null;
+/** Jour affiché : celui qu'on a touché aujourd'hui, sinon aujourd'hui. */
+const shownDay = (t) => (pickedDay && pickedOn === t ? pickedDay : t);
 
 /** Pastilles des 7 jours : vert = fait, cercle vide = repos ou passé. `attr` porte la date touchée. */
 export function dayDots(days, t, sel, attr) {
@@ -334,13 +354,12 @@ export function dayDots(days, t, sel, attr) {
 
 function weekStrip(t) {
   const start = weekOf(t)?.start ?? addDays(t, -weekday(t));
-  return `<div class="strip" role="group" aria-label="Ma semaine">${dayDots(Array.from({ length: 7 }, (_, i) => addDays(start, i)), t, pickedDay, 'data-day')}</div>`;
+  return `<div class="strip" role="group" aria-label="Ma semaine">${dayDots(Array.from({ length: 7 }, (_, i) => addDays(start, i)), t, shownDay(t), 'data-day')}</div>`;
 }
 
 function dayPanel(t) {
-  if (!pickedDay || pickedDay === t) return '';
-  const items = dayItems(pickedDay, t);
-  return `<p class="eyebrow">${esc(dateLong(pickedDay))}</p>${items.length ? items.map(dayItemRow).join('') : '<p class="muted">Repos.</p>'}`;
+  const d = shownDay(t);
+  return d === t ? '' : `${dayCard(d, t)}<button type="button" class="btn ghost wide" data-day="${t}">Revenir à aujourd'hui</button>`;
 }
 
 /** Saisie rapide depuis une ligne de jour (sport noté, muscu). */
@@ -350,7 +369,7 @@ export function bindDayRows(root) {
 }
 
 function weekHead(t) {
-  return `<section class="card wk-summary wk-head${weekSummaryData(t)?.easeReason ? ' wk-ease' : ''}">${weekStrip(t)}<div id="day-panel" class="day-panel" ${dayPanel(t) ? '' : 'hidden'}>${dayPanel(t)}</div><a class="wk-link" href="#/semaine">${weekCount(t) || 'Voir ma semaine'}</a></section>`;
+  return `<section class="card wk-summary wk-head${weekSummaryData(t)?.easeReason ? ' wk-ease' : ''}">${weekStrip(t)}<a class="wk-link" href="#/semaine">${weekCount(t) || 'Voir ma semaine'}</a></section>`;
 }
 
 // Carte « Tes sports cette semaine » : valorise ce que le futsal/arbitrage apportent (vraies calories
@@ -401,21 +420,29 @@ export function renderToday() {
     ${pauseBlock(t)}
     ${painBlock(t)}
     ${weekHead(t)}
-    ${next ? (next.date === t ? todayHero(next, t) : todayState(t)) : finished}
+    <div id="day-panel" ${dayPanel(t) ? '' : 'hidden'}>${dayPanel(t)}</div>
+    <div id="today-main" ${dayPanel(t) ? 'hidden' : ''}>
+    ${next ? (next.date === t ? sportDoneBlock(t) + todayHero(next, t) : todayState(t)) : finished}
     ${also ? `<section class="card rows">${also}</section>` : ''}
     ${todoBlock([feelPrompt(t), readinessBlock(t, next), ...proposalCards(t), arbitrageBlock(t), makeupBlock(t, makeup), loadAlert(t), missedBlock(missed)])}
     ${next && next.date !== t ? nextCard(next, t, canMove, bonusOk) : ''}
+    </div>
     ${celebrationCard(t)}
     ${tiles(t)}
     ${syncLine(t)}`;
-  view.querySelectorAll('[data-day]').forEach((b) => b.addEventListener('click', () => {
-    pickedDay = pickedDay === b.dataset.day || b.dataset.day === t ? null : b.dataset.day;
-    view.querySelectorAll('[data-day]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.day === pickedDay)));
+  // Toucher un jour montre ce jour-là à la place d'aujourd'hui ; un second appui (ou le bouton) revient à aujourd'hui.
+  const pickDay = (d) => {
+    pickedDay = shownDay(t) === d || d === t ? null : d;
+    pickedOn = t;
+    view.querySelectorAll('.day-dot').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.day === shownDay(t))));
     const panel = view.querySelector('#day-panel');
     panel.innerHTML = dayPanel(t);
     panel.hidden = !panel.innerHTML;
-    bindDayRows(panel);
-  }));
+    view.querySelector('#today-main').hidden = !panel.hidden;
+    bindDay(panel);
+    panel.querySelectorAll('[data-day]').forEach((b) => b.addEventListener('click', () => pickDay(b.dataset.day)));
+  };
+  view.querySelectorAll('[data-day]').forEach((b) => b.addEventListener('click', () => pickDay(b.dataset.day)));
   view.querySelectorAll('[data-log]').forEach((b) => b.addEventListener('click', () => logSheet(findSession(b.dataset.log))));
   view.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => editSheet(findSession(b.dataset.edit))));
   view.querySelectorAll('[data-skip]').forEach((b) => b.addEventListener('click', () => skipSession(findSession(b.dataset.skip))));
@@ -715,7 +742,8 @@ export function feelPrompt(t) {
   if (!todo.length) return '';
   return `<section class="card"><h2>Comment c'était ?</h2>${todo.map((s) => {
     const e = state.log[s.id];
-    return `<div class="feel-row"><p><strong>${esc(s.title)}</strong> <span class="muted">· ${esc(dateShort(s.date))} · ${e.actualKm} km${e.paceSecPerKm ? ` à ${pace(e.paceSecPerKm)}/km` : ''}${e.avgHr ? ` · ${e.avgHr} bpm` : ''}</span></p>
+    const size = e.actualKm != null ? `${num(e.actualKm)} km` : `${Math.round((e.durationSec ?? 0) / 60)} min`;
+    return `<div class="feel-row"><p><strong>${esc(s.title.replace(' (si tu y vas)', ''))}</strong> <span class="muted">· ${esc(dateShort(s.date))} · ${size}${e.paceSecPerKm ? ` à ${pace(e.paceSecPerKm)}/km` : ''}${e.avgHr ? ` · ${e.avgHr} bpm` : ''}</span></p>
       <div class="choices">${[['easy', 'Facile'], ['ok', 'Correct'], ['hard', 'Dur']].map(([f, l]) => `<button class="btn small-btn" data-feel="${s.id}:${f}">${l}</button>`).join('')}</div></div>`;
   }).join('')}</section>`;
 }

@@ -124,10 +124,17 @@ export function conclusion(session, e, plan, ctx) {
     else if (v === 'easy') out.push('Séance facile pour toi : tu as de la marge.');
     if (a?.details?.length) out.push(a.details.find((d) => d.includes('baisse') || d.includes('plus rapides')) ?? '');
     out.push(a?.note ?? (v === 'success' ? 'La progression continue comme prévu.' : ''));
+  } else if (session.type === 'sport') {
+    const min = e.durationSec ? Math.round(e.durationSec / 60) : null;
+    out.push(`${session.title}${min ? ` de ${min} min` : ''} : ${v === 'hard' ? 'séance dure, ta charge en tient compte.' : 'du vrai travail pour ton cœur, compté dans ta charge.'}`);
+    const pct = e.avgHr && ctx.hr?.maxHr ? e.avgHr / ctx.hr.maxHr : null;
+    if (pct != null && pct < 0.5 && min >= 20) out.push(`Cœur à ${Math.round(e.avgHr)} bpm de moyenne, c'est très bas pour ce sport : beaucoup de pauses, ou une ceinture qui a mal capté. Dans ce cas, charge et calories sont sous-estimées.`);
+    else if (pct != null) out.push(`Cœur à ${Math.round(e.avgHr)} bpm de moyenne : effort ${pct >= 0.7 ? 'soutenu' : 'modéré'}.`);
   } else {
     out.push(v === 'hard' ? 'Séance ressentie dure : on en tient compte.' : 'Séance faite ✓');
   }
   if (e.note) out.push(noteEcho(e.note));
+  if (session.type === 'sport' && ctx.next?.tomorrow) out.push('Tu cours demain : pars vraiment doucement, et décale si tes jambes ou un tendon tirent.');
   if (ctx.next) out.push(`Prochaine séance : ${ctx.next.title} (${ctx.next.dateLabel}).`);
   return out.filter(Boolean);
 }

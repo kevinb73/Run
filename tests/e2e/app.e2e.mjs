@@ -602,8 +602,42 @@ test('accueil : la bande des 7 jours montre chaque journée sur place, sans chan
   await p.locator('.day-dot').nth(6).click(); await p.waitForTimeout(200);
   assert.match(await p.locator('#day-panel').innerText(), new RegExp(long.title), 'le dimanche affiche la sortie longue');
   assert.equal(await p.evaluate(() => location.hash.replace('#/', '')), '', 'on n\'a pas quitté l\'accueil');
+  assert.ok(!(await p.locator('#today-main').isVisible()), 'la journée d\'aujourd\'hui s\'efface : un seul jour à l\'écran');
+  assert.equal(await p.locator('.day-dot[aria-pressed=true]').count(), 1, 'une seule pastille allumée');
+  assert.ok(await p.locator(`#day-panel [data-edit="${long.id}"]`).isVisible(), 'la séance de ce jour reste modifiable');
   await p.locator('.day-dot').nth(6).click(); await p.waitForTimeout(200);
   assert.ok(!(await p.locator('#day-panel').isVisible()), 'un second appui referme');
+  assert.ok(await p.locator('#today-main').isVisible());
+  await p.locator('.day-dot').nth(6).click(); await p.click('#day-panel button[data-day]'); await p.waitForTimeout(200);
+  assert.ok(await p.locator('#today-main').isVisible(), 'le bouton ramène à aujourd\'hui');
+  noErrors(p);
+});
+
+test('futsal capté par la montre : affiché sur l\'accueil avec ses chiffres et un vrai récap, une seule fois', async () => {
+  const p = await newPage(env.browser, '2026-11-18T21:00:00');
+  // Futsal prévu (facultatif) et coché par la montre, puis un HIIT que rien ne prévoyait.
+  await seed(p, { now: '2026-11-18T21:00:00', mutate: `
+    const w = st.plan.weeks[0]; w.sessions = w.sessions.filter((s) => s.date !== '2026-11-18');
+    w.sessions.push({ id: 'fut1', date: '2026-11-18', type: 'sport', sport: 'futsal', title: 'Futsal (si tu y vas)', optional: true, km: 0, min: 0, steps: [], description: '' });
+    st.acts = { 71: { id: 71, date: '2026-11-18', type: 'soccer', distanceKm: 4.7, durationSec: 3840, avgHr: 141, maxHr: 178, calories: 640, trainingLoad: 120 },
+                72: { id: 72, date: '2026-11-17', type: 'hiit', durationSec: 1500, avgHr: 150, calories: 260 } };
+    st.log.fut1 = { done: true, durationSec: 3840, avgHr: 141, calories: 640, garminId: 71, source: 'garmin', at: '2026-11-18' };` });
+  const home = await p.locator('#today-main').innerText();
+  assert.match(home, /Futsal ✓/); assert.match(home, /640/); assert.match(home, /141/);
+  assert.doesNotMatch(home, /undefined/, 'pas de distance manquante dans « Comment c\'était ? »');
+  assert.doesNotMatch(home, /Repos|si tu y vas/, 'plus de « Repos » quand le sport est fait');
+  await p.click('.today a.btn[href="#/recap/fut1"]'); await p.waitForTimeout(200);
+  const recap = await p.locator('#view').innerText();
+  assert.match(recap, /1 ?h ?04|64 min/); assert.match(recap, /640 kcal/); assert.match(recap, /178 bpm/);
+  await p.fill('#note-form [name=note]', 'Bien, bon rythme'); await p.click('#note-form button'); await p.waitForTimeout(200);
+  const st = await stored(p);
+  assert.equal(st.log.fut1.note, 'Bien, bon rythme'); assert.equal(st.log.fut1.garminId, 71, 'les données de la montre restent rattachées');
+  await p.evaluate(() => { location.hash = '#/semaine'; }); await p.waitForTimeout(300);
+  assert.equal((await p.locator('[data-card="2026-11-18"]').innerText()).match(/Futsal/g).length, 1, 'une seule ligne, pas de doublon');
+  await p.evaluate(() => { location.hash = '#/recap/act-72'; }); await p.waitForTimeout(300);
+  assert.match(await p.locator('#view').innerText(), /260 kcal/, 'récap aussi pour un sport non prévu');
+  await p.fill('#note-form [name=note]', 'Court'); await p.click('#note-form button'); await p.waitForTimeout(200);
+  assert.equal(await p.locator('#note-form [name=note]').inputValue(), 'Court');
   noErrors(p);
 });
 

@@ -4,7 +4,7 @@ import { PHASES, SPORTS } from '../engine/plan.js';
 import { currentWeek } from '../engine/adapt.js';
 import { esc, dateLong, dateShort, pace } from '../format.js';
 import { addDays, mondayOf, weekday } from '../engine/dates.js';
-import { watchSports, LOAD_LABELS } from '../engine/load.js';
+import { watchSportKind, LOAD_LABELS } from '../engine/load.js';
 import { allSessions, DAY_LONG, DAY_SHORT, findSession, extraSportOn, iconOf, isRunType, showSheet, sportIcon, state, today, view, weekOf } from '../core.js';
 import { ICONS } from '../icons.js';
 import { effortBar, num, planTabs } from '../ui.js';
@@ -32,18 +32,47 @@ function loadBanner() {
 /** Séances qui demandent de la fraîcheur : elles ressortent dans la semaine et le programme. */
 export const isHard = (s) => QUALITY_TYPES.includes(s.type) || ['long', 'race', 'test'].includes(s.type);
 
+/**
+ * Sports faits un jour donné, sans doublon : une activité de la montre et la séance prévue qu'elle a cochée ne font qu'un.
+ * `recapId` ouvre le récap (séance du plan, ou `act-…` pour une activité que rien ne prévoyait).
+ */
+export function sportsDone(d) {
+  const acts = Object.values(state.acts).filter((a) => a.date === d && watchSportKind(a.type));
+  const used = new Set();
+  const make = (kind, a, e, s) => {
+    const entry = { ...e, durationSec: a?.durationSec ?? e.durationSec ?? (e.sportMin ? e.sportMin * 60 : undefined), avgHr: a?.avgHr ?? e.avgHr, maxHr: a?.maxHr,
+      calories: a?.calories ?? e.calories, actualKm: a?.distanceKm || undefined, paceSecPerKm: undefined, trainingEffect: a?.trainingEffect, trainingLoad: a?.trainingLoad,
+      source: a ? 'garmin' : e.source };
+    return { kind, s, entry, label: SPORTS[kind]?.label ?? 'Sport', min: Math.round((entry.durationSec ?? 0) / 60), watch: entry.source === 'garmin',
+      replaces: !!e.replacedBy, recapId: s ? s.id : `act-${a.id}` };
+  };
+  const out = [];
+  for (const s of allSessions().filter((x) => x.date === d)) {
+    const e = state.log[s.id];
+    if (!e?.done || !(s.type === 'sport' || e.replacedBy)) continue;
+    const planned = e.replacedBy ?? s.sport;
+    const a = state.acts[e.garminId] ?? acts.find((x) => !used.has(x.id) && watchSportKind(x.type) === planned);
+    if (a) used.add(a.id);
+    out.push(make(a && watchSportKind(a.type) === 'futsal' ? 'futsal' : planned, a, e, s));
+  }
+  for (const a of acts) if (!used.has(a.id)) out.push(make(watchSportKind(a.type), a, state.log[`act-${a.id}`] ?? {}, null));
+  return out;
+}
+
 /** Tout ce qui est fait ou prévu un jour donné (course, renfo, muscu, sports), avec le lien ou l'action de chaque ligne. */
 export function dayItems(d, t) {
   const items = [];
-  const ws = watchSports(state.acts).filter((x) => x.date === d);
+  const sports = sportsDone(d);
+  const byWatch = sports.some((x) => x.watch);
   const xs = extraSportOn(d);
-  const sportDone = ws.length > 0 || !!(xs && xs.done);
+  const sportDone = byWatch || !!(xs && xs.done);
   // Une course prévue ce jour, non faite mais « couverte » par un sport : le sport la remplace.
   const coversRun = sportDone && allSessions().some((x) => x.date === d && isRunType(x)
     && !state.log[x.id]?.done && !state.log[x.id]?.skipped);
   // Séances du plan (course, renfo) ce jour.
   for (const s of allSessions().filter((x) => x.date === d)) {
     const e = state.log[s.id];
+    if (sports.some((x) => x.s === s)) continue; // listée plus bas, comme sport fait
     // Course non faite + sport fait ce jour → on ne l'affiche pas en double : le sport tient lieu de séance.
     if (isRunType(s) && !e?.done && !e?.skipped && sportDone) continue;
     const status = e?.done ? 'done' : e?.skipped ? 'skip' : d < t ? 'missed' : 'todo';
@@ -53,12 +82,12 @@ export function dayItems(d, t) {
     items.push({ icon: iconOf(s), label: s.title, meta, status, href, main: isRunType(s) || s.type === 'sport', s, hard: isRunType(s) && isHard(s) });
   }
   const place = coversRun ? ' · à la place de ta course' : '';
-  // Sports enregistrés par la montre (arbitrage/futsal/HIIT).
-  for (const w of ws) {
-    items.push({ icon: sportIcon(w.kind), label: SPORTS[w.kind]?.label ?? 'Sport', meta: `${Math.round((w.durationSec ?? 0) / 60)} min · montre ✓${place}`, status: 'done', main: true });
+  // Sports faits (arbitrage/futsal/HIIT), captés par la montre ou notés : chacun ouvre son récap.
+  for (const x of sports) {
+    items.push({ icon: sportIcon(x.kind), label: x.label, meta: `${x.min} min · ${x.watch ? 'montre ✓' : 'noté'}${x.replaces ? ' · à la place de ta course' : place}`, status: 'done', main: true, href: `#/recap/${x.recapId}`, sport: x });
   }
   // Sport noté à la main (sauf si la montre l'a déjà capté ce jour-là).
-  if (xs && !ws.length) {
+  if (xs && !byWatch) {
     items.push({ icon: sportIcon(xs.kind), label: SPORTS[xs.kind]?.label ?? 'Sport', meta: xs.done ? `${xs.sportMin ?? '?'} min · noté${place}` : 'prévu', status: xs.done ? 'done' : 'todo', attrs: `data-sport-date="${d}"`, main: true });
   }
   // Muscu : faite (notée) ou prévue (jour choisi).
@@ -80,13 +109,29 @@ export function dayItemRow(it) {
   return `<div class="${cls}">${inner}</div>`;
 }
 
+/** Chiffres d'une séance faite : distance pour une course, calories pour un sport. */
+export function doneStats(it) {
+  const e = it.sport?.entry ?? state.log[it.s.id];
+  const min = e.durationSec ? e.durationSec / 60 : it.sport ? null : it.s.min;
+  const list = [it.sport ? null : [num(e.actualKm ?? it.s.km), 'km'], min ? [Math.round(min), 'min'] : null,
+    it.sport && e.calories ? [Math.round(e.calories), 'kcal'] : null, e.avgHr ? [Math.round(e.avgHr), 'bpm moy.'] : null].filter(Boolean);
+  return `<div class="today-stats">${list.map(([v, u]) => `<div><b>${v}</b><span>${u}</span></div>`).join('')}</div>`;
+}
+
 /** Une journée en grand : la séance, son profil d'effort, ses actions, puis le reste de la journée. */
 export function dayCard(d, t) {
   const items = dayItems(d, t);
   const head = `<p class="eyebrow">${d === t ? 'Aujourd\'hui' : esc(dateLong(d))}</p>`;
   if (!items.length) return `<section class="card day-detail">${head}<h2 class="big">Repos</h2><p class="muted">Rien de prévu : la récupération fait partie de l'entraînement.</p></section>`;
   const main = items.find((it) => it.s && it.s.type !== 'strength' && it.status !== 'done');
-  if (!main) return `<section class="card day-detail">${head}${items.map(dayItemRow).join('')}</section>`;
+  if (!main) {
+    // Journée faite : la séance en grand, avec ses chiffres et son récap.
+    const done = items.find((it) => it.main && it.status === 'done' && it.href);
+    if (!done) return `<section class="card day-detail">${head}${items.map(dayItemRow).join('')}</section>`;
+    return `<section class="card day-detail">${head}<h2 class="big">${esc(done.label)} ✓</h2>${doneStats(done)}
+      <div class="hero-actions"><a class="btn" href="${done.href}">Voir le récap</a></div>
+      ${items.filter((it) => it !== done).map(dayItemRow).join('')}</section>`;
+  }
   const { s } = main;
   const E = weekOf(s.date)?.paces?.E;
   const meta = [main.status === 'skip' ? 'sautée' : null, s.optional ? 'facultatif' : `${num(s.km)} km · ${Math.round(s.min)} min`, ['easy', 'long'].includes(s.type) && E ? `${pace(E[0])}–${pace(E[1])}/km` : null].filter(Boolean).join(' · ');
