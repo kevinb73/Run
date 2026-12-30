@@ -1,0 +1,51 @@
+// Accès à la base des sorties (écrite par server/bacs/scan.mjs) et aux préférences gardées sur le téléphone.
+// En ligne : la branche « bacs-donnees », tenue à jour par le robot. À défaut : la copie livrée avec l'app.
+const EN_LIGNE = 'https://raw.githubusercontent.com/kevinb73/Run/bacs-donnees/';
+const LIVREE = './donnees/';
+
+async function read(path) {
+  for (const root of [EN_LIGNE, LIVREE]) {
+    try { const r = await fetch(root + path); if (r.ok) return await r.json(); } catch { /* source suivante */ }
+  }
+  throw new Error('base injoignable');
+}
+
+export const norm = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\$/g, 's').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+export async function loadBase() {
+  const b = await read('sorties.json');
+  b.byId = new Map(b.sorties.map((r) => [r.id, r]));
+  for (const r of b.sorties) r.q = ` ${norm(`${r.t} ${r.an.join(' ')}`)}`;
+  return b;
+}
+export const loadPlaylists = () => read('playlists.json');
+const months = {};
+export async function tracksOf(r) {
+  const m = r.d.slice(0, 7);
+  months[m] ??= read(`titres/${m}.json`).catch((e) => { delete months[m]; throw e; });
+  return (await months[m])[r.id] ?? [];
+}
+
+/** Recherche : chaque mot tapé doit commencer un mot du titre ou d'un artiste. */
+export function search(b, text) {
+  const words = norm(text).split(' ').filter(Boolean);
+  if (!words.length) return { artists: [], releases: [] };
+  const hit = (q) => words.every((w) => q.includes(` ${w}`));
+  const artists = Object.entries(b.artistes).filter(([, a]) => hit(` ${norm(a.n)}`)).sort((x, y) => y[1].g - x[1].g).slice(0, 8);
+  return { artists, releases: b.sorties.filter((r) => hit(r.q)).slice(0, 60) };
+}
+
+const KEY = 'bacs';
+export const prefs = { cat: 'rap', kind: 'albums', mix: 'mix', suivis: [], visite: null, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
+export const savePrefs = () => { try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch { /* stockage plein ou privé */ } };
+export function toggleFollow(id) {
+  id = Number(id);
+  const on = !prefs.suivis.includes(id);
+  prefs.suivis = on ? [...prefs.suivis, id] : prefs.suivis.filter((x) => x !== id);
+  savePrefs();
+  return on;
+}
+
+export const cover = (r, size = 500) => r.i ? `https://cdn-images.dzcdn.net/images/cover/${r.i}/${size}x${size}-000000-80-0-0.jpg` : '';
+export const portrait = (a, size = 250) => a.p ? `https://cdn-images.dzcdn.net/images/artist/${a.p}/${size}x${size}-000000-80-0-0.jpg` : '';
+export const deezer = (type, id) => `https://www.deezer.com/${type}/${id}`;

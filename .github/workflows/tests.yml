@@ -32,6 +32,7 @@ jobs:
           python-version: "3.12"
       - run: pip install -r server/requirements-test.txt
       - run: python -m unittest server/test_server.py
+      - run: python -m unittest discover -s server/bacs
 
   parcours-iphone:
     runs-on: ubuntu-latest
