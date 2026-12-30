@@ -20,6 +20,8 @@ const titles = [[201, 'Intro', 60, 1], [202, "L'été", 200, 0], [203, 'Outro', 
 
 const pl = (deezer) => ({ deezer, titres: [{ id: 202, t: "L'été", an: 'Ninho', alb: 2, i: '', m: 200, bpm: 85 }] });
 const playlists = { maj: base.maj, listes: [{ id: 'run', nom: 'Run', desc: 'Foulée', versions: { mix: pl(null), rap: pl(1234), reggaeton: pl(null) } }] };
+const show = (id, n, a, an, c, v, o = {}) => ({ id, d: day(n), h: '20:00', a: [a], an: [an], c: [c], s: 'Zénith', v, u: `https://www.ticketmaster.fr/${id}`, ...o });
+const concerts = { maj: base.maj, artistes: {}, concerts: [show('a', 5, 10, 'Ninho', 'rap', 'Paris'), show('b', 40, 11, 'Été 92', 'rap', 'Lyon', { e: 'ferme' }), show('c', 50, 20, 'KAROL G', 'reggaeton', 'Paris'), show('d', -1, 10, 'Ninho', 'rap', 'Nice')] };
 
 test('de l\'accueil à Deezer : catégories, album, extrait, suivi, recherche', { timeout: 60000 }, async () => {
   const srv = createServer(async (q, r) => {
@@ -31,7 +33,7 @@ test('de l\'accueil à Deezer : catégories, album, extrait, suivi, recherche', 
     const ctx = await browser.newContext({ ...devices['iPhone 15'], locale: 'fr-FR', serviceWorkers: 'block' });
     const wav = Buffer.concat([Buffer.from('RIFF\x24\xe2\x04\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x40\x1f\0\0\x01\0\x08\0data\0\xe2\x04\0', 'latin1'), Buffer.alloc(320000, 128)]);
     const cors = { 'access-control-allow-origin': '*' };
-    await ctx.route(/raw\.githubusercontent\.com/, (r) => { const u = r.request().url(); r.fulfill({ headers: cors, json: u.endsWith('sorties.json') ? base : u.endsWith('playlists.json') ? playlists : { 2: titles } }); });
+    await ctx.route(/raw\.githubusercontent\.com/, (r) => { const u = r.request().url(); r.fulfill({ headers: cors, json: u.endsWith('sorties.json') ? base : u.endsWith('concerts.json') ? concerts : u.endsWith('playlists.json') ? playlists : { 2: titles } }); });
     await ctx.route(/dzcdn\.net\/images/, (r) => r.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>' }));
     await ctx.route(/preview\.test/, (r) => r.fulfill({ contentType: 'audio/wav', body: wav }));
     await ctx.route(/api\.deezer\.com/, (r) => { const u = new URL(r.request().url()); const id = u.pathname.split('/')[2]; r.fulfill({ contentType: 'text/javascript', body: `${u.searchParams.get('callback')}(${JSON.stringify({ data: id === '2' ? titles.map(([i]) => ({ id: i, preview: `https://preview.test/${i}.wav` })) : [{ id: 1, preview: '' }] })})` }); });
@@ -64,9 +66,16 @@ test('de l\'accueil à Deezer : catégories, album, extrait, suivi, recherche', 
     await p.getByRole('link', { name: 'Suivis' }).click();
     await p.getByRole('heading', { name: 'Leurs sorties' }).waitFor();
     assert.equal(await p.locator('.rows .row').count(), 3);
-    await p.getByRole('link', { name: 'Recherche' }).click();
+    await p.locator('#nav').getByRole('link', { name: 'Rap', exact: true }).click();
+    await p.getByRole('link', { name: 'Rechercher' }).click();
     await p.getByRole('searchbox').fill('ete');
     assert.match(await p.locator('#res').innerText(), /Été 92/);
+    await p.getByRole('link', { name: 'Concerts' }).click();
+    await p.locator('.gig').first().waitFor(); assert.equal(await p.locator('.gig').count(), 3, 'les dates passées ne s\'affichent pas');
+    await p.locator('#town').selectOption('Paris'); await p.waitForFunction(() => document.querySelectorAll('.gig').length === 2);
+    await p.locator('[data-scene="rap"]').click(); await p.waitForFunction(() => document.querySelectorAll('.gig').length === 1);
+    assert.equal(await p.getByRole('link', { name: /^Billets pour Ninho/ }).getAttribute('href'), 'https://www.ticketmaster.fr/a');
+    await p.locator('.gig a').first().click(); await p.getByRole('heading', { name: 'En concert en France' }).waitFor();
     await p.getByRole('link', { name: 'Playlists' }).click();
     await p.locator('.pl', { hasText: 'Run' }).click();
     await p.getByRole('button', { name: 'Copier la liste' }).waitFor();

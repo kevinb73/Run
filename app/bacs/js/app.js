@@ -1,5 +1,5 @@
-import { loadBase, loadPlaylists, tracksOf, search, prefs, savePrefs, toggleFollow, cover, portrait, deezer } from './base.js';
-import { iso, dayTitle, fullDate, shortDate, clock, span, ago, gap } from './dates.js';
+import { loadBase, loadPlaylists, loadConcerts, tracksOf, search, prefs, savePrefs, toggleFollow, cover, portrait, deezer } from './base.js';
+import { iso, day, dayTitle, fullDate, shortDate, clock, span, ago, gap } from './dates.js';
 import { play, stop, previews, onPlayer, now } from './player.js';
 
 const $ = (s) => document.querySelector(s);
@@ -13,6 +13,7 @@ const I = {
   back: '<path d="M15 5l-7 7 7 7"/>', close: '<path d="M6 6l12 12M18 6L6 18"/>',
   share: '<path d="M12 15V3.5M8 7l4-4 4 4M5 12v8h14v-8"/>',
   mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/>', sun: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/>',
+  ticket: '<path d="M3.5 7h17v3.2a1.8 1.8 0 0 0 0 3.6V17h-17v-3.2a1.8 1.8 0 0 0 0-3.6zM14.5 7v10"/>',
   list: '<path d="M4 6h16M4 11h16M4 16h7"/><path d="M15 14v6l5-3z"/>', find: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
   mine: '<path d="M6 3.5h12V21l-6-4.5L6 21z"/>',
 };
@@ -72,7 +73,7 @@ function pageFeed(cat) {
   if (cat && cat !== prefs.cat) { prefs.cat = cat; savePrefs(); }
   const all = base.sorties.filter((r) => r.c === prefs.cat && ofKind(r)), t = today();
   const next = all.filter((r) => r.d > t).reverse(), out = all.filter((r) => r.d <= t);
-  view.innerHTML = `<header class="top"><h1>${CATS[prefs.cat]}</h1>
+  view.innerHTML = `<header class="top"><div class="h"><h1>${CATS[prefs.cat]}</h1><a class="ib" href="#/recherche" aria-label="Rechercher">${icon('find')}</a></div>
     <div class="bar">${kindTabs()}<span class="maj">Relevé ${ago(base.maj, Date.now())}</span></div></header>
     ${next.length ? `<section class="next"><h2>À venir</h2><div class="strip">${next.slice(0, 20).map((r) => `<a href="#/sortie/${r.id}">${img(cover(r, 250), 'cover')}<b>${dayTitle(r.d, t) === 'Demain' ? 'Demain' : shortDate(r.d)}</b><span class="t">${esc(r.t)}</span><span class="a">${names(r)}</span></a>`).join('')}</div></section>` : ''}
     <div id="list"></div>`;
@@ -113,14 +114,17 @@ function pageArtist(id) {
   view.innerHTML = `${backBar()}<header class="artist">${img(portrait(a, 500), 'photo', true)}<div><h1>${esc(a.n)}</h1>
     <p class="facts">${CATS[a.c]}, ${new Intl.NumberFormat('fr-FR').format(a.g)} fans sur Deezer</p>
     <div class="acts"><a class="btn main" href="${deezer('artist', id)}" target="_blank" rel="noopener">Voir sur Deezer</a>${followBtn(id, a.n)}</div></div></header>
+    <div id="live"></div>
     ${albums.length ? `<section class="day"><h2>Albums et EP</h2><div class="grid">${albums.map((r) => card(r)).join('')}</div></section>` : ''}
     ${singles.length ? `<section class="day"><h2>Singles</h2><ul class="rows">${singles.map((r) => row(r, true)).join('')}</ul></section>` : ''}`;
+  const here = location.hash;
+  getGigs().then((g) => { const l = upcoming(g).filter((c) => c.a.includes(Number(id))); if (l.length && location.hash === here) $('#live').innerHTML = `<section class="day"><h2>En concert en France</h2><ul class="rows gigs">${l.map((c) => gig(c, true)).join('')}</ul></section>`; }, () => {});
 }
 
 const artistRow = ([id, a]) => `<li class="row"><a class="pc" href="#/artiste/${id}" tabindex="-1" aria-hidden="true">${img(portrait(a), 'photo')}</a><a class="txt" href="#/artiste/${id}"><span class="t">${esc(a.n)}</span><span class="a">${CATS[a.c]}</span></a>${followBtn(id, a.n)}</li>`;
 let query = '';
 function pageSearch() {
-  view.innerHTML = `<header class="top"><h1>Recherche</h1><input id="q" type="search" placeholder="Artiste, album ou single" aria-label="Artiste, album ou single" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(query)}"></header><div id="res"></div>`;
+  view.innerHTML = `${backBar()}<header class="top tight"><h1>Recherche</h1><input id="q" type="search" placeholder="Artiste, album ou single" aria-label="Artiste, album ou single" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(query)}"></header><div id="res"></div>`;
   const draw = () => {
     const { artists, releases } = search(base, query);
     $('#res').innerHTML = !query.trim() ? `<section class="day"><h2>Les plus suivis</h2><ul class="rows">${Object.entries(base.artistes).filter(([, a]) => a.c === prefs.cat).sort((x, y) => y[1].g - x[1].g).slice(0, 12).map(artistRow).join('')}</ul></section>`
@@ -172,6 +176,33 @@ function pagePlaylist(id) {
   });
 }
 
+// ---------- Concerts ----------
+let gigs = null;
+const getGigs = () => gigs ??= loadConcerts().catch((e) => { gigs = null; throw e; });
+const upcoming = (g) => g.concerts.filter((c) => c.d >= today());
+const part = (d, o) => new Intl.DateTimeFormat('fr-FR', o).format(day(d));
+const STATE = { reporte: () => 'Reporté', ferme: () => 'Vente fermée', bientot: (c) => `En vente le ${shortDate(c.o)}` };
+const gig = (c, short) => `<li class="row gig"><time datetime="${c.d}"><b>${Number(c.d.slice(8))}</b><span>${part(c.d, short ? { month: 'short' } : { weekday: 'short' })}</span></time>
+  <div class="txt"><span class="t">${base.artistes[c.a[0]] && !c.t ? `<a href="#/artiste/${c.a[0]}">${esc(c.an.join(', '))}</a>` : esc(c.t ?? c.an.join(', '))}</span><span class="a">${c.t ? `${esc(c.an.join(', '))}, ` : ''}${esc(c.v)}</span><span class="m">${esc(c.s)}${c.h ? `, ${c.h.replace(':', ' h ')}` : ''}${c.e ? `<em>${STATE[c.e](c)}</em>` : ''}</span></div>
+  <a class="dz" href="${esc(c.u)}" target="_blank" rel="noopener" aria-label="Billets pour ${esc(c.t ?? c.an[0])}, ${esc(c.v)}, ${shortDate(c.d)}">Billets</a></li>`;
+async function pageConcerts() {
+  const here = location.hash, head = '<header class="top"><h1>Concerts</h1>';
+  view.innerHTML = `${head}</header><p class="wait pad">Chargement des dates</p>`;
+  let g; try { g = await getGigs(); } catch { if (location.hash === here) view.innerHTML = `${head}</header>${empty('Dates indisponibles', 'Elles se chargeront dès que la connexion revient.')}`; return; }
+  if (location.hash !== here) return;
+  const all = upcoming(g), mine = new Set(prefs.suivis), S = { tout: 'Tout', rap: 'Rap', reggaeton: 'Reggaeton', suivis: 'Suivis' };
+  const scene = all.filter((c) => prefs.scene === 'tout' || (prefs.scene === 'suivis' ? c.a.some((x) => mine.has(x)) : c.c.includes(prefs.scene)));
+  const towns = [...Map.groupBy(all, (c) => c.v)].filter(([v]) => v).sort((x, y) => y[1].length - x[1].length || x[0].localeCompare(y[0], 'fr'));
+  if (!towns.some(([v]) => v === prefs.ville)) prefs.ville = '';
+  const list = scene.filter((c) => !prefs.ville || c.v === prefs.ville);
+  view.innerHTML = `${head}<div class="bar"><div class="tabs" role="group" aria-label="Style">${Object.entries(S).map(([k, l]) => `<button data-scene="${k}" aria-pressed="${prefs.scene === k}">${l}</button>`).join('')}</div></div>
+    <select id="town" aria-label="Ville"><option value="">Toute la France</option>${towns.map(([v, l]) => `<option ${v === prefs.ville ? 'selected' : ''} value="${esc(v)}">${esc(v)} (${l.length})</option>`).join('')}</select></header>
+    <div id="list">${list.length ? [...Map.groupBy(list, (c) => c.d.slice(0, 7))].map(([m, l]) => `<section class="day"><h2>${part(`${m}-01`, { month: 'long', year: 'numeric' }).replace(/^./, (x) => x.toUpperCase())}</h2><ul class="rows gigs">${l.map((c) => gig(c)).join('')}</ul></section>`).join('')
+      : prefs.scene === 'suivis' && !mine.size ? empty('Tu ne suis encore personne', 'Suis des artistes pour retrouver leurs dates ici.') : empty('Aucune date', prefs.ville ? 'Essaie une autre ville ou toute la France.' : 'Aucun concert annoncé pour cette sélection.')}</div>
+    <p class="wait pad">Dates et billets : Ticketmaster. Un concert vendu uniquement ailleurs peut manquer.</p>`;
+  $('#town').addEventListener('change', (e) => { prefs.ville = e.target.value; savePrefs(); route(true); });
+}
+
 const backBar = (extra = '') => `<div class="backbar"><button class="ib" data-back aria-label="Retour">${icon('back')}</button>${extra}</div>`;
 
 // ---------- Navigation ----------
@@ -180,10 +211,10 @@ function route(keep) {
   const [, asked, id] = location.hash.split('/'), page = asked || prefs.cat; // l'app rouvre sur le dernier univers consulté
   if (current !== null && current !== location.hash) { scrolls[current] = scrollY; depth++; }
   const back = scrolls[location.hash]; current = location.hash;
-  ({ sortie: pageRelease, artiste: pageArtist, recherche: pageSearch, suivis: pageMine, playlists: pagePlaylists, playlist: pagePlaylist }[page] ?? (() => pageFeed(CATS[page] ? page : null)))(id);
-  $('#nav').innerHTML = `<a class="logo" href="#/">Bacs</a>${[['rap', 'Rap', 'mic'], ['reggaeton', 'Reggaeton', 'sun'], ['playlists', 'Playlists', 'list'], ['recherche', 'Recherche', 'find'], ['suivis', 'Suivis', 'mine']].map(([p, l, i]) => `<a href="#/${p}" ${page === p ? 'aria-current="page"' : ''}>${icon(i)}<span>${l}</span></a>`).join('')}`;
+  ({ sortie: pageRelease, artiste: pageArtist, recherche: pageSearch, suivis: pageMine, playlists: pagePlaylists, playlist: pagePlaylist, concerts: pageConcerts }[page] ?? (() => pageFeed(CATS[page] ? page : null)))(id);
+  $('#nav').innerHTML = `<a class="logo" href="#/">Bacs</a>${[['rap', 'Rap', 'mic'], ['reggaeton', 'Reggaeton', 'sun'], ['playlists', 'Playlists', 'list'], ['concerts', 'Concerts', 'ticket'], ['suivis', 'Suivis', 'mine']].map(([p, l, i]) => `<a href="#/${p}" ${page === p ? 'aria-current="page"' : ''}>${icon(i)}<span>${l}</span></a>`).join('')}`;
   const title = view.querySelector('.sheet h1, .artist h1')?.textContent; document.title = title ? `${title} · Bacs` : 'Bacs';
-  if (!keep) scrollTo(0, ['rap', 'reggaeton', 'playlists', 'recherche', 'suivis'].includes(page) ? back ?? 0 : 0);
+  if (!keep) scrollTo(0, ['rap', 'reggaeton', 'playlists', 'concerts', 'recherche', 'suivis'].includes(page) ? back ?? 0 : 0);
   paintPlayer();
 }
 
@@ -212,6 +243,7 @@ document.addEventListener('click', async (e) => {
   else if ('back' in d) { if (depth > 0) history.back(); else location.hash = '#/'; }
   else if (d.play) { const r = base.byId.get(Number(d.play)); listen({ id: 0, title: r.t, artist: r.an[0], album: r }); }
   else if (d.alb) listen({ id: Number(d.track), title: d.title, artist: d.artist, album: { id: Number(d.alb) } });
+  else if (d.scene) { prefs.scene = d.scene; savePrefs(); route(); scrollTo(0, 0); }
   else if (d.mix) { prefs.mix = d.mix; savePrefs(); const y = scrollY; route(true); scrollTo(0, y); }
   else if (d.copy) {
     const text = lists.listes.find((l) => l.id === d.copy).versions[prefs.mix].titres.map((t) => `${t.an.split(', ')[0]} - ${t.t}`).join('\n');
@@ -243,7 +275,7 @@ addEventListener('hashchange', () => base && route());
 let loadedAt = Date.now();
 document.addEventListener('visibilitychange', async () => {
   if (document.hidden || !base || Date.now() - loadedAt < 36e5) return;
-  loadedAt = Date.now();
+  loadedAt = Date.now(); gigs = null;
   try { const b = await loadBase(); if (b.maj !== base.maj) { base = b; prefs.visite = b.maj; savePrefs(); if (!/sortie|recherche/.test(location.hash)) route(true); } } catch { /* on garde la base affichée */ }
 });
 history.scrollRestoration = 'manual';
