@@ -74,7 +74,7 @@ export function renderSession(id) {
     ${analysisCard(e.analysis)}
     ${s.optional ? '' : garminSessionCard(s)}
     <div class="action-bar">
-      ${ranDone ? `<a class="btn primary recap-btn" href="#/recap/${s.id}">Voir le récap</a>`
+      ${ranDone || (e.done && e.replacedBy) ? `<a class="btn primary recap-btn" href="#/recap/${s.id}">Voir le récap</a>`
     : s.date <= t && !e.skipped ? `<button type="button" class="btn primary" id="log-open">${doneLabel(s)}</button>`
       : '<span class="muted small">Ton retour se saisit le jour de la séance.</span>'}
       <button type="button" class="btn" id="edit-session">Changer</button>

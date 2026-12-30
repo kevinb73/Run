@@ -2,20 +2,28 @@ import { QUALITY_TYPES } from '../engine/analysis.js';
 import { buildRecap } from '../engine/recap.js';
 import { ICONS } from '../icons.js';
 import { painAdvice, PAIN_ZONES, PAIN_LEVELS } from '../engine/pain.js';
+import { addDays } from '../engine/dates.js';
 import { esc, dateLong } from '../format.js';
 import { VERDICT, allSessions, findSession, frDates, persist, state, toast, today, view, weekOf } from '../core.js';
 import { painFields, readPain } from './session.js';
+import { sportsDone } from './semaine.js';
+import { sportRecap } from './today.js';
 
 export function renderRecap(id) {
-  const s = findSession(id);
-  const e = state.log[id];
+  // Un sport (futsal, arbitrage…) a le même récap qu'une course ; `act-…` = activité de la montre que rien ne prévoyait.
+  const session = findSession(id);
+  const act = id.startsWith('act-') ? state.acts[id.slice(4)] : null;
+  const sport = sportsDone(session?.date ?? act?.date).find((x) => x.recapId === id);
+  const s = sport ? { ...session, date: session?.date ?? act.date, title: sport.label, type: 'sport' } : session;
+  const e = sport ? { ...sport.entry, done: true } : state.log[id];
   if (!s || !e?.done) { view.innerHTML = '<p>Récap indisponible.</p>'; return; }
-  if (!e.recapShown) { state.log[id] = { ...e, recapShown: true }; persist(); }
+  if (session && !e.recapShown) { state.log[id] = { ...state.log[id], recapShown: true }; persist(); }
   const next = allSessions().find((x) => x.date > s.date && !x.optional && !state.log[x.id]);
-  const r = buildRecap(s, e, {
+  const nextInfo = next ? { title: next.title, dateLabel: dateLong(next.date), tomorrow: next.date === addDays(s.date, 1) } : null;
+  const r = sport ? sportRecap(sport, nextInfo) : buildRecap(s, e, {
     paces: weekOf(s.date)?.paces,
     hr: state.hr,
-    next: next ? { title: next.title, dateLabel: dateLong(next.date) } : null,
+    next: nextInfo,
   });
   const v = VERDICT[e.analysis?.verdict] ?? null;
   const st = { ok: '✓', slow: '⚠ lent', fast: '⚠ rapide' };
@@ -37,10 +45,10 @@ export function renderRecap(id) {
       <form id="note-form"><textarea name="note" rows="5" maxlength="2000" placeholder="Jambes lourdes au départ puis ça s'est débloqué, un peu essoufflé en côte…">${esc(e.note ?? '')}</textarea>
       <button class="btn" type="submit">${e.note ? 'Mettre à jour mon ressenti' : 'Écrire mon ressenti'}</button></form>
       <p class="muted small">Le mot du coach ci-dessus en tient compte. Pour une analyse détaillée, demande à ChatGPT : « analyse ma dernière séance ».</p></section>
-    <section class="card"><h2>Une douleur ?</h2>
+    ${session ? `<section class="card"><h2>Une douleur ?</h2>
       ${e.pain ? `<p>${e.pain.level ? `Signalée : ${esc(PAIN_LEVELS[e.pain.level])} · ${esc(PAIN_ZONES[e.pain.zone] ?? '')}${e.pain.detail ? `<br><span class="muted">« ${esc(e.pain.detail)} »</span>` : ''}` : 'Aucune douleur signalée ✓'}</p>` : '<p class="muted">Pendant ou après la séance : c\'est ce qui permet de prévenir les blessures.</p>'}
       <form id="pain-form">${painFields(e.pain)}<button class="btn" type="submit">${e.pain ? 'Mettre à jour' : 'Enregistrer'}</button></form></section>
-    <a class="btn ghost wide" href="#/session/${s.id}">Voir la séance prévue / corriger</a>
+    <a class="btn ghost wide" href="#/session/${s.id}">Voir la séance prévue / corriger</a>` : ''}
     ${e.calories ? '<p class="muted small center">Calories : estimation Garmin (±10–20 %).</p>' : ''}`;
   view.querySelector('#note-form')?.addEventListener('submit', (ev) => {
     ev.preventDefault();

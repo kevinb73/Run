@@ -976,3 +976,13 @@ test('avancer une séance : liste courses + renfo à venir, jamais faites ni jou
   const first = list[0];
   assert.ok(!movableToToday(plan, { [first.id]: { done: true } }, t).some((s) => s.id === first.id));
 });
+
+test('récap d\'un sport : effort décrit, ceinture qui capte mal signalée, prudence si course le lendemain', async () => {
+  const { buildRecap } = await import('../app/js/engine/recap.js');
+  const s = { id: 'x', type: 'sport', title: 'Futsal', steps: [] };
+  const hr = { maxHr: 200, restHr: 60 };
+  const ok = buildRecap(s, { durationSec: 3600, avgHr: 145, calories: 600 }, { hr }).conclusion.join(' ');
+  assert.match(ok, /Futsal de 60 min/); assert.match(ok, /soutenu/); assert.doesNotMatch(ok, /mal capté/);
+  const low = buildRecap(s, { durationSec: 3600, avgHr: 90 }, { hr, next: { title: 'Footing', dateLabel: 'jeudi', tomorrow: true } }).conclusion.join(' ');
+  assert.match(low, /mal capté/); assert.match(low, /demain/);
+});

@@ -114,7 +114,7 @@ button { font: inherit; color: inherit; }
 .day-dot.is-today span { outline: 2px solid var(--text); outline-offset: 2px; }
 .day-dot[aria-pressed=true] { background: var(--surface-2); }
 .day-dot[aria-pressed=true].st-todo span { background: var(--border); }
-.day-panel { margin: 8px 0 4px; padding: 12px 0 4px; border-top: 1px solid var(--border); }
+#day-panel .day-detail { margin: 12px 0 8px; border-radius: 26px; padding: 20px 18px 18px; }
 .wk-link { display: block; text-decoration: none; margin-top: 10px; }
 .wk-count { margin: 0; font-size: 0.95rem; }
 .wk-count + .meter + p, .wk-count + p { margin: 0; }
