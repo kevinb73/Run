@@ -38,6 +38,9 @@ jobs:
         env:
           TICKETMASTER_KEY: ${{ secrets.TICKETMASTER_KEY }}
         run: node server/bacs/concerts.mjs "$RUNNER_TEMP/base"
+      - name: Podcasts
+        continue-on-error: true
+        run: node server/bacs/podcasts.mjs "$RUNNER_TEMP/base"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"

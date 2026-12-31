@@ -1,6 +1,8 @@
-import { loadBase, loadPlaylists, loadConcerts, tracksOf, search, prefs, savePrefs, toggleFollow, cover, portrait, deezer, isKept, toggleKeep, unmissable, topMonth, followAll } from './base.js';
+import { loadBase, loadPlaylists, loadConcerts, loadPodcasts, tracksOf, search, prefs, savePrefs, toggleFollow, cover, portrait, deezer, isKept, toggleKeep, unmissable, topMonth, followAll } from './base.js';
 import { iso, day, dayTitle, fullDate, shortDate, clock, span, ago, gap } from './dates.js';
 import { play, stop, previews, jsonp, onPlayer, now } from './player.js';
+
+import { podcastUI } from './podcasts.js';
 
 const $ = (s) => document.querySelector(s);
 const view = $('#view');
@@ -14,6 +16,7 @@ const I = {
   share: '<path d="M12 15V3.5M8 7l4-4 4 4M5 12v8h14v-8"/>',
   mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/>', sun: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/>',
   ticket: '<path d="M3.5 7h17v3.2a1.8 1.8 0 0 0 0 3.6V17h-17v-3.2a1.8 1.8 0 0 0 0-3.6zM14.5 7v10"/>',
+  pod: '<circle cx="12" cy="10" r="2.4"/><path d="M10.4 15h3.2l-.7 6h-1.8zM7.6 14.4a6 6 0 1 1 8.8 0M5 17.2a10 10 0 1 1 14 0"/>',
   list: '<path d="M4 6h16M4 11h16M4 16h7"/><path d="M15 14v6l5-3z"/>', find: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
   chart: '<path d="M5 20V11M12 20V4M19 20v-6"/>',
   mine: '<path d="M6 3.5h12V21l-6-4.5L6 21z"/>',
@@ -132,11 +135,14 @@ function pageArtist(id) {
 const artistRow = ([id, a]) => `<li class="row"><a class="pc" href="#/artiste/${id}" tabindex="-1" aria-hidden="true">${img(portrait(a), 'photo')}</a><a class="txt" href="#/artiste/${id}"><span class="t">${esc(a.n)}</span><span class="a">${CATS[a.c]}</span></a>${followBtn(id, a.n)}</li>`;
 let query = '';
 function pageSearch() {
-  view.innerHTML = `${backBar()}<header class="top tight"><h1>Recherche</h1><input id="q" type="search" placeholder="Artiste, album ou single" aria-label="Artiste, album ou single" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(query)}"></header><div id="res"></div>`;
+  view.innerHTML = `${backBar()}<header class="top tight"><h1>Recherche</h1><input id="q" type="search" placeholder="Artiste, album, podcast" aria-label="Artiste, album ou podcast" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(query)}"></header><div id="res"></div><div id="respod"></div>`;
   const draw = () => {
+    const q = query;
+    if (!q.trim()) $('#respod').innerHTML = '';
+    else pods.search(q).then((h) => { if (q === query && $('#respod')) $('#respod').innerHTML = h ? `<section class="day"><h2>Podcasts</h2><ul class="rows">${h}</ul></section>` : ''; }, () => {});
     const { artists, releases } = search(base, query);
     $('#res').innerHTML = !query.trim() ? `<section class="day"><h2>Les plus suivis</h2><ul class="rows">${Object.entries(base.artistes).filter(([, a]) => a.c === prefs.cat).sort((x, y) => y[1].g - x[1].g).slice(0, 12).map(artistRow).join('')}</ul></section>`
-      : !artists.length && !releases.length ? empty('Aucun résultat', 'La base couvre les sorties des douze derniers mois. Vérifie l\'orthographe ou essaie un seul mot.')
+      : !artists.length && !releases.length ? empty('Aucun résultat en musique', 'La base couvre les sorties des douze derniers mois. Vérifie l\'orthographe ou essaie un seul mot.')
         : `${artists.length ? `<section class="day"><h2>Artistes</h2><ul class="rows">${artists.map(artistRow).join('')}</ul></section>` : ''}${releases.length ? `<section class="day"><h2>Sorties</h2><ul class="rows">${releases.map((r) => row(r, true)).join('')}</ul></section>` : ''}`;
     paintPlayer();
   };
@@ -250,20 +256,22 @@ async function pageConcerts() {
 
 const backBar = (extra = '') => `<div class="backbar"><button class="ib" data-back aria-label="Retour">${icon('back')}</button>${extra}</div>`;
 
+const pods = podcastUI({ $, view, esc, img, icon, empty, backBar, toast: (s) => toast(s), route: (k) => route(k), load: loadPodcasts });
+
 // ---------- Navigation ----------
 const scrolls = {}; let current = null, depth = 0;
 function paintNav() {
   const page = location.hash.split('/')[1] || prefs.cat;
-  $('#nav').innerHTML = `<a class="logo" href="#/">Bacs</a>${[['rap', 'Rap', 'mic'], ['reggaeton', 'Reggaeton', 'sun'], ['playlists', 'Playlists', 'list'], ['concerts', 'Concerts', 'ticket'], ['suivis', 'Pour moi', 'mine']].filter(([p]) => p !== 'concerts' || hasGigs).map(([p, l, i]) => `<a href="#/${p}" ${page === p ? 'aria-current="page"' : ''}>${icon(i)}<span>${l}</span></a>`).join('')}`;
+  $('#nav').innerHTML = `<a class="logo" href="#/">Bacs</a>${[['rap', 'Rap', 'mic'], ['reggaeton', 'Reggaeton', 'sun'], ['playlists', 'Playlists', 'list'], ['podcasts', 'Podcasts', 'pod'], ['concerts', 'Concerts', 'ticket'], ['suivis', 'Pour moi', 'mine']].filter(([p]) => p !== 'concerts' || hasGigs).map(([p, l, i]) => `<a href="#/${p}" ${page === p ? 'aria-current="page"' : ''}>${icon(i)}<span>${l}</span></a>`).join('')}`;
 }
 function route(keep) {
   const [, asked, id] = location.hash.split('/'), page = asked || prefs.cat; // l'app rouvre sur le dernier univers consulté
   if (current !== null && current !== location.hash) { scrolls[current] = scrollY; depth++; }
   const back = scrolls[location.hash]; current = location.hash;
-  ({ sortie: pageRelease, artiste: pageArtist, recherche: pageSearch, suivis: pageMine, playlists: pagePlaylists, playlist: pagePlaylist, concerts: pageConcerts }[page] ?? (() => pageFeed(CATS[page] ? page : null)))(id);
+  ({ sortie: pageRelease, artiste: pageArtist, recherche: pageSearch, suivis: pageMine, playlists: pagePlaylists, playlist: pagePlaylist, concerts: pageConcerts, podcasts: pods.page, podcast: pods.show, episode: pods.episode }[page] ?? (() => pageFeed(CATS[page] ? page : null)))(id);
   paintNav();
   const title = view.querySelector('.sheet h1, .artist h1')?.textContent; document.title = title ? `${title} · Bacs` : 'Bacs';
-  if (!keep) scrollTo(0, ['rap', 'reggaeton', 'playlists', 'concerts', 'recherche', 'suivis'].includes(page) ? back ?? 0 : 0);
+  if (!keep) scrollTo(0, ['rap', 'reggaeton', 'playlists', 'podcasts', 'concerts', 'recherche', 'suivis'].includes(page) ? back ?? 0 : 0);
   paintPlayer();
 }
 
@@ -288,6 +296,7 @@ const listen = async (track) => { if (!await play(track)) toast('Pas d\'extrait 
 
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+  if (pods.click(d, b)) return;
   if (d.keep) {
     const r = releaseOf(d.keep) ?? null, on = r && toggleKeep(r);
     for (const x of document.querySelectorAll(`[data-keep="${d.keep}"]`)) x.setAttribute('aria-pressed', !!on);
@@ -340,7 +349,7 @@ addEventListener('hashchange', () => base && route());
 let loadedAt = Date.now();
 document.addEventListener('visibilitychange', async () => {
   if (document.hidden || !base || Date.now() - loadedAt < 36e5) return;
-  loadedAt = Date.now(); gigs = null;
+  loadedAt = Date.now(); gigs = null; pods.forget();
   try { const b = await loadBase(); if (b.maj !== base.maj) { base = b; prefs.visite = b.maj; savePrefs(); if (!/sortie|recherche/.test(location.hash)) route(true); } } catch { /* on garde la base affichée */ }
 });
 history.scrollRestoration = 'manual';

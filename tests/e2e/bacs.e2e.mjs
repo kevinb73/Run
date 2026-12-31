@@ -22,6 +22,10 @@ const pl = (deezer) => ({ deezer, titres: [{ id: 202, t: "L'été", an: 'Ninho',
 const playlists = { maj: base.maj, listes: [{ id: 'run', nom: 'Run', desc: 'Foulée', versions: { mix: pl(null), rap: pl(1234), reggaeton: pl(null) } }] };
 const show = (id, n, a, an, c, v, o = {}) => ({ id, d: day(n), h: '20:00', a: [a], an: [an], c: [c], s: 'Zénith', v, u: `https://www.ticketmaster.fr/${id}`, ...o });
 const concerts = { maj: base.maj, artistes: {}, concerts: [show('a', 5, 10, 'Ninho', 'rap', 'Paris'), show('b', 40, 11, 'Été 92', 'rap', 'Lyon', { e: 'ferme' }), show('c', 50, 20, 'KAROL G', 'reggaeton', 'Paris'), show('d', -1, 10, 'Ninho', 'rap', 'Nice')] };
+const ep = (id, t, n = 1) => ({ id, t, d: new Date(Date.now() - n * 864e5).toISOString(), m: 3600, x: 'Résumé' });
+const podcasts = { maj: base.maj, podcasts: [
+  { id: 1, n: 'Crimes <b>', by: 'Indé', i: '', t: 'Des affaires', u: 'https://podcasts.apple.com/fr/podcast/c/id1', nb: 50, r: { crime: 40 }, o: 1, j: 3, e: [ep(11, 'Affaire une'), ep(12, 'Affaire deux', 4)] },
+  { id: 2, n: 'Grosse Radio', by: 'RTL', i: '', t: 'Rires', u: 'https://podcasts.apple.com/fr/podcast/g/id2', nb: 900, g: 1, r: { humour: 1 }, j: 3, e: [ep(21, 'Intégrale')] }] };
 
 test('de l\'accueil à Deezer : catégories, album, extrait, suivi, recherche', { timeout: 60000 }, async () => {
   const srv = createServer(async (q, r) => {
@@ -33,7 +37,7 @@ test('de l\'accueil à Deezer : catégories, album, extrait, suivi, recherche', 
     const ctx = await browser.newContext({ ...devices['iPhone 15'], locale: 'fr-FR', serviceWorkers: 'block' });
     const wav = Buffer.concat([Buffer.from('RIFF\x24\xe2\x04\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x40\x1f\0\0\x01\0\x08\0data\0\xe2\x04\0', 'latin1'), Buffer.alloc(320000, 128)]);
     const cors = { 'access-control-allow-origin': '*' };
-    await ctx.route(/raw\.githubusercontent\.com/, (r) => { const u = r.request().url(); r.fulfill({ headers: cors, json: u.endsWith('sorties.json') ? base : u.endsWith('concerts.json') ? concerts : u.endsWith('playlists.json') ? playlists : { 2: titles } }); });
+    await ctx.route(/raw\.githubusercontent\.com/, (r) => { const u = r.request().url(); r.fulfill({ headers: cors, json: u.endsWith('sorties.json') ? base : u.endsWith('podcasts.json') ? podcasts : u.endsWith('concerts.json') ? concerts : u.endsWith('playlists.json') ? playlists : { 2: titles } }); });
     await ctx.route(/dzcdn\.net\/images/, (r) => r.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>' }));
     await ctx.route(/preview\.test/, (r) => r.fulfill({ contentType: 'audio/wav', body: wav }));
     await ctx.route(/api\.deezer\.com/, (r) => { const u = new URL(r.request().url()); const id = u.pathname.split('/')[2]; const user = u.pathname === '/search/user' ? { data: [{ id: 555, name: 'Kev <i>' }] } : u.pathname === '/user/555/artists' ? { data: [{ id: 10 }, { id: 20 }, { id: 9999 }] } : null;
@@ -83,6 +87,18 @@ test('de l\'accueil à Deezer : catégories, album, extrait, suivi, recherche', 
     await p.getByRole('link', { name: 'Rechercher' }).click();
     await p.getByRole('searchbox').fill('ete');
     assert.match(await p.locator('#res').innerText(), /Été 92/);
+    await p.locator('#nav').getByRole('link', { name: 'Podcasts' }).click();
+    await p.locator('.gem').waitFor(); assert.deepEqual(await p.locator('.gem h3').allInnerTexts(), ['Crimes <b>'], 'la grosse radio n\'est pas une pépite');
+    await p.locator('[data-ptab="top"]').click(); await p.locator('.row', { hasText: 'Grosse Radio' }).waitFor();
+    await p.locator('[data-ptab="nouveaux"]').click(); await p.getByRole('button', { name: 'Tech', exact: true }).click(); await p.getByRole('heading', { name: 'Rien de neuf' }).waitFor();
+    await p.getByRole('button', { name: 'True crime' }).click();
+    assert.equal(await p.getByRole('link', { name: 'Écouter Affaire une sur Apple Podcasts' }).getAttribute('href'), 'https://podcasts.apple.com/fr/podcast/c/id1?i=11');
+    await p.getByRole('button', { name: 'Garder Affaire une à écouter' }).click();
+    await p.locator('.ep .txt', { hasText: 'Affaire une' }).click();
+    assert.match(await p.getByRole('link', { name: 'Chercher sur YouTube' }).getAttribute('href'), /youtube\.com\/results\?search_query=Crimes.*Affaire%20une/);
+    await p.locator('.who a').click(); await p.getByRole('button', { name: /^Suivre Crimes/ }).click();
+    await p.locator('#nav').getByRole('link', { name: 'Podcasts' }).click(); await p.locator('[data-ptab="liste"]').click();
+    await p.getByRole('heading', { name: 'Mes podcasts' }).waitFor(); await p.getByText("1 épisode, 1 h 00 d'écoute").waitFor();
     await p.getByRole('link', { name: 'Concerts' }).click();
     await p.locator('.gig').first().waitFor(); assert.equal(await p.locator('.gig').count(), 3, 'les dates passées ne s\'affichent pas');
     await p.locator('#town').selectOption('Paris'); await p.waitForFunction(() => document.querySelectorAll('.gig').length === 2);

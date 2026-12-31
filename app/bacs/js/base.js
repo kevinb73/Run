@@ -19,6 +19,7 @@ export async function loadBase() {
   return b;
 }
 export const loadPlaylists = () => read('playlists.json');
+export const loadPodcasts = () => read('podcasts.json');
 export const loadConcerts = () => read('concerts.json');
 const months = {};
 export async function tracksOf(r) {
@@ -37,7 +38,7 @@ export function search(b, text) {
 }
 
 const KEY = 'bacs';
-export const prefs = { cat: 'rap', kind: 'albums', mix: 'mix', scene: 'tout', ville: '', top: false, onglet: 'garde', garde: [], profil: null, suivis: [], visite: null, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
+export const prefs = { cat: 'rap', kind: 'albums', mix: 'mix', scene: 'tout', ville: '', top: false, onglet: 'garde', garde: [], ptab: 'pepites', ptheme: '', pods: [], pgarde: [], profil: null, suivis: [], visite: null, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
 export const savePrefs = () => { try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch { /* stockage plein ou privé */ } };
 export function toggleFollow(id) {
   id = Number(id);

@@ -9,8 +9,11 @@ import { join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 import { norm, pickArtist, kindOf, popularity, judge, dedupe, validDate } from '../server/bacs/regles.mjs';
 import { toConcert, uniques, ville } from '../server/bacs/concerts.mjs';
+import { isFrench, isGem } from '../server/bacs/podcasts.mjs';
 import { dayTitle, span, clock } from '../app/bacs/js/dates.js';
 
+globalThis.localStorage ??= { getItem: () => null, setItem() {} };
+const { gems, newest, apple } = await import('../app/bacs/js/podcasts.js');
 const ROOT = resolve(import.meta.dirname, '..');
 
 test('noms : accents, ponctuation et homonymes', () => {
@@ -64,6 +67,27 @@ test('concerts : bons artistes, une date par ville, sans annexes', () => {
   assert.equal(toConcert(ev({ sales: { public: { startDateTime: '2027-01-05T09:00:00Z' } } }), by, now).o, '2027-01-05');
   assert.equal(toConcert(ev({ name: 'Les Ardentes Festival' }), by, now).t, 'Les Ardentes Festival');
   assert.equal(uniques([{ ...c, e: 'ferme' }, c]).length, 1); assert.equal(ville('SAINT-ETIENNE CEDEX 2'), 'Saint-Etienne');
+});
+
+test('podcasts : langue, gros médias, pépites', () => {
+  assert.equal(isFrench("L'actualité de la tech, chaque semaine avec les experts"), true);
+  assert.equal(isFrench('The weekly show about AI and the future of tech'), false);
+  assert.equal(isFrench('El podcast de historia para los amantes del misterio y las leyendas'), false);
+  assert.equal(isFrench('Il podcast che racconta storie di cronaca nera per gli appassionati'), false);
+  const now = Date.parse('2026-12-31T12:00:00Z'), e = [1, 8, 15].map((n) => ({ d: new Date(now - n * 864e5).toISOString(), m: 2400 }));
+  const p = (o) => ({ n: 'Dark Stories', by: 'Dark Stories', t: '', nb: 40, e, ...o });
+  assert.equal(isGem(p(), now), true); assert.equal(isGem(p({ by: 'Europe 1' }), now), false); assert.equal(isGem(p({ g: 120 }), now), false);
+  assert.equal(isGem(p({ n: 'Histoires pour dormir' }), now), false); assert.equal(isGem(p({ e: e.map((x) => ({ ...x, m: 300 })) }), now), false);
+});
+test('podcasts : sélection du jour et derniers épisodes', () => {
+  const now = Date.parse('2026-12-31T12:00:00Z'), pod = (id, r, o = {}) => ({ id, n: `P${id}`, r, o: 1, j: 1, e: [{ id: id * 10, t: 'E', d: '2026-12-31T08:00:00Z', m: 1800 }], ...o });
+  const l = [...Array(20)].map((_, i) => pod(i + 1, { [i % 2 ? 'crime' : 'sport']: i + 10 }));
+  const a = gems(l, '', [], '2026-12-31', 9), b = gems(l, '', [], '2027-01-01', 9);
+  assert.equal(a.filter((p) => p.r.crime).length, 3, 'une sur trois en true crime ou tech'); assert.notDeepEqual(a.map((p) => p.id), b.map((p) => p.id));
+  assert.ok(!gems(l, '', [a[0].id], '2026-12-31', 20).some((p) => p.id === a[0].id), 'un podcast suivi n\'est plus à découvrir');
+  const [[d, rows]] = newest([...l, pod(99, { actu: 1 }, { e: [{ id: 1, t: 'Flash', d: '2026-12-31T08:00:00Z', m: 120 }] })], '', [20], now);
+  assert.equal(d, '2026-12-31'); assert.equal(rows[0].p.id, 20, 'suivi en premier'); assert.ok(!rows.some((x) => x.p.id === 99), 'trop court');
+  assert.equal(apple({ u: 'https://podcasts.apple.com/fr/podcast/x/id5' }, { id: 7 }), 'https://podcasts.apple.com/fr/podcast/x/id5?i=7'); assert.match(apple({ u: 'javascript:1' }), /^https:\/\/podcasts/);
 });
 
 test('robot : premier relevé, puis nouveautés', async () => {

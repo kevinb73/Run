@@ -1,6 +1,6 @@
 // Réseau d'abord (mises à jour immédiates), cache en secours : la dernière base relevée reste consultable hors ligne.
-const CACHE = 'bacs-v4';
-const ASSETS = ['./', './index.html', './style.css', './manifest.webmanifest', './js/app.js', './js/base.js', './js/player.js', './js/dates.js', './fonts/archivo.woff2', './icons/icon.svg', './icons/icon-180.png'];
+const CACHE = 'bacs-v5';
+const ASSETS = ['./', './index.html', './style.css', './manifest.webmanifest', './js/app.js', './js/base.js', './js/player.js', './js/dates.js', './js/podcasts.js', './fonts/archivo.woff2', './icons/icon.svg', './icons/icon-180.png'];
 const DONNEES = 'https://raw.githubusercontent.com/kevinb73/Run/bacs-donnees/';
 
 self.addEventListener('install', (e) => {
