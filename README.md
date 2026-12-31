@@ -51,6 +51,7 @@ selon le rythme (tranquille, équilibré, cadencé) et la part de lieux peu tour
 - `server/bacs/playlists.py` : playlists par usage (run, road trip, apéro, muscu, tard le soir). Tempo et énergie mesurés sur les extraits, popularité donnée par Deezer. `playlists-deezer.json` : lien vers une playlist Deezer existante, par exemple `{"run-mix": "123456"}`.
 - `server/bacs/concerts.mjs` : concerts en France des artistes suivis, avec lien de billetterie (API officielle Ticketmaster). Demande une clé gratuite, rangée dans le secret GitHub `TICKETMASTER_KEY` ; sans clé, l'étape est ignorée.
 - « À ne pas rater » : sorties de la semaine des artistes suivis et des artistes à plus d'un million de fans (`GROS` dans `js/base.js`). « Top du mois » : popularité Deezer, relue à chaque passage pendant 30 jours. L'onglet Concerts reste caché tant qu'aucune date n'est relevée.
+- `server/bacs/podcasts.mjs` : podcasts francophones, d'après les classements par thème d'Apple (sans clé, 20 demandes par minute). Une « pépite » est un indépendant hors du top 200 général, régulier, avec des épisodes d'au moins un quart d'heure. `js/podcasts.js` : onglet et sélection du jour.
 - Un artiste manque ? L'ajouter à `artistes.json`. Homonyme : `Nom#identifiantDeezer`. Hors sujet : son nom ou son identifiant dans `exclus`.
 
 ## Installer sur iPhone
