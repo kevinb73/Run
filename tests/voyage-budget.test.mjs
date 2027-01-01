@@ -59,6 +59,18 @@ test('budget : pays inconnu signalé, réglages abîmés ignorés', () => {
 
 test('budget : réglages gardés dans la sauvegarde, fichier disponible hors ligne', () => {
   const t = cleanTrip({ ...trip(), budget: { level: 'grand', people: 2, breakfast: false, x: 1 } });
-  assert.deepEqual(t.budget, { level: 'grand', people: 2, breakfast: false });
+  assert.deepEqual(t.budget, { level: 'grand', people: 2, breakfast: false, visits: true });
   assert.match(fs.readFileSync('app/voyage/sw.js', 'utf8'), /\.\/js\/budget\.js/);
+});
+
+test('budget : entrées remboursées sorties du total, mais montant à avancer indiqué', () => {
+  const [all, off] = [budget(trip()), budget(trip(), { visits: false })];
+  const line = all.lines.find((x) => /Entrées/.test(x.name));
+  assert.equal(off.advance, line.sum);
+  assert.equal(all.advance, 0);
+  assert.ok(off.each < all.each && !off.lines.some((x) => /Entrées/.test(x.name)));
+});
+
+test('budget : New York sans pays enregistré garde ses taxes et pourboires', () => {
+  assert.equal(budget(trip({ hotel: spot('New York', '') })).each, budget(trip({ hotel: spot('New York', 'us') })).each);
 });
