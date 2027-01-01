@@ -67,6 +67,7 @@ export function cleanTrip(t, own = false) {
     id, hotel, city: t.city ? cleanSpot(t.city) : null, tested: listOf(t.tested, 30).map(cleanSpot).filter(Boolean), date: isDate(t.date) ? t.date : null, nbDays: days.length, ...flights, ...flightWindow(flights, hotel),
     pace, mix: Object.hasOwn(MIXES, t.mix) ? t.mix : 'mix', likes: listOf(t.likes, 10).filter((k) => typeof k === 'string' && Object.hasOwn(LIKES, k)), radius: [2500, 5000, 10000].includes(t.radius) ? t.radius : 5000,
     banned: listOf(t.banned, 500).filter((x) => typeof x === 'string').map((x) => x.slice(0, 60)), days, pool, poolCenter: center ? { lat: center.lat, lon: center.lon } : { lat: hotel.lat, lon: hotel.lon },
+    ...(t.budget && typeof t.budget === 'object' ? { budget: { level: text(t.budget.level, 10), people: num(t.budget.people, 1, 12) ?? 1, breakfast: t.budget.breakfast !== false } } : {}),
     ...(Array.isArray(t.far) ? { far: places(t.far, 100) } : {}), ...(t.light === true || !known.length ? { light: true } : {}),
     ...(own && /^[\w-]{43}$/.test(t.sync?.s ?? '') ? { sync: { s: t.sync.s } } : {}), // seulement depuis sa propre sauvegarde
   };

@@ -146,3 +146,6 @@ dialog[open] { animation: rise .42s cubic-bezier(.2, 1.1, .4, 1); } @keyframes r
 .close { margin-top: 22px; padding: 16px 18px 6px; background: var(--card); border-radius: 28px; } .addr { display: flex; justify-content: space-between; align-items: center; gap: 14px; margin: 10px 0; } .addr button { min-height: 44px; } .nope { margin: 18px 0; } .nope p { margin-bottom: 8px; }
 .pick { width: 100%; grid-template-columns: 72px 1fr; text-align: left; } .good { color: var(--tint); font-weight: 600; }
 .close .sug { grid-template-columns: 72px 1fr; align-items: start; } .close .sug .btn { grid-column: 2; justify-self: start; min-height: 44px; } .addr button { flex: none; margin: 0; padding: 0; }
+/* Budget sur place */
+.bud .sum { font-size: 40px; line-height: 1.1; letter-spacing: -.02em; } .bud p { margin: 4px 0 0; } .budchip { justify-self: start; display: inline-flex; align-items: center; }
+.budl { list-style: none; margin: 8px 0 0; padding: 0; } .budl li { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-top: 1px solid light-dark(#0b22271f, #ffffff1f); } .budl li > :first-child { flex: 1; min-width: 0; } .budl li > :last-child { flex: none; white-space: nowrap; font-weight: 600; font-variant-numeric: tabular-nums; }

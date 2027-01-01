@@ -4,6 +4,7 @@ import {
   CATS, PACES, MIXES, LIKES, planTrip, repaceDay, schedule, suggestions, spareTime, orderStops, insertStop, weekdayOf, clock, meters, travel, visitMinutes, flightWindow, AIRPORT, airportLead, countDays, rateLodging, transitRides, excursions, excursionDay, isExcursion, putExcursion, auto, earliest, setVisitTime, idealDays, fullDays, isoPlus,
 } from './engine.js';
 import { searchAddress, fetchPlaces, fetchSummary, fetchFood, fetchStation, fetchFar, fetchKnown, fetchSites, fetchAddress, fetchMapName, fetchMistaken } from './api.js';
+import { budget, LEVELS, MAX_PEOPLE } from './budget.js';
 import { hoursFor, hoursGap } from './hours.js';
 import { tripPdf } from './pdf.js';
 import { breaks, rankFood, foodLabel } from './food.js';
@@ -519,6 +520,7 @@ function render() {
       ${missed > 0 ? `<p class="note bad" id="missed">Trop juste pour ton vol : ce programme se termine ${dur(missed)} après l'heure de départ pour l'aéroport.</p>${away ? '' : '<button class="btn" id="fit">Alléger la journée</button>'}` : away ? `<p class="note">Journée d'excursion. Réserve ton billet et vérifie le trajet avant de partir.${plan.over > 15 ? ` Retour tardif, vers ${clock(plan.end)}.` : ''}</p>` : plan.over > 15 && pts.length ? `<p class="note">Journée chargée : elle dépasse de ${dur(plan.over)} le rythme ${PACES[day.pace].label.toLowerCase()}. </p><button class="btn" id="fit">Alléger la journée</button>` : ''}
       <div class="tiles"><button class="tile" id="spare"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></svg>Temps libre</button><button class="tile" id="stayBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 4L3 11l7 3 3 7z"/><path d="M10 14l5-5"/></svg>Dates et vols</button><button class="tile" id="lodge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v8.5h-5.5V14h-5v5.5H4z"/></svg>${t.hotel.area ? 'Où loger ?' : `Logement${score ? ` ${score.note}/10` : ''}`}</button></div>
       ${todo.length || done.length ? `<button class="note far" id="tickets"><span><b>Billets et réservations</b><br><span class="small">${[early && `${early} à réserver tôt`, todo.length - early && `${todo.length - early} à prévoir`, done.length && `${done.length} réservé${done.length > 1 ? 's' : ''}`].filter(Boolean).join(', ')}</span></span><span class="link">Voir</span></button>` : ''}
+      ${t.days.some((d) => d.stops.length) ? budgetCard(t) : ''}
       ${!(t.guided >= UNCOVERED) && !t.light && !t.days.every((d) => !d.stops.length) ? `<div class="note swapday"><p><b>L'app choisit mieux les visites.</b> Horaires mieux lus, jours de fermeture, visites d'un même billet regroupées, grandes visites plus tôt. Tes ajouts et tes billets sont gardés, pas les autres heures fixées.</p><button class="btn" id="better" ${improving ? 'disabled' : ''}>${improving ? 'Analyse de la ville en cours…' : 'Améliorer mon programme'}</button></div>` : ''}
       ${rest.length ? `<button class="note far" id="cata"><span><b>À voir, hors programme</b><br><span class="small">${rest.length} lieux repérés, dont ${rest.slice(0, 3).map((p) => esc(p.name)).join(', ')}</span></span><span class="link">Voir</span></button>` : ''}
       ${ideas.length ? `<button class="note far" id="farCard"><span><b>À voir autour de ${esc(t.hotel.city)}</b><br><span class="small">${ideas.map((p) => esc(p.name)).join(', ')}</span></span><span class="link">Voir</span></button>` : ''}</div>
@@ -547,6 +549,7 @@ function render() {
   $('#far').onclick = farSheet;
   $('#shareTrip').onclick = () => shareSheet(trip());
   if ($('#tickets')) $('#tickets').onclick = ticketsSheet;
+  if ($('#budget')) $('#budget').onclick = budgetSheet;
   if ($('#dry')) $('#dry').onclick = () => update(swapDays(t, i, dry), 'Journées échangées');
   if ($('#farCard')) $('#farCard').onclick = farSheet;
   if ($('#better')) $('#better').onclick = () => improve(trip());
@@ -1189,6 +1192,41 @@ const NEED = {
   some: 'Beaucoup de choses à pied. Pour voir aussi les lieux plus éloignés, prévois quelques trajets en transports.',
   lots: 'La plupart des visites sont loin : prévois un budget transport.',
 };
+/* ---------- Budget sur place ---------- */
+const euros = (v) => `${v.toLocaleString('fr-FR')} €`;
+function budgetCard(t) {
+  const b = budget(t, t.budget);
+  return `<button class="note far" id="budget"><span><b>Budget sur place</b><br><span class="small">Environ ${euros(b.total)} ${b.people > 1 ? `pour ${b.people}` : 'par personne'}, hors vol et hébergement</span></span><span class="link">Voir</span></button>`;
+}
+
+function budgetSheet() {
+  const t = trip();
+  const b = budget(t, t.budget);
+  const notes = [
+    !b.known && 'Je n\'ai pas le niveau de prix de ce pays : l\'estimation part d\'un prix moyen et peut être loin du compte.',
+    !b.flights && 'Ajoute tes horaires de vol dans « Dates et vols » pour compter les trajets vers l\'aéroport et les bons repas.',
+    b.booked && `${b.booked} visite${b.booked > 1 ? 's' : ''} avec billet réservé : considérée${b.booked > 1 ? 's' : ''} comme déjà payée${b.booked > 1 ? 's' : ''}.`,
+  ].filter(Boolean);
+  open('Budget sur place', `<div class="bud"><b class="sum">${euros(b.total)}</b><p>${b.people > 1 ? `Pour ${b.people}, soit ${euros(b.each)} par personne` : 'Pour une personne'}, environ ${euros(b.perDay)} par jour${b.people > 1 ? ' et par personne' : ''}.</p><p class="small muted">Selon tes choix sur place : de ${euros(b.low)} à ${euros(b.high)}. Vol et hébergement non compris.</p></div>
+    <div class="seg" role="group" aria-label="Niveau de dépense">${Object.entries(LEVELS).map(([k, l]) => `<button data-lv="${k}" aria-pressed="${k === b.level}">${l.label}</button>`).join('')}</div>
+    <p class="small">${LEVELS[b.level].hint}</p>
+    <div class="field"><label for="bPeople">Nombre d'adultes</label><select id="bPeople">${Array.from({ length: MAX_PEOPLE }, (_, k) => `<option ${k + 1 === b.people ? 'selected' : ''}>${k + 1}</option>`).join('')}</select></div>
+    <label class="chip budchip"><input type="checkbox" id="bBreak" ${b.breakfast ? 'checked' : ''}>Petits-déjeuners à ma charge</label>
+    <div><h3>Détail par personne</h3><ul class="budl">${b.lines.map((x) => `<li><span><b>${esc(x.name)}</b><br><span class="small muted">${esc(x.detail)}</span></span><span>${euros(x.sum)}</span></li>`).join('')}</ul></div>
+    ${notes.map((x) => `<p class="note">${x}</p>`).join('')}
+    <p class="small muted">Estimation calculée avec ton programme et le niveau de prix des restaurants en 2026 selon <a class="link" href="https://www.numbeo.com/cost-of-living/" target="_blank" rel="noopener">Numbeo</a>. Ce ne sont pas des prix relevés dans chaque adresse.</p>`);
+  const set = (more) => {
+    trips = trips.map((x) => (x.id === t.id ? { ...x, budget: { level: b.level, people: b.people, breakfast: b.breakfast, ...more } } : x));
+    save(); render();
+    const y = sheet.scrollTop;
+    budgetSheet();
+    sheet.scrollTop = y;
+  };
+  $$('[data-lv]', sheet).forEach((x) => { x.onclick = () => { set({ level: x.dataset.lv }); $(`[data-lv="${x.dataset.lv}"]`, sheet).focus(); }; });
+  $('#bPeople').onchange = (e) => { set({ people: +e.target.value }); $('#bPeople').focus(); };
+  $('#bBreak').onchange = (e) => { set({ breakfast: e.target.checked }); $('#bBreak').focus(); };
+}
+
 const EURO = /^(es|fr|it|pt|de|be|nl|at|gr|ie|fi|hr|mt|cy|si|sk|ee|lv|lt|lu)$/;
 
 const stKey = (p) => `${p.lat.toFixed(4)},${p.lon.toFixed(4)}`;
