@@ -1203,6 +1203,7 @@ function budgetSheet() {
   const t = trip();
   const b = budget(t, t.budget);
   const notes = [
+    b.advance && `Entrées des visites hors budget : environ ${euros(b.advance * b.people)} à avancer si elles te sont remboursées${b.people > 1 ? `, pour ${b.people}` : ''}.`,
     !b.known && 'Je n\'ai pas le niveau de prix de ce pays : l\'estimation part d\'un prix moyen et peut être loin du compte.',
     !b.flights && 'Ajoute tes horaires de vol dans « Dates et vols » pour compter les trajets vers l\'aéroport et les bons repas.',
     b.booked && `${b.booked} visite${b.booked > 1 ? 's' : ''} avec billet réservé : considérée${b.booked > 1 ? 's' : ''} comme déjà payée${b.booked > 1 ? 's' : ''}.`,
@@ -1211,12 +1212,12 @@ function budgetSheet() {
     <div class="seg" role="group" aria-label="Niveau de dépense">${Object.entries(LEVELS).map(([k, l]) => `<button data-lv="${k}" aria-pressed="${k === b.level}">${l.label}</button>`).join('')}</div>
     <p class="small">${LEVELS[b.level].hint}</p>
     <div class="field"><label for="bPeople">Nombre d'adultes</label><select id="bPeople">${Array.from({ length: MAX_PEOPLE }, (_, k) => `<option ${k + 1 === b.people ? 'selected' : ''}>${k + 1}</option>`).join('')}</select></div>
-    <label class="chip budchip"><input type="checkbox" id="bBreak" ${b.breakfast ? 'checked' : ''}>Petits-déjeuners à ma charge</label>
+    <div class="field"><span class="small muted">À ma charge</span><div class="chips"><label class="chip"><input type="checkbox" id="bBreak" ${b.breakfast ? 'checked' : ''}>Petits-déjeuners</label><label class="chip"><input type="checkbox" id="bVisits" ${b.visits ? 'checked' : ''}>Entrées des visites</label></div></div>
     <div><h3>Détail par personne</h3><ul class="budl">${b.lines.map((x) => `<li><span><b>${esc(x.name)}</b><br><span class="small muted">${esc(x.detail)}</span></span><span>${euros(x.sum)}</span></li>`).join('')}</ul></div>
     ${notes.map((x) => `<p class="note">${x}</p>`).join('')}
     <p class="small muted">Estimation calculée avec ton programme et le niveau de prix des restaurants en 2026 selon <a class="link" href="https://www.numbeo.com/cost-of-living/" target="_blank" rel="noopener">Numbeo</a>. Ce ne sont pas des prix relevés dans chaque adresse.</p>`);
   const set = (more) => {
-    trips = trips.map((x) => (x.id === t.id ? { ...x, budget: { level: b.level, people: b.people, breakfast: b.breakfast, ...more } } : x));
+    trips = trips.map((x) => (x.id === t.id ? { ...x, budget: { level: b.level, people: b.people, breakfast: b.breakfast, visits: b.visits, ...more } } : x));
     save(); render();
     const y = sheet.scrollTop;
     budgetSheet();
@@ -1224,6 +1225,7 @@ function budgetSheet() {
   };
   $$('[data-lv]', sheet).forEach((x) => { x.onclick = () => { set({ level: x.dataset.lv }); $(`[data-lv="${x.dataset.lv}"]`, sheet).focus(); }; });
   $('#bPeople').onchange = (e) => { set({ people: +e.target.value }); $('#bPeople').focus(); };
+  $('#bVisits').onchange = (e) => { set({ visits: e.target.checked }); $('#bVisits').focus(); };
   $('#bBreak').onchange = (e) => { set({ breakfast: e.target.checked }); $('#bBreak').focus(); };
 }
 

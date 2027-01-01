@@ -12,6 +12,8 @@ const COUNTRY = {
 /** Villes nettement différentes de leur pays. */
 const CITY = { 'new york': 100, londres: 91, london: 91, paris: 76, milan: 75, milano: 75, rome: 61, roma: 61, lisbonne: 57, lisboa: 57, madrid: 64, barcelone: 63, barcelona: 63, athenes: 62, berlin: 70, vienne: 77, wien: 77, dublin: 84, prague: 46, tokyo: 36, istanbul: 51 };
 const DEFAULT = 50;
+/** Pays des villes ci-dessus dont les prix affichés sont trompeurs : les tout premiers voyages ne l'ont pas enregistré. */
+const HOME = { 'new york': 'us', londres: 'gb', london: 'gb', istanbul: 'tr' };
 /** Taxes et pourboire absents des prix affichés, sur les repas et les verres. */
 const SERVICE = { us: 0.28, ca: 0.3, gb: 0.12, mx: 0.12 };
 /** Verre d'alcool, en euros, là où les taxes le rendent bien plus cher que le reste. */
@@ -62,7 +64,8 @@ export function budget(trip, prefs = {}) {
   const level = Object.hasOwn(LEVELS, prefs.level) ? prefs.level : 'free';
   const people = Math.min(MAX_PEOPLE, Math.max(1, Math.round(prefs.people) || 1));
   const L = LEVELS[level];
-  const { cc } = trip.hotel;
+  const cc = trip.hotel.cc || HOME[plain(trip.hotel.city)];
+  const paying = prefs.visits !== false;
   const { idx, known } = priceLevel(trip.hotel);
   const n = meals(trip);
   const coffee = Math.max(3, idx * 0.095);
@@ -89,7 +92,8 @@ export function budget(trip, prefs = {}) {
   const eaten = food.reduce((a, x) => a + x.sum, 0);
   const lines = [...food];
   if (SERVICE[cc]) lines.push({ name: 'Taxes et pourboires', detail: `${Math.round(SERVICE[cc] * 100)} % des repas et des verres, absents des prix affichés`, sum: eaten * SERVICE[cc] });
-  if (visits.length) lines.push({ name: 'Entrées des visites', detail: `${visits.length} payante${s(visits.length)}, prix estimés`, sum: visits.reduce((a, b) => a + b, 0) });
+  const tickets = visits.reduce((a, b) => a + b, 0);
+  if (tickets && paying) lines.push({ name: 'Entrées des visites', detail: `${visits.length} payante${s(visits.length)}, prix estimés`, sum: tickets });
   if (rides) lines.push({ name: 'Transports en ville', detail: `${rides} trajet${s(rides)} × ${eur(fare)}`, sum: rides * fare });
   if (far) lines.push({ name: 'Trajet des excursions', detail: 'Selon la distance', sum: far });
   if (transfers) lines.push({ name: 'Aéroport', detail: `${transfers} trajet${s(transfers)} en train ou navette`, sum: transfers * Math.max(4, idx * 0.17) });
@@ -99,5 +103,5 @@ export function budget(trip, prefs = {}) {
   const exact = lines.reduce((a, x) => a + x.sum, 0);
   const each = Math.ceil(exact / 10) * 10;
   const ten = (v) => Math.round(v / 10) * 10;
-  return { people, level, breakfast: prefs.breakfast !== false, lines, each, total: each * people, perDay: Math.round(each / Math.max(1, n.days) / 5) * 5, low: ten(each * people * 0.85), high: ten(each * people * 1.2), known, flights: transfers === 2, booked };
+  return { people, level, breakfast: prefs.breakfast !== false, visits: paying, advance: paying ? 0 : tickets, lines, each, total: each * people, perDay: Math.round(each / Math.max(1, n.days) / 5) * 5, low: ten(each * people * 0.85), high: ten(each * people * 1.2), known, flights: transfers === 2, booked };
 }
